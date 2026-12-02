@@ -1,8 +1,14 @@
 # SONOFF Device Hub — 项目设计规划与功能架构
 
-> 修订版 v0.2 · 2026-12-01 · Draft / RFC
+> 修订版 v0.3 · 2026-12-02 · Architecture reviewed / RFC
 > 
 > 本文替代原《HA Device Hub — Marketplace 项目规划》。产品名称、双仓库及远程索引布局按最新讨论修订；技术接口、发布资格及实现细节仍须验证。
+
+## 0. 文档优先级与当前阶段
+
+PLAN 定义产品目标；[ADR](docs/decisions/README.md) 记录技术决策状态，[Architecture Review](docs/architecture/review.md) 记录评审修订，[PoC 实施计划](docs/poc/implementation-plan.md) 与 [P0-B 开发契约](docs/poc/p0-b-development-contract.md) 定义阶段边界，AGENTS 约束执行。research 为历史证据，不是实施指令。冲突时以用户明确决定及当前阶段契约为准；未批准的 RFC 不作为生产承诺。
+
+当前：架构文档评审完成，等待用户授权本地 P0-B。先验证最小应用，不创建 Registry、设备发现、安装器或 SDK。Marketplace 自定义链接验证与本地安装验证分为两个门槛，公开发布需另行授权。
 
 ## 1. 产品定位
 
@@ -121,7 +127,7 @@ sonoff-device-hub-extensions/
 │   ├── first-party/       # 平台维护条目，不代表厂商授权
 │   ├── community/         # 社区条目，仅元数据
 │   ├── revocations/
-│   ├── devices.json      # CI 生成的设备目录
+│   ├── devices.json      # 可选派生导出，初期不使用
 │   └── index.json        # CI 生成的扩展索引
 ├── devices/              # 设备描述及扩展关联，不复制源码
 │   ├── tp-wgzba/device.json
@@ -213,7 +219,7 @@ Device Pack 是依赖集合，不是额外运行环境。Quirk 安装不承诺�
 https://raw.githubusercontent.com/viys/sonoff-device-hub-extensions/master/registry/index.json
 ```
 
-应用启动、用户进入页面时按缓存有效期、定时刷新（建议初始 24 小时）及手动刷新时获取索引。支持 ETag/条件请求、超时、退避、本地最后有效缓存；离线时标记目录更新时间。解析或签名/完整性校验失败时保留最后有效索引，不用损坏内容替换缓存。刷新仅发现更新，不默认执行代码更新。
+P0-C1 后，应用启动、用户进入页面时按缓存有效期、定时刷新（建议初始 24 小时）及手动刷新时获取索引。支持 ETag/条件请求、超时、退避、本地最后有效缓存；离线时标记目录更新时间。解析或签名/完整性校验失败时保留最后有效索引，不用损坏内容替换缓存。刷新仅发现更新，不默认执行代码更新。C2 新安装或更新前需在线重新验证目录和撤回状态；失败时只允许浏览及受控本地恢复，生产信任策略另行评审。
 
 ```mermaid
 sequenceDiagram
@@ -265,35 +271,9 @@ flowchart LR
 
 ## 7. 扩展协议（Manifest v1 RFC）
 
-ID 采用 `<publisher>.<extension>`；发布者命名空间需验证所有权。以下为示例，版本、许可、兼容范围、URL 和哈希均为占位或建议，不能直接安装。
+ID 采用 `<publisher>.<extension>`；发布者命名空间需验证所有权。以 [Registry Protocol RFC](docs/architecture/registry-protocol.md) 为唯一候选线协议，应用仓库持有权威 Schema，扩展仓库消费固定版本。原 v0.2 Panel Manifest 示例已撤下，避免与目录中 extensions/releases 分离的结构冲突。源文件格式与生成目录区分；P0-C1 仅验证蓝图元数据子集，其他类型及 SDK 在对应阶段定义。
 
-```json
-{
-  "schema_version": 1,
-  "id": "sonoff.zbl-weekly-schedule",
-  "publisher": "sonoff",
-  "name": "ZBL Weekly Schedule",
-  "type": "panel",
-  "version": "1.0.0",
-  "repository": "viys/sonoff-device-hub-extensions",
-  "license": "<confirmed-license>",
-  "compatibility": {
-    "home_assistant": "<validated-version-range>",
-    "device_hub": ">=1.0.0",
-    "integrations": ["zha"]
-  },
-  "devices": [{"manufacturer": "SONOFF", "model": "ZBL"}],
-  "dependencies": [],
-  "artifact": {
-    "url": "<version-pinned-release-asset-url>",
-    "sha256": "<64-hex-digits>"
-  },
-  "entrypoint": "dist/weekly-schedule.js",
-  "restart_required": false
-}
-```
-
-正式规范需补充：文件清单、运行环境、固件范围、冲突、安装目标、更新策略、撤回、渠道、权限风险及 Schema 迁移。版本固定 URL 并不天然不可变，需结合可信索引中的哈希、发布治理及必要的签名机制。通用扩展的设备匹配规则需明确定义，不能假定空设备列表就代表任意设备。品牌名称只作为数据处理。
+版本固定 URL 不天然不可变；可信索引的 SHA-256 不等于签名或代码安全认证。通用扩展必须明确声明 universal scope。设备包为依赖集合，不要求安装产物。未知兼容性不允许安装；撤回版本不允许重新安装。
 
 ## 8. 安装生命周期
 
@@ -370,7 +350,7 @@ flowchart LR
 | 层级 | 建议技术 |
 |---|---|
 | HA 后端 | Python Custom Integration、Config Flow、WebSocket API、Storage Helper |
-| 前端 | TypeScript、Lit、Vite、pnpm workspace（待 PoC 确定） |
+| 前端 | TypeScript、Lit、Vite、单 npm package（P0-B 候选；workspace 延后） |
 | 协议 | JSON Schema、版本化 Manifest、生成式 Registry |
 | 分发 | GitHub Releases、Raw 或 Pages、固定版本及内容哈希 |
 | 测试 | pytest、Vitest、Playwright、HA/ZHA/Z2M 版本矩阵 |
@@ -403,7 +383,7 @@ flowchart LR
 
 ## 12. Marketplace 上架与技术调研
 
-目标是让用户在 HA Marketplace 中直接搜索 SONOFF Device Hub。首先调研目标版本实际已收录的 Custom Integration（例如 Alarmo、Spook、SonoffLAN、Blueprints Updater，具体收录状态待重新核实），逐项记录其实际仓库结构、配置流程、面板注册、构建产物、发布、CI 和许可。
+目标是让用户在 HA Marketplace 中直接搜索 SONOFF Device Hub。首先调研目标版本实际已收录的 Custom Integration（前三轮已记录固定目录快照；参见 [research](docs/research/README.md)，不等于实时 UI 或安装验证），逐项记录其实际仓库结构、配置流程、面板注册、构建产物、发布、CI 和许可。
 
 ### 12.1 建议验证流程
 
@@ -421,9 +401,10 @@ flowchart LR
 
 | 阶段 | 交付物 | 验收标准 |
 |---|---|---|
-| P0-A 应用调研 | 已收录应用源码分析、Marketplace 政策及风险记录 | 确定可用安装入口、资格和目标 HA 版本 |
-| P0-B Integration PoC | 最小应用、配置流程、前端 | 测试 HA 中可安装、更新、卸载、重启恢复 |
-| P0-C Registry PoC | 双仓库、Schema v1 草案、远程目录和缓存 | 更新目录无需发布应用；离线及无效目录可恢复 |
+| P0-A 应用调研与评审 | 已收录应用源码分析、风险与架构文档 | 资料评审完成；资格及运行验证保留为独立门槛 |
+| P0-B Integration PoC | 最小应用、配置流程、前端、只读状态 API | B-local 本地安装与生命周期；B-market 另行授权的 Marketplace 验证 |
+| P0-C1 Registry & Discovery | 蓝图元数据子集、测试目录及匹配 | 不更新应用发现新版；离线和无效目录恢复 |
+| P0-C2 Blueprint Installer | 单一测试蓝图安装器 | 单目标安装、更新、回滚、卸载验证；另行授权 |
 | MVP | Blueprint、Quirk、Panel 安装管理 | 三类扩展分别完成可重复端到端测试；不可用能力按验证调整 |
 | P1 | 第三方接入、SDK、自定义仓库、Z2M、Cards、Device Packs | 独立仓库发布、收录、安装、更新及撤回流程可验证 |
 | P2 | Presets、Tools、Firmware | 协议、安全、兼容和故障专项验收 |
@@ -436,7 +417,7 @@ flowchart LR
 - 远程温度源蓝图：将经过验证的内容迁移到 Extensions 仓库，验证自动化引用和更新。
 - ZHA Quirk：选择一个现有 SONOFF 设备，验证加载、重启、与官方驱动冲突及迁移。
 - ZBL Weekly Schedule：复用现有界面设计和读回验证思路，验证面板 API。
-- 第三方示例：使用独立测试仓库验证发布、收录、安装、更新和撤回，不强制初期开放公共提交。
+- 第三方示例：先用现有仓库的隔离测试元数据模拟，后续如需独立测试仓库须另行批准，再验证发布、收录、安装、更新和撤回，不强制初期开放公共提交。
 
 ### 13.2 测试清单
 
