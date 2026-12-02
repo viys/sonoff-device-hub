@@ -1,6 +1,6 @@
 # SONOFF Device Hub — 项目设计规划与功能架构
 
-> 修订版 v0.5 · 2026-12-02 · MVP 1.0 scope confirmed
+> 修订版 v0.6 · 2026-12-02 · SONOFF-only product scope
 > 
 > 本文替代原《HA Device Hub — Marketplace 项目规划》。产品名称、双仓库及远程索引布局按最新讨论修订；技术接口、发布资格及实现细节仍须验证。
 
@@ -14,18 +14,18 @@ PLAN 定义产品目标；[ADR](docs/decisions/README.md) 记录技术决策状�
 
 SONOFF Device Hub 是面向 Home Assistant 的设备扩展管理应用（Custom Integration），目标是通过 Home Assistant Marketplace 正式分发，使用户可以搜索、安装并更新应用。安装完成后，用户在 HA 内发现适配自身设备的扩展，进行安装、更新、卸载及高级配置。
 
-**英文简介：** A Home Assistant integration for discovering, installing, and managing device extensions.
+**英文简介：** A Home Assistant integration for discovering, installing, and managing extensions for SONOFF devices.
 
-产品以 SONOFF 设备生态为长期维护重点，但核心代码、扩展协议、安装器、设备匹配和界面均保持品牌中立。品牌是产品定位，不是代码限制。第三方可支持任意品牌或通用功能。应用不替代 ZHA、Zigbee2MQTT 或 HA Marketplace，也不要求设备通过厂商云端工作。
+产品专用于 SONOFF 设备生态，不是跨品牌扩展市场。核心代码保持模块化、数据驱动及可复用，不硬编码每款设备的协议。设备识别以审核过的型号及指纹规则为准，而非仅依赖制造商显示名称。非 SONOFF 设备可以作为 SONOFF 自动化的联动对象（如远程温度源），但不作为独立支持产品。应用不替代 HA、ZHA 或 Marketplace。品牌名称使用授权及官方归属仍需确认。
 
 ### 1.1 核心原则
 
 - Device-centric：围绕设备发现、能力和功能组织扩展。
-- Vendor-agnostic：不在核心应用中硬编码 SONOFF 型号、协议或专用 UI。
+- SONOFF-only：产品专用于 SONOFF；设备特定协议与界面放在扩展，核心负责可复用的管理能力。
 - Local-first：设备数据、认证及安装记录保留在本地；远程目录仅用于扩展发现与分发。
-- Data-driven：设备、品牌、扩展类型与匹配规则由版本化元数据提供；新增已支持类型的扩展不需要修改应用。
+- Data-driven：SONOFF 设备、扩展类型与匹配规则由版本化元数据提供；新增已支持类型的扩展不需要修改应用。
 - Independent release：应用、扩展及目录分别更新；不要求新增扩展时发布应用。
-- Open ecosystem：第三方保留源码、发布和维护权限；目录集中管理。
+- Curated catalog：维护者审核 SONOFF 扩展及其来源；通用市场、公开第三方收录、自定义来源不属于当前产品目标。
 - 安全与可恢复性优先；不承诺无条件热加载、自动修复或固件回滚。
 
 ### 1.2 产品分发与运行关系
@@ -36,15 +36,12 @@ flowchart TB
     subgraph HA[用户的 Home Assistant]
         A --> U[设备扩展管理界面]
         A --> Z[ZHA Adapter]
-        A --> Q[Zigbee2MQTT Adapter]
         A --> H[HA Blueprint / Frontend Adapter]
         A --> L[本地安装状态与缓存]
     end
     A -->|运行时刷新| R[远程 Registry]
     R --> S[SONOFF Extensions]
-    R --> C[Community Extensions]
     S -. 固定版本安装包 .-> A
-    C -. 原作者发布的安装包 .-> A
 ```
 
 Marketplace 是应用的外部分发入口；Device Hub 是安装后的设备扩展管理界面。两者的收录和更新流程分离。正式上架是目标而非已经实现的状态。
@@ -56,13 +53,12 @@ Marketplace 是应用的外部分发入口；Device Hub 是安装后的设备扩
 | 仓库 | 职责 | 更新方式 |
 |---|---|---|
 | [sonoff-device-hub](https://github.com/viys/sonoff-device-hub) | HA 应用、前后端、通用安装器、Registry 客户端、SDK、权威 Schema | HA Marketplace 对应的应用版本发布 |
-| [sonoff-device-hub-extensions](https://github.com/viys/sonoff-device-hub-extensions) | SONOFF 扩展源码、构建产物、设备元数据、Registry 及社区收录 | 扩展独立版本；目录独立刷新 |
-| 第三方独立仓库 | 作者自己的扩展、文档、测试、发行包 | 作者自行发布；Registry 记录来源 |
+| [sonoff-device-hub-extensions](https://github.com/viys/sonoff-device-hub-extensions) | SONOFF 扩展源码、构建产物、设备元数据、Registry | 扩展独立版本；目录独立刷新 |
 
 ### 2.1 仓库简介
 
 - `sonoff-device-hub`: A Home Assistant integration for discovering, installing, and managing device extensions.
-- `sonoff-device-hub-extensions`: SONOFF device extensions and the community extension registry for SONOFF Device Hub.
+- `sonoff-device-hub-extensions`: Maintained SONOFF device extensions and the curated registry for SONOFF Device Hub.
 
 ### 2.2 职责与数据流
 
@@ -84,11 +80,9 @@ flowchart LR
     SC -. 固定版本规范 .-> CI
     RC -->|读取索引| R
     IM -->|下载指定产物| P
-    T[第三方仓库] -->|收录 PR| R
-    IM -->|下载原作者产物| T
 ```
 
-Registry 客户端在应用中，Registry 数据在 Extensions 仓库中，不能混淆。核心应用不内置持续变化的完整扩展索引。Registry 不托管社区源码，也不执行安装逻辑。
+Registry 客户端在应用中，Registry 数据在 Extensions 仓库中，不能混淆。核心应用不内置持续变化的完整扩展索引。Registry 管理审核过的 SONOFF 扩展元数据，不执行安装逻辑。
 
 ### 2.3 应用仓库建议结构
 
@@ -125,7 +119,6 @@ sonoff-device-hub-extensions/
 ├── registry/
 │   ├── publishers/
 │   ├── first-party/       # 平台维护条目，不代表厂商授权
-│   ├── community/         # 社区条目，仅元数据
 │   ├── revocations/
 │   ├── devices.json      # 可选派生导出，初期不使用
 │   └── index.json        # CI 生成的扩展索引
@@ -159,7 +152,7 @@ sonoff-device-hub-extensions/
 
 现有 `viys/home-assistant-blueprints` 保留原有用户链接及维护策略。选取已验证的蓝图及其他扩展，确认许可证和发布权限后迁移至新 Extensions 仓库；Device Hub 的默认运行时目录不依赖旧仓库。迁移时保留来源、版本及兼容性记录，避免破坏既有自动化。
 
-验证后可将两个仓库迁入合适的 Organization，组织名称、权限及是否保留仓库全名待确认。只有当社区审核、权限或发布需要独立治理时，才拆分 Registry；保持目录协议及来源 URL 可配置，以降低迁移成本。
+验证后可将两个仓库迁入合适的 Organization，组织名称、权限及是否保留仓库全名待确认。只有当维护权限或发布确需独立治理时，才拆分 Registry；保持目录协议及来源 URL 可配置，以降低迁移成本。
 
 ## 3. 功能架构
 
@@ -185,7 +178,7 @@ flowchart TB
 |---|---|
 | Device Discovery | 获取 HA 设备和实体元数据；识别集成、制造商、型号及能力 |
 | Compatibility Engine | 匹配设备、HA/Hub/集成版本、固件范围、依赖及冲突；未知信息明确显示 |
-| Registry Client | 获取、校验、缓存、刷新远程目录；合并用户自定义来源 |
+| Registry Client | 获取、校验、缓存、刷新远程目录；维护审核目录的单一来源 |
 | Lifecycle Manager | 生成安装计划，协调备份、事务、安装、验证、更新、卸载、恢复 |
 | Typed Installers | 按扩展类型执行受限操作，不接受任意安装命令 |
 | Integration Adapters | 封装 HA、ZHA、Z2M 的接口差异，不将厂商协议硬编码进应用 |
@@ -195,7 +188,7 @@ flowchart TB
 
 ## 4. 扩展功能规划
 
-MVP 1.0 仅交付 Blueprint Manager、ZHA Quirk Manager、Device Panels（首个 ZBL 周计划），及必要的 Registry、Discovery、匹配、UI、生命周期与安全基础能力。其他类型、完整 SDK、公共社区接入、自定义来源只保留长期规划，不提前建目录或开发。政策限制不得通过绕过实现；若阻塞核心功能，提交所有者决策。
+MVP 1.0 仅交付 Blueprint Manager、ZHA Quirk Manager、Device Panels（首个 ZBL 周计划），及必要的 Registry、Discovery、匹配、UI、生命周期与安全基础能力。其他扩展类型只保留长期规划；完整 SDK、公共社区接入、自定义来源不作为产品目标，不提前建目录或开发。政策限制不得通过绕过实现；若阻塞核心功能，提交所有者决策。
 
 | 类型 | ID | 主要价值 | 阶段 |
 |---|---|---|---|
@@ -240,7 +233,7 @@ sequenceDiagram
 
 | 变化 | 应用是否需要发布新版 |
 |---|---|
-| 增加设备、扩展条目、社区收录 | 否（现有协议及类型支持时） |
+| 增加 SONOFF 设备或扩展条目 | 否（现有协议及类型支持时） |
 | 蓝图、Quirk、Panel 等扩展独立升级 | 否 |
 | 扩展撤回、介绍、兼容范围修订 | 否 |
 | 应用界面、API、安装器修复 | 是 |
@@ -248,32 +241,15 @@ sequenceDiagram
 
 目录使用独立 Schema 版本及生成时间。扩展采用独立 SemVer，应用自身亦独立版本化。可按扩展打 Tag，例如 `weekly-schedule/v1.0.0`，索引必须明确指向该扩展的版本化产物，而非仓库的最新 Release。索引不应引用尚未发布的文件。
 
-## 6. 第三方扩展生态
+## 6. SONOFF 扩展维护与来源
 
-```mermaid
-flowchart LR
-    D[作者独立仓库] --> P[固定版本及 Manifest]
-    P --> PR[向 extensions/registry/community 提交 PR]
-    PR --> V[自动校验及人工审核]
-    V -->|通过| R[公开索引]
-    R --> H[Device Hub 发现]
-    P -. 用户手动添加 .-> H
-    H --> I[从原作者下载、校验、安装]
-```
-
-| 来源 | 维护者 | 展示及信任边界 |
-|---|---|---|
-| Platform-maintained | 平台维护者 | 默认目录，明确维护来源；无授权不标官方 |
-| Community | 原作者 | 审核收录后展示；收录不等于安全认证 |
-| Custom repository | 用户指定作者 | 手动添加，明确未经目录审核；权限及风险提示 |
-
-初期仅发布 SONOFF 扩展，但协议允许任意品牌；社区接入分阶段开放。开发者保留 Stars、Issues、PR、Releases 和源码所有权。社区审核只处理索引条目，不把第三方源码并入 Extensions 仓库。发布者命名空间验证、目录审核和代码安全审核应分别记录。
+默认目录只收录经维护者审核、面向 SONOFF 设备的扩展。允许社区贡献代码或反馈，但不建设开放扩展市场。外部作者仍保留源码、版权和发布权；引用其成果须经维护者审核、授权及安全验证。公共第三方收录和自定义来源不列入产品路线，如未来需要须另行决策。无需预先实现其基础设施。
 
 ## 7. 扩展协议（Manifest v1 RFC）
 
 ID 采用 `<publisher>.<extension>`；发布者命名空间需验证所有权。以 [Registry Protocol RFC](docs/architecture/registry-protocol.md) 为唯一候选线协议，应用仓库持有权威 Schema，扩展仓库消费固定版本。原 v0.2 Panel Manifest 示例已撤下，避免与目录中 extensions/releases 分离的结构冲突。源文件格式与生成目录区分；P0-C1 仅验证蓝图元数据子集，其他类型及 SDK 在对应阶段定义。
 
-版本固定 URL 不天然不可变；可信索引的 SHA-256 不等于签名或代码安全认证。通用扩展必须明确声明 universal scope。设备包为依赖集合，不要求安装产物。未知兼容性不允许安装；撤回版本不允许重新安装。
+版本固定 URL 不天然不可变；可信索引的 SHA-256 不等于签名或代码安全认证。不依赖特定型号的 SONOFF 自动化蓝图可明确声明通用范围，但不得将该范围解释为支持任意品牌的独立设备扩展。设备包为依赖集合，不要求安装产物。未知兼容性不允许安装；撤回版本不允许重新安装。
 
 ## 8. 安装生命周期
 
@@ -317,7 +293,7 @@ MVP 默认 My Devices（候选），仅展示实际实现的 Blueprints、ZHA Qu
 ┌──────────────────────────────────────────────────────────────┐
 │ Home Assistant │ SONOFF Device Hub                            │
 ├────────────────┬─────────────────────────────────────────────┤
-│ Overview       │ Search extensions, devices, brands...       │
+│ Overview       │ Search SONOFF devices and extensions...       │
 │ Device Hub     │ Discover | My Devices | Installed | Updates │
 │ Settings       │                                             │
 │                │ Recommended for your devices                │
@@ -328,10 +304,10 @@ MVP 默认 My Devices（候选），仅展示实际实现的 Blueprints、ZHA Qu
 └────────────────┴─────────────────────────────────────────────┘
 ```
 
-- Discover：搜索设备、品牌、发布者、类型；兼容性及来源筛选；品牌分类动态生成。
+- Discover：搜索 SONOFF 型号、扩展类型；兼容性及来源筛选，不设品牌分类。
 - My Devices：基于 HA Device Registry 推荐对应扩展；显示匹配依据和未知状态。
 - Installed / Updates：区分应用版本和扩展版本；变更日志、依赖、待重启、失败恢复。
-- Settings：目录源、缓存更新时间、Stable/Beta、自定义仓库及安全公告。
+- Settings：目录源、缓存更新时间、Stable/Beta（后续规划）及安全公告。
 - 设备详情：聚合驱动、蓝图、面板、文档、设备包；可单独安装或预览组合计划。
 - 扩展详情：展示发布者、来源、许可、版本、兼容性、维护状态及风险。
 
@@ -416,7 +392,7 @@ MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、�
 | P0-C3 ZHA Quirk Manager | 一个真实适配驱动的安装、更新、验证 | 已配对设备、冲突、重启及恢复验证；独立授权 |
 | P0-C4 Device Panels | ZBL 周计划面板 | 源码/协议审查、实际设备读写与读回验证；独立授权 |
 | MVP 1.0 | Blueprint、Quirk、ZBL Panel 三项集成 | 三项真实功能、独立更新、安全及分发验收；其他功能不实施 |
-| P1（仅规划） | 第三方接入、SDK、自定义仓库、Z2M、Cards、Device Packs | 独立仓库发布、收录、安装、更新及撤回流程可验证 |
+| P1（仅规划） | Z2M、Cards、Device Packs（仅 SONOFF） | SONOFF 扩展独立发布、安装、更新及撤回流程可验证 |
 | P2（仅规划） | Presets、Tools、Firmware | 协议、安全、兼容和故障专项验收 |
 | Publication | 正式收录申请 | 通过适用审核，用户能搜索及安装；不预先承诺审核结果 |
 
@@ -427,7 +403,7 @@ MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、�
 - 远程温度源蓝图：将经过验证的内容迁移到 Extensions 仓库，验证自动化引用和更新。
 - ZHA Quirk：选择一个现有 SONOFF 设备，验证加载、重启、与官方驱动冲突及迁移。
 - ZBL Weekly Schedule：复用现有界面设计和读回验证思路，验证面板 API。
-- 第三方示例：先用现有仓库的隔离测试元数据模拟，后续如需独立测试仓库须另行批准，再验证发布、收录、安装、更新和撤回，不强制初期开放公共提交。
+- 匹配测试：验证两个不同 SONOFF 型号可由元数据发现，非 SONOFF 独立设备不获得推荐；远程温度源等联动对象不受品牌限制。
 
 ### 13.2 测试清单
 
@@ -437,8 +413,8 @@ MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、�
 - [ ] 扩展安装、升级、降级（可行时）、卸载、失败回滚。
 - [ ] 哈希错误、路径穿越、依赖冲突、非管理员请求。
 - [ ] 蓝图输入变化、已引用自动化、Quirk 官方版本替换。
-- [ ] 跨品牌模拟扩展，无需修改核心代码即可发现和匹配。
-- [ ] 三类维护扩展的来源、撤回及独立发布；公共社区接入仅后续规划。
+- [ ] 不同 SONOFF 型号无需修改核心代码即可匹配；非 SONOFF 独立设备不获得推荐，联动对象仍可使用。
+- [ ] 三类维护扩展的来源、撤回及独立发布；不建设公共扩展市场。
 - [ ] 桌面和移动端、主题、多语言、设备不存在及未知版本。
 
 ## 14. 已确定与待决策事项
@@ -447,15 +423,15 @@ MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、�
 |---|---|
 | 产品名称 SONOFF Device Hub | 当前规划名称；品牌使用授权待确认 |
 | 双仓库及 Registry 位于 Extensions | 当前确定的架构方案 |
-| 核心代码品牌中立 | 已确定原则 |
-| 默认生态 SONOFF，第三方不限品牌 | 已确定方向 |
+| 核心代码模块化、数据驱动 | 已确定原则 |
+| 产品仅面向 SONOFF 设备 | 已确定；联动对象不限品牌 |
 | 旧蓝图迁入新仓库，不作为运行时依赖 | 已确定方向；迁移清单待定 |
 | Integration domain `sonoff_device_hub` | 建议，首次正式发布前确认 |
 | Registry URL、Schema、目录细节 | RFC，需 PoC |
 | 最低 HA/ZHA/Z2M 版本、官方收录规则 | 待验证 |
 | Quirk 加载、面板 API、权限和隔离 | 待验证 |
 | 许可证、品牌及固件发布权限 | 待确认 |
-| 非 GitHub 第三方来源及目录签名策略 | 待决策 |
+| 目录签名策略 | 待决策；自定义来源不属于产品目标 |
 | Organization 名称及 Registry 后续拆分 | 规模扩大后评估 |
 
 ## 15. 参考入口
@@ -473,4 +449,4 @@ MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、�
 
 ---
 
-**最终目标：用户只安装一个 SONOFF Device Hub 应用；应用与扩展独立演进，远程 Registry 动态刷新，核心不限制品牌，SONOFF 生态持续维护，第三方开发者独立发布。**
+**最终目标：用户只安装一个 SONOFF Device Hub 应用；应用与扩展独立演进，远程 Registry 动态刷新，专注 SONOFF 设备生态，核心模块可复用，扩展独立更新。**

@@ -20,13 +20,13 @@ B-market.1 [readiness report](b-market.1-readiness-report.md) accepted; original
 
 ## P0-C1: catalog and discovery (read-only)
 
-MVP scope confirmed in [ADR-010](../decisions/architecture-decisions.md) and [scope](../architecture/mvp-scope.md). Start synthetic blueprint-only schema; after fixture tests use authorized read-only real HA device inventory and representative SONOFF matching rules, retain non-SONOFF fixture. Show actual device/extension list and details; no placeholder install actions.
+SONOFF-only positioning confirmed by ADR-011; MVP scope confirmed in [ADR-010](../decisions/architecture-decisions.md) and [scope](../architecture/mvp-scope.md). Start synthetic blueprint-only schema; after fixture tests use authorized read-only real HA device inventory and representative SONOFF matching rules, retain non-SONOFF fixture as a negative independent-device match test, plus two SONOFF model fixtures. Show actual device/extension list and details; no placeholder install actions.
 
 | Work ID | Deliverable | Acceptance |
 |---|---|---|
 | C01 | Canonical schema subset and synthetic fixture | Both repos validate same pinned blueprint-only subset; stable channel, empty dependencies, one source; no production registry yet |
 | C02 | Catalog refresh/cache | 200/304, malformed JSON, wrong schema, duplicate IDs, older revision, offline, stale and missing cache |
-| C03 | Discovery/matcher | HA inventory, synthetic non-SONOFF rule, missing fields -> unknown, rename/remove and duplicate groups handled |
+| C03 | Discovery/matcher | HA inventory, two synthetic SONOFF model rules and negative non-SONOFF fixture, missing fields -> unknown, rename/remove and duplicate groups handled |
 | C04 | Independent update simulation | Fixture v1 then v2 catalog with unchanged app; revoked release not selectable; no device data sent |
 | C05 | Review | Check memory/size limits, API permissions, source isolation and UI status |
 

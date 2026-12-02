@@ -1,10 +1,10 @@
 # SONOFF Device Hub
 
-A Home Assistant integration for discovering, installing, and managing device extensions.
+A Home Assistant integration for discovering, installing, and managing extensions for SONOFF devices.
 
 > **Project status:** B-local and B-market.1 owner accepted; public publication blocked pending approval. Native Marketplace distribution not yet tested. MVP 1.0 scope confirmed.
 
-SONOFF Device Hub aims to provide a device-centric experience inside Home Assistant, with long-term support for SONOFF devices and an open, vendor-agnostic extension architecture. It complements Home Assistant, ZHA and Zigbee2MQTT rather than replacing them.
+SONOFF Device Hub is dedicated to SONOFF devices in Home Assistant. Its modular, data-driven core avoids per-model application changes. Other brands may participate in SONOFF automations, but are not independent supported products.
 
 ## MVP 1.0 and future planning
 
@@ -31,20 +31,18 @@ flowchart TD
     M[Home Assistant Marketplace] -->|Application distribution| H[SONOFF Device Hub]
     H -->|Runtime catalog refresh| R[Extensions repository: registry]
     R --> E[SONOFF extensions]
-    R --> C[Community repositories]
     E -. Versioned artifacts .-> H
-    C -. Versioned artifacts .-> H
     H --> A[Home Assistant / ZHA / Zigbee2MQTT]
 ```
 
-The application and extension content are released independently. The core is vendor-agnostic; the remote registry is maintained in the extensions repository.
+The application and extension content are released independently. The core is modular and data-driven; the remote registry is maintained in the extensions repository.
 
 ## Repositories
 
 | Repository | Purpose |
 | --- | --- |
 | [sonoff-device-hub](https://github.com/viys/sonoff-device-hub) | Application, frontend, backend, installers, SDK and schemas |
-| [sonoff-device-hub-extensions](https://github.com/viys/sonoff-device-hub-extensions) | SONOFF extensions and community extension catalog |
+| [sonoff-device-hub-extensions](https://github.com/viys/sonoff-device-hub-extensions) | Maintained SONOFF extensions and curated catalog |
 
 ## Development
 
@@ -58,7 +56,7 @@ Installation instructions will be published once a working prototype is validate
 
 ## Contributing
 
-Ideas and feedback are welcome through GitHub Issues. Implementation and community extension submission guidelines will be established after technical validation.
+Ideas and feedback are welcome through GitHub Issues. Contributions for SONOFF devices are welcome subject to review and licensing; no public extension marketplace is planned.
 
 ## License and affiliation
 

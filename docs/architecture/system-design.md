@@ -4,9 +4,11 @@ Status: reviewed proposal, 2026-12-02. Sources: [PLAN](../../PLAN.md), [applicat
 
 ## MVP implementation boundary
 
-MVP 1.0 is limited to Blueprint Manager (blueprint), ZHA Quirk Manager (zha_quirk), and Device Panels (panel; first real panel ZBL Weekly Schedule), with only the shared registry, discovery, compatibility, UI, security and lifecycle capabilities required by those three. Z2M external converters, dashboard cards, packs, presets, tools, firmware, general SDK, public community intake and custom sources are planning-only; do not implement or scaffold them. Brand-neutral core, two repositories and independent extension releases remain required. Each phase requires owner authorization; this scope decision does not authorize implementation or publication.
+MVP 1.0 is limited to Blueprint Manager (blueprint), ZHA Quirk Manager (zha_quirk), and Device Panels (panel; first real panel ZBL Weekly Schedule), with only the shared registry, discovery, compatibility, UI, security and lifecycle capabilities required by those three. Z2M external converters, dashboard cards, packs, presets, tools, firmware, general SDK, public community intake and custom sources are planning-only; do not implement or scaffold them. Modular, data-driven core, two repositories and independent extension releases remain required. Each phase requires owner authorization; this scope decision does not authorize implementation or publication.
 
 See [MVP scope](mvp-scope.md). Diagrams and directory trees below describe long-term architecture; Z2M, card and other deferred branches are not implementation instructions.
+
+SONOFF-only product: discover and recommend extensions for supported SONOFF devices, using curated model/fingerprint rules rather than manufacturer display text alone. Non-SONOFF devices may participate in a SONOFF automation (e.g. a remote temperature source) but are not independent supported products. Keep shared implementation modular and data-driven; do not build a cross-brand marketplace, public extension intake or arbitrary custom sources. Any future change of product scope requires an explicit new owner decision.
 
 ## Context and boundaries
 
@@ -26,11 +28,11 @@ flowchart LR
  S --> P[Local storage]
  end
  R -->|HTTPS read only| C[Extensions catalog]
- T -->|Approved artifacts| E[Publisher releases]
- A --> Z[HA / ZHA / Z2M]
+ T -->|Approved artifacts| E[SONOFF extension releases]
+ A --> Z[HA / ZHA]
 ```
 
-Marketplace distributes the application only. Extensions repository owns catalog and maintained content; community authors own their artifacts. No runtime dependency on the old blueprints repository. No device inventory sent to catalog. Core must not contain manufacturer-specific protocol or model logic.
+Marketplace distributes the application only. Extensions repository owns catalog and maintained content; external contributions for SONOFF require review and preserve provenance. No runtime dependency on the old blueprints repository. No device inventory sent to catalog. Core must not contain manufacturer-specific protocol or model logic.
 
 ## Modules and dependency direction
 
