@@ -1,0 +1,38 @@
+# Registry and extension protocol — RFC v1
+
+2026-12-02 | Proposed wire contract; canonical schema will be authored in application repository only after approval. Based on [registry research](../research/registry.md) and [device matching](../research/device-discovery.md).
+
+## Documents and authority
+
+One generated self-contained registry/index.json for initial scale. Human-authored publisher, device, extension and release manifests feed it. Source manifests and generated wire records are distinct: generator normalizes source metadata; clients consume only the snapshot. Extensions repository references pinned schema revision, not floating master; no duplicate hand-maintained schema. Device associations reference catalog device IDs; local instances never leave HA.
+
+| Record | Required logical fields |
+|---|---|
+| Catalog | schema_version integer (1), revision positive integer, generated_at UTC RFC3339, publishers[], devices[], extensions[], releases[], revocations[] |
+| Publisher | id, display_name, repository/account provenance, trust classification |
+| Device | id, display manufacturer/model, match_rules[] |
+| Extension | id publisher.slug, publisher_id, name, type, description, repository, license, scope, device_ids[] |
+| Release | extension_id, version strict SemVer, channel stable/beta, source commit, release tag, compatibility, dependencies[], artifact |
+| Artifact | HTTPS version-specific URL, sha256 lowercase 64 hex, size_bytes positive integer, format, entrypoint/file list where applicable |
+| Revocation | extension_id, version and/or digest, reason, revoked_at |
+| Rule | id, integration, explicit predicates on raw model/manufacturer/model_id or fingerprint, optional version constraints |
+
+Types: blueprint, zha_quirk, z2m_converter, panel, card, device_pack, preset, tool, firmware. Only blueprint artifact shape is proposed for installer PoC: single YAML file, declared automation/script domain (start automation only); safe managed filename derived from ID, not arbitrary path. Device packs are dependency-only and require a separate schema branch; do not require or invent an artifact for a pack. Other type-specific payloads remain unspecified and cannot install. Scope is devices or universal; universal must be explicit, not inferred from empty list. Names/IDs immutable once published; example namespace for synthetic data is test, not claimed SONOFF ownership.
+
+## Rules and versioning
+
+Within a match rule all predicates must hold; alternative rules OR. Preserve raw case/whitespace, use explicit aliases. Missing required evidence -> unknown, mismatch -> incompatible; any complete alternative can match, conflicts surface. Firmware comparison requires declared scheme; exact match or supported range only, never lexical fallback. Separate HA calendar versions, app/extension SemVer and upstream adapter versions. Proposed constraints are inclusive/exclusive min/max or exact values with explicit scheme; no arbitrary expressions. Stable channel excludes prereleases; beta opt-in. Dependencies reference extension IDs and supported constraints; reject cycles, duplicate identities and ambiguous sources. Custom catalog uses separate source namespace and cannot shadow default. Release identity includes source, extension ID, version and artifact digest; same version with changed digest rejected.
+
+## Catalog validation and cache
+
+Check schema, duplicate JSON keys, referential integrity, unique records, nonempty valid rules, safe URLs, known type/channel, artifact sizes and hash syntax, dependencies and revocations. For initial v1 reject malformed whole snapshot, retain last valid cache; supported metadata for not-yet-implemented types may be displayed as unavailable. Unknown incompatible schema rejected. Cache ETag by exact URL and only after successful validation and durable save; 304 without cache -> unconditional fetch. Reject lower revision or same revision/different bytes; intentional restoration published with a new monotonic revision. Single flight, timeout, retry/backoff, size limits. Candidate cadence 24h; for PoC fresh means successful validated response or valid 304 within 24h; stale browsing allowed, writes blocked. Revocation delivery and production freshness/security thresholds require separate decision.
+
+Default planned URL: https://raw.githubusercontent.com/viys/sonoff-device-hub-extensions/master/registry/index.json (not yet created). HTTPS trust plus reviewed catalog and hashes is initial test model; signing/key rotation and production executable trust are unresolved.
+
+## Publication
+
+Release artifacts available and digest verified before catalog update. Catalog-only revision changes never force app release for supported protocol. Preserve prior valid catalog on failure. No overwrite same version; revocation does not delete installed user files. Registry-generated snapshots deterministic apart from publication revision/time; serialize publication and validate fresh base.
+
+## Open issues
+
+Exact JSON Schema syntax, optional-field policy, constraints grammar, signature format, device fingerprint representation, production limits and multi-source trust are not finalized. No production catalog or schema file in this phase. Companion [authoring guide](https://github.com/viys/sonoff-device-hub-extensions/blob/master/docs/architecture/extension-authoring.md) follows this RFC.
