@@ -9,7 +9,7 @@ Context: independent updates and third-party ownership. Decision: core applicati
 Choose Custom Integration with config flow and one admin custom panel using HA authentication/WS, not standalone service, HA OS add-on or separate login. Alarmo and Spook demonstrate pattern. Consequences: HA lifecycle/version coupling and backend authorization; verify reload, static routes, package installation. [Research](../research/application-architecture.md).
 
 ## ADR-003 — frontend stack (Proposed)
-Prefer TypeScript + Lit + Vite, npm single package with lockfile for PoC. Alternative Rollup/Babel has Alarmo precedent; pnpm/workspaces useful once multiple packages exist, but adds setup cost. Explicitly differs from PLAN's candidate pnpm workspace; owner review required. Verify build, licenses and compatibility before locking versions. [Research](../research/frontend-architecture.md).
+Prefer TypeScript + Lit + Vite, npm single package with lockfile for PoC. Alternative Rollup/Babel has Alarmo precedent; pnpm/workspaces useful once multiple packages exist, but adds setup cost. PLAN v0.3 aligns with this reversible P0-B candidate; owner start approval required. Verify build, licenses and compatibility before locking versions. [Research](../research/frontend-architecture.md).
 
 ## ADR-004 — catalog (Proposed)
 One self-contained snapshot with schema/revision, ETag, last-valid cache and explicit revocations; reject malformed snapshot. Alternative per-category/multi-file feeds scale better but create cross-generation consistency problem. Use strict validation, bounded HTTP, no embedded changing catalog. Revisit after measured scale and security review. [Research](../research/registry.md).
@@ -24,7 +24,7 @@ Lifecycle manager owns plans, permissions, journal, backup and conflict checks; 
 App ZIP via HA Marketplace; independent extension versions and versioned GitHub assets; publish artifact before catalog. Read-only build, isolated privileged publication, no overwrite, pinned actions. Alternatives repo-wide latest tag and app-bundled extensions rejected for coupling. Verify archive layout, permissions and tag syntax. [Research](../research/release-engineering.md).
 
 ## ADR-008 — phased PoC (Proposed)
-P0-B minimal non-installing app; P0-C read-only registry/discovery then synthetic blueprint installation only after review. Alternatives all-at-once MVP obscures failures and increases risk. Candidate HA Container 2026.11.0 for pinned source baseline, not supported minimum. [PoC](../poc/implementation-plan.md).
+P0-B minimal non-installing app; B-local manual package lifecycle separate from B-market custom-link distribution (separate authorization). P0-C1 read-only registry/discovery then C2 synthetic blueprint installation only after review. Alternatives all-at-once MVP obscures failures and increases risk. Candidate HA Container 2026.11.0 for pinned source baseline, not supported minimum. [PoC](../poc/implementation-plan.md).
 
 ## ADR-009 — executable extensions (Deferred)
 No downloaded Python/JS activation in initial PoC. Marketplace eligibility, code trust, ZHA/Z2M behavior and frontend SDK require separate policy confirmation and tests. Alternatives: discovery-only plus user-directed supported install if restricted. No bypass, no unattended executable updates. [Research](../research/security-and-eligibility.md).
