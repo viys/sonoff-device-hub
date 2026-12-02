@@ -1,6 +1,6 @@
 # SONOFF Device Hub — 项目设计规划与功能架构
 
-> 修订版 v0.3 · 2026-12-02 · Architecture reviewed / RFC
+> 修订版 v0.4 · 2026-12-02 · B-local accepted / B-market pending
 > 
 > 本文替代原《HA Device Hub — Marketplace 项目规划》。产品名称、双仓库及远程索引布局按最新讨论修订；技术接口、发布资格及实现细节仍须验证。
 
@@ -8,7 +8,7 @@
 
 PLAN 定义产品目标；[ADR](docs/decisions/README.md) 记录技术决策状态，[Architecture Review](docs/architecture/review.md) 记录评审修订，[PoC 实施计划](docs/poc/implementation-plan.md) 与 [P0-B 开发契约](docs/poc/p0-b-development-contract.md) 定义阶段边界，AGENTS 约束执行。research 为历史证据，不是实施指令。冲突时以用户明确决定及当前阶段契约为准；未批准的 RFC 不作为生产承诺。
 
-当前：架构文档评审完成，等待用户授权本地 P0-B。先验证最小应用，不创建 Registry、设备发现、安装器或 SDK。Marketplace 自定义链接验证与本地安装验证分为两个门槛，公开发布需另行授权。
+当前：P0-B B-local 已由项目所有者正式签收（2026-12-02），参见 [签收记录](docs/poc/p0-b-acceptance.md)。报告 B01–B05 PASS；原始日志与 ZIP 未经评审方独立复核。下一步建议 B-market.1 发布准备，等待明确启动授权；[B-market 开发契约](docs/poc/b-market-development-contract.md) 定义范围及验收。B-market.2 公开测试发布须单独批准，C1 尚未启动。若分发受阻，须明确接受分发风险才可提前启动只读 C1。
 
 ## 1. 产品定位
 
@@ -350,7 +350,7 @@ flowchart LR
 | 层级 | 建议技术 |
 |---|---|
 | HA 后端 | Python Custom Integration、Config Flow、WebSocket API、Storage Helper |
-| 前端 | TypeScript、Lit、Vite、单 npm package（P0-B 候选；workspace 延后） |
+| 前端 | TypeScript、Lit、Vite、单 npm package（B-local 已签收的验证方案；workspace 延后） |
 | 协议 | JSON Schema、版本化 Manifest、生成式 Registry |
 | 分发 | GitHub Releases、Raw 或 Pages、固定版本及内容哈希 |
 | 测试 | pytest、Vitest、Playwright、HA/ZHA/Z2M 版本矩阵 |
@@ -402,7 +402,9 @@ flowchart LR
 | 阶段 | 交付物 | 验收标准 |
 |---|---|---|
 | P0-A 应用调研与评审 | 已收录应用源码分析、风险与架构文档 | 资料评审完成；资格及运行验证保留为独立门槛 |
-| P0-B Integration PoC | 最小应用、配置流程、前端、只读状态 API | B-local 本地安装与生命周期；B-market 另行授权的 Marketplace 验证 |
+| P0-B B-local（已签收） | 最小应用、配置流程、前端、只读状态 API | 报告 B01–B05 PASS；所有者签收 |
+| B-market.1（待授权） | 发布规范、元数据、候选安装包 | BM01–BM03 本地准备，无公开发布 |
+| B-market.2（未执行） | Marketplace 自定义链接分发 | BM04–BM08 安装、升级、卸载；另行批准发布 |
 | P0-C1 Registry & Discovery | 蓝图元数据子集、测试目录及匹配 | 不更新应用发现新版；离线和无效目录恢复 |
 | P0-C2 Blueprint Installer | 单一测试蓝图安装器 | 单目标安装、更新、回滚、卸载验证；另行授权 |
 | MVP | Blueprint、Quirk、Panel 安装管理 | 三类扩展分别完成可重复端到端测试；不可用能力按验证调整 |

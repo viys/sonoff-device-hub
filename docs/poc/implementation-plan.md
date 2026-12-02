@@ -1,8 +1,8 @@
 # PoC implementation plan — approval required
 
-2026-12-02. Architecture review completed; no code or tests executed. [P0-B development contract](p0-b-development-contract.md) is the scoped handoff. This refines [research gates](../research/poc-and-open-questions.md). Target local HA Container on Windows/Docker or isolated equivalent; candidate pinned HA 2026.11.0, not minimum supported version. Verify image/tag availability and current stable before testing. Use separate config volume, disposable data, no production Zigbee network, secrets or real user automation. Owner approves each mutation gate and any release.
+2026-12-02. B-local implemented and owner accepted; see [acceptance](p0-b-acceptance.md) and [report](p0-b-local-report.md). B-market NOT RUN; C1 NOT STARTED. [P0-B development contract](p0-b-development-contract.md) is the scoped handoff. This refines [research gates](../research/poc-and-open-questions.md). Target local HA Container on Windows/Docker or isolated equivalent; candidate pinned HA 2026.11.0, not minimum supported version. Verify image/tag availability and current stable before testing. Use separate config volume, disposable data, no production Zigbee network, secrets or real user automation. Owner approves each mutation gate and any release.
 
-## P0-B: application only (B-local)
+## P0-B: application only (B-local — ACCEPTED)
 
 | Work ID | Deliverable | Acceptance |
 |---|---|---|
@@ -16,7 +16,7 @@ No remote fetch, installers, device writes, community SDK, release publishing or
 
 ## B-market: separate distribution gate
 
-Not part of B-local PASS. After explicit approval and relevant policy/brand review, validate current publishing rules, test release, custom-link install/update/remove and record restart behavior. No release in local B. Catalog listing requires further approval. B-market may remain BLOCKED while local work proceeds after owner review; do not claim Marketplace readiness.
+Next recommended gate: [B-market development contract](b-market-development-contract.md). BM01–03 readiness requires explicit start authorization; BM04–08 actual distribution requires separate publication approval. No release in preparation. Catalog listing and executable-manager eligibility are separate. B-market may remain BLOCKED/DEFERRED while read-only C1 proceeds only after explicit owner risk acceptance and authorization; do not claim Marketplace readiness.
 
 ## P0-C1: catalog and discovery (read-only)
 
@@ -46,4 +46,4 @@ If backend interface unsupported, implement no bypass; document native import ha
 
 ## Exit criteria and decision gate
 
-Record PASS/FAIL/BLOCKED/NOT RUN per work ID with actual evidence. B-local PASS and owner review before C1; B-market reported separately; C1 before C2 with separate authorization. Any unauthorized write, lost user file, incorrect success or non-admin access is a stop condition. Report failed/unrun tests explicitly. Marketplace public submission and executable installers require separate approval, policy confirmation, licensing and safety validation. No target dates or final versions promised. Architecture docs are proposals, not task execution authorization.
+Record PASS/FAIL/BLOCKED/NOT RUN per work ID with actual evidence. B-local accepted; B-market preferred next. C1 requires owner authorization after B-market acceptance or explicit distribution-risk acceptance; C1 before C2 with separate authorization. Any unauthorized write, lost user file, incorrect success or non-admin access is a stop condition. Report failed/unrun tests explicitly. Marketplace public submission and executable installers require separate approval, policy confirmation, licensing and safety validation. No target dates or final versions promised. Architecture docs are proposals, not task execution authorization.

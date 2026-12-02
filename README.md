@@ -2,7 +2,7 @@
 
 A Home Assistant integration for discovering, installing, and managing device extensions.
 
-> **Project status:** Architecture review complete; local application PoC awaiting approval. Not yet available for installation or listed in Home Assistant Marketplace.
+> **Project status:** B-local application PoC accepted by project owner. Marketplace distribution not yet tested; no public release or catalog listing.
 
 SONOFF Device Hub aims to provide a device-centric experience inside Home Assistant, with long-term support for SONOFF devices and an open, vendor-agnostic extension architecture. It complements Home Assistant, ZHA and Zigbee2MQTT rather than replacing them.
 
@@ -46,7 +46,7 @@ The application and extension content are released independently. The core is ve
 
 ## Development
 
-The current milestone is preparation for a minimal local P0-B application PoC (configuration, admin panel, read-only status API and lifecycle). Registry and extension installers are later gates; Marketplace distribution is separately unverified.
+The minimal local PoC (configuration, admin panel, read-only status API and lifecycle) is implemented and owner-accepted. Next recommended milestone is B-market readiness, awaiting start authorization. Registry and installers remain unimplemented. See [acceptance record](docs/poc/p0-b-acceptance.md) and [B-market contract](docs/poc/b-market-development-contract.md).
 
 See [PLAN.md](PLAN.md) for the full design, functional architecture and acceptance criteria, and [AGENTS.md](AGENTS.md) for development instructions. See the [architecture review](docs/architecture/review.md), [ADR register](docs/decisions/README.md) and [P0-B contract](docs/poc/p0-b-development-contract.md).
 
