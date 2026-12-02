@@ -13,7 +13,7 @@ All asynchronous I/O runs through HA-compatible async adapters; blocking file ac
 | Discovery.list | optional integration filter | normalized devices with provenance |
 | Discovery.subscribe | callback | unsubscribe handle, debounced changes |
 | Matching.evaluate | device, rule, environment | compatible/incompatible/unknown, reasons, missing fields |
-| Planner.create | source/extension ID, requested version or auto, target IDs | immutable expiring plan, ordered dependencies and warnings |
+| Planner.create | source/extension ID, action, requested version or auto, resource scope, optional matching device IDs | immutable expiring plan, ordered dependencies and warnings |
 | Lifecycle.approve | plan ID, caller identity, idempotency key | operation ID; revalidate permission and plan |
 | Lifecycle.status | operation ID | persisted state, step, sanitized error |
 | Installer.preflight | resolved release and target | supported action, ownership, activation requirements |
@@ -27,7 +27,7 @@ Installer selection is closed allowlist by type; no manifest-defined command. Bl
 
 ## WebSocket RFC
 
-Namespace sonoff_device_hub/. Reuse HA authenticated connection and native result/error envelope. All initial methods require admin in backend. Protocol negotiation through get_status; no tokens exposed to frontend. Request size and pagination bounded; list cursors tied to snapshot revision. Proposed names:
+Namespace sonoff_device_hub/. Reuse HA authenticated connection and native result/error envelope. All initial methods require admin in backend. P0-B exact experimental status DTO and errors are in [development contract](../poc/p0-b-development-contract.md). Protocol negotiation through get_status; no tokens exposed to frontend. Request size and pagination bounded; list cursors tied to snapshot revision. Proposed names:
 
 | Method suffix | Request fields (besides HA id/type) | Result | Phase |
 |---|---|---|---|
@@ -36,39 +36,46 @@ Namespace sonoff_device_hub/. Reuse HA authenticated connection and native resul
 | list_extensions | cursor?, limit?, device_id?, type?, query? | items, next_cursor, catalog_revision | P0-C |
 | refresh_catalog | source_id | outcome, revision, freshness | P0-C |
 | get_extension | source_id, extension_id | details, versions, match reasons | P0-C |
-| create_plan | source_id, extension_id, action, version?, target_ids | plan_id, expiry, steps, conflicts, risks | blueprint gate |
+| create_plan | source_id, extension_id, action, version?, resource_scope, device_ids? | plan_id, expiry, steps, conflicts, risks | blueprint gate |
 | approve_plan | plan_id, idempotency_key | operation_id | blueprint gate |
 | get_operation | operation_id | state, steps, pending activation, error | blueprint gate |
 | subscribe_operations | none | initial snapshot and change events; cleanup on disconnect | later |
 | list_installed | cursor?, limit? | records and effective states | blueprint gate |
 
-No arbitrary URL, filesystem path, command, token or raw broker topic in install request. Plan bound to approving admin, selected artifact digest, snapshot revision, target identity, local revision and dependency versions. Expiry and recheck on approval; changed material facts require new plan. Idempotency scoped by user + operation and durable enough to prevent duplicate writes on reconnect. Do not retry ambiguous remote mutations automatically.
+No arbitrary URL, filesystem path, command, token or raw broker topic in install request. Plan created and approved by same admin (or regenerated for another), bound to selected artifact digest, snapshot revision, target identity, local revision and dependency versions. Expiry and recheck on approval; changed material facts require new plan. Idempotency scoped by user + key with request/plan digest; same key with different request rejected, exact replay returns recorded operation. Recheck under target lock immediately before mutation (including latest validated catalog, revocation, permissions and local revision). C2 starts with single target; do not implement a distributed transaction engine. Do not retry ambiguous remote mutations automatically.
 
 ## Data and states
 
 Device DTO: local_id, integration, config_entry_id, bridge_id?, manufacturer/model/model_id?, firmware {value, scheme, provenance}?, hardware?, capabilities, observed_at, freshness, kind, disabled. IEEE and raw registry details remain local and omitted from generic frontend DTO unless needed. Match reasons identify rule and missing constraints.
 
-InstalledRecord key = source_id + extension_id + target scope; global blueprint/quirk/card ownership not duplicated per matching device. Record version, artifact digest, installed hash, owned resource IDs, prior backup reference, dependency references, activation and verification timestamp.
+InstalledRecord key = source_id + extension_id + canonical resource scope; global blueprint/quirk/card ownership not duplicated per matching device. Matching device IDs are evidence, not install targets. Physical target ownership index is unique across all sources/extensions: e.g. HA instance + normalized blueprint path, or bridge ID + converter basename. Source namespace does not permit collision. C2 permits one blueprint resource only; dependency graph and batch operations deferred. Remove uses installed record, not remote release availability. Record version, artifact digest, installed hash, owned resource IDs, prior backup reference, dependency references, activation and verification timestamp.
 
 ```mermaid
 stateDiagram-v2
  [*] --> planned
  planned --> approved
  planned --> expired
+ planned --> cancelled
  approved --> staging
+ approved --> cancelled
+ approved --> failed
  staging --> applying
  staging --> failed
+ staging --> cancelled
  applying --> verifying
  applying --> restoring
+ applying --> recovery_required
  verifying --> succeeded
  verifying --> pending_activation
  verifying --> restoring
+ verifying --> recovery_required
  pending_activation --> verifying
+ pending_activation --> recovery_required
  restoring --> rolled_back
  restoring --> recovery_required
 ```
 
-Persist intent before external side effect, record evidence after. Lock by canonical target, acquire multiple locks in deterministic order, protect against stale local hash. Cancellation before mutation may terminate; during mutation finish safe checkpoint. On restart inspect journal and real resources; never blindly replay. Pending activation is not success. Update failure retains old verified record where possible; report uncertain state separately.
+Diagram is a future conceptual model, not P0-B implementation. Remove is an explicit planned action with owned target and reference checks; no remote download required. Pre-mutation validation failure terminates without rollback. After mutation failure, restore only if current resource matches expected post-write revision and backup is available; otherwise recovery_required. Persist intent before external side effect, record evidence after. Lock by canonical target, acquire multiple locks in deterministic order, protect against stale local hash. Cancellation before mutation may terminate; during mutation finish safe checkpoint. On restart inspect journal and real resources; never blindly replay. Pending activation is not success. Update failure retains old verified record where possible; report uncertain state separately.
 
 Errors: forbidden, invalid_request, unsupported_schema, source_unavailable, stale_catalog, incompatible, compatibility_unknown, dependency_conflict, ownership_conflict, plan_expired, plan_changed, hash_mismatch, unsafe_artifact, target_unavailable, activation_pending, verification_failed, recovery_required. Return stable code and localized safe message, no stack/credentials. Native HA errors mapped at boundary.
 
