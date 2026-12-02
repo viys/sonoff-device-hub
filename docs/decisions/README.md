@@ -13,5 +13,6 @@
 | ADR-007 | Independent releases and isolated CI permissions | Proposed |
 | ADR-008 | Read-only application PoC before installers | Accepted phase boundary; B-local closed |
 | ADR-009 | Downloaded executable extension activation | Deferred |
+| ADR-010 | MVP 1.0 limited to Blueprint, ZHA Quirk, ZBL Panel | Confirmed product scope |
 
-See [decision records](architecture-decisions.md). See [B-local acceptance](../poc/p0-b-acceptance.md). ADR-007 remains proposed pending B-market. Other proposed choices remain reversible; no production approval. B-market and C1 require separate phase authorization. See [review](../architecture/review.md) and [P0-B contract](../poc/p0-b-development-contract.md). Update status with actual evidence.
+See [decision records](architecture-decisions.md). See [B-local acceptance](../poc/p0-b-acceptance.md). ADR-007 remains proposed; B-market.1 readiness owner accepted, native distribution pending. Other proposed choices remain reversible; no production approval. B-market and C1 require separate phase authorization. See [review](../architecture/review.md) and [P0-B contract](../poc/p0-b-development-contract.md). Update status with actual evidence.

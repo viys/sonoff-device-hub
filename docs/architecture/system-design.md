@@ -2,6 +2,12 @@
 
 Status: reviewed proposal, 2026-12-02. Sources: [PLAN](../../PLAN.md), [application research](../research/application-architecture.md), [registry](../research/registry.md), [device discovery](../research/device-discovery.md), [frontend](../research/frontend-architecture.md), [release](../research/release-engineering.md), [installation](../research/extension-installation.md).
 
+## MVP implementation boundary
+
+MVP 1.0 is limited to Blueprint Manager (blueprint), ZHA Quirk Manager (zha_quirk), and Device Panels (panel; first real panel ZBL Weekly Schedule), with only the shared registry, discovery, compatibility, UI, security and lifecycle capabilities required by those three. Z2M external converters, dashboard cards, packs, presets, tools, firmware, general SDK, public community intake and custom sources are planning-only; do not implement or scaffold them. Brand-neutral core, two repositories and independent extension releases remain required. Each phase requires owner authorization; this scope decision does not authorize implementation or publication.
+
+See [MVP scope](mvp-scope.md). Diagrams and directory trees below describe long-term architecture; Z2M, card and other deferred branches are not implementation instructions.
+
 ## Context and boundaries
 
 ```mermaid
@@ -63,7 +69,7 @@ docs/
 hacs.json
 ```
 
-The tree above is a future reference, not a creation checklist. P0-B uses only the [minimal layout](../poc/p0-b-development-contract.md), no storage abstraction, ports, registry or installers. P0-C introduces registry, discovery and blueprint path incrementally. SDK and executable panel loader deferred. Source frontend is outside distributable directory; Vite output packaged inside integration. Python and TS dependency versions selected after build compatibility test. npm single project is the P0-B candidate per ADR-003; workspace deferred.
+The tree above is a future reference, not a creation checklist. P0-B uses only the [minimal layout](../poc/p0-b-development-contract.md), no storage abstraction, ports, registry or installers. C1 introduces read-only registry/discovery; C2 blueprint; C3 Quirk; C4 minimal ZBL panel interface after gates. General SDK and all non-MVP installers deferred. Source frontend is outside distributable directory; Vite output packaged inside integration. Python and TS dependency versions selected after build compatibility test. npm single project is the P0-B candidate per ADR-003; workspace deferred.
 
 ## Runtime lifecycle
 
@@ -79,4 +85,4 @@ Admin required for all initial Hub WS operations; explicit approval for mutation
 
 ## Scope
 
-Product MVP still targets blueprint, quirk and panel subject to evidence/policy; first PoC is read-only. B-local and B-market are separate gates; local pass does not prove distribution. Z2M, cards, packs, presets, tools and OTA retain existing roadmap. No support claims, final dependency versions or Marketplace approval implied.
+Product MVP is exactly blueprint, quirk and ZBL-first panel subject to evidence/policy; C1 is read-only. C4 first inspects the existing ZBL editor source, ownership/license, actual protocol, device/firmware match, read/write and group activation semantics. Screenshot-derived UX target: three groups, seven-day timelines, up to 12 points per day, time/temperature editing, copy day to weekdays/weekend/all days, read whole week, discard, explicit save and read-back verification. These limits are ZBL UI observations, not verified protocol constants. Reading may activate a group: classify any such command as a mutation, disclose and require explicit consent; do not silently switch schedules on opening. Use a narrow versioned panel context and allowlisted operations bound to the selected device, admin checks and validated ranges; no arbitrary command or raw cluster write endpoint, no broad SDK. Keep ZBL logic in extension content, not core. Validate existing implementation before deciding reuse or adaptation. Downloaded JS/Python execution requires policy/trust gate; if disallowed, propose supported user-directed handoff or reviewed bundled panel alternative for explicit owner approval (independent panel updates not proven in bundled alternative). No bypass. B-local and B-market are separate gates; local pass does not prove distribution. Z2M, cards, packs, presets, tools and OTA retain existing roadmap. No support claims, final dependency versions or Marketplace approval implied.

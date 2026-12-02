@@ -1,6 +1,6 @@
 # SONOFF Device Hub — 项目设计规划与功能架构
 
-> 修订版 v0.4 · 2026-12-02 · B-local accepted / B-market pending
+> 修订版 v0.5 · 2026-12-02 · MVP 1.0 scope confirmed
 > 
 > 本文替代原《HA Device Hub — Marketplace 项目规划》。产品名称、双仓库及远程索引布局按最新讨论修订；技术接口、发布资格及实现细节仍须验证。
 
@@ -8,7 +8,7 @@
 
 PLAN 定义产品目标；[ADR](docs/decisions/README.md) 记录技术决策状态，[Architecture Review](docs/architecture/review.md) 记录评审修订，[PoC 实施计划](docs/poc/implementation-plan.md) 与 [P0-B 开发契约](docs/poc/p0-b-development-contract.md) 定义阶段边界，AGENTS 约束执行。research 为历史证据，不是实施指令。冲突时以用户明确决定及当前阶段契约为准；未批准的 RFC 不作为生产承诺。
 
-当前：P0-B B-local 已由项目所有者正式签收（2026-12-02），参见 [签收记录](docs/poc/p0-b-acceptance.md)。报告 B01–B05 PASS；原始日志与 ZIP 未经评审方独立复核。下一步建议 B-market.1 发布准备，等待明确启动授权；[B-market 开发契约](docs/poc/b-market-development-contract.md) 定义范围及验收。B-market.2 公开测试发布须单独批准，C1 尚未启动。若分发受阻，须明确接受分发风险才可提前启动只读 C1。
+当前：B-local 已正式签收；B-market.1 BM01–BM03 已报告 PASS 并经所有者审核通过（[报告](docs/poc/b-market.1-readiness-report.md)），原始证据未独立复核。BM04 等待品牌及发布授权，BM05–08 未执行。C1 未启动。优先 B-market.2，或经明确接受分发风险后授权只读 C1。MVP 1.0 范围已确认，详见 [范围决策](docs/architecture/mvp-scope.md)；本次不授权实施或发布。
 
 ## 1. 产品定位
 
@@ -195,7 +195,7 @@ flowchart TB
 
 ## 4. 扩展功能规划
 
-阶段沿用原规划，属于开发目标；MVP 范围以 PoC 和上架政策验证为准。
+MVP 1.0 仅交付 Blueprint Manager、ZHA Quirk Manager、Device Panels（首个 ZBL 周计划），及必要的 Registry、Discovery、匹配、UI、生命周期与安全基础能力。其他类型、完整 SDK、公共社区接入、自定义来源只保留长期规划，不提前建目录或开发。政策限制不得通过绕过实现；若阻塞核心功能，提交所有者决策。
 
 | 类型 | ID | 主要价值 | 阶段 |
 |---|---|---|---|
@@ -309,7 +309,9 @@ flowchart LR
 
 以上为目标体验，具体配置、侧边栏注册和重启行为以实际 HA 测试为准。
 
-### 9.2 主界面（概念示意）
+### 9.2 主界面（长期概念示意）
+
+MVP 默认 My Devices（候选），仅展示实际实现的 Blueprints、ZHA Quirks、Device Panels；以下长期概念中的其他入口、社区、自定义源及 Beta 功能不属于 MVP。C1 不展示不可执行的安装按钮。
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
@@ -334,6 +336,8 @@ flowchart LR
 - 扩展详情：展示发布者、来源、许可、版本、兼容性、维护状态及风险。
 
 ### 9.3 设备专用功能面板
+
+MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、授权与协议；读取可能激活计划组，须按写操作明确确认，保存后读回验证。组数与节点数来自现有 UI，不能视为已验证协议限制。
 
 | 示例 | 预期交互 |
 |---|---|
@@ -399,17 +403,21 @@ flowchart LR
 
 ## 13. 开发路线与验收
 
+以 [MVP 范围及验收](docs/architecture/mvp-scope.md) 与 [分阶段实施](docs/poc/implementation-plan.md) 为准。每阶段独立授权。
+
 | 阶段 | 交付物 | 验收标准 |
 |---|---|---|
 | P0-A 应用调研与评审 | 已收录应用源码分析、风险与架构文档 | 资料评审完成；资格及运行验证保留为独立门槛 |
 | P0-B B-local（已签收） | 最小应用、配置流程、前端、只读状态 API | 报告 B01–B05 PASS；所有者签收 |
-| B-market.1（待授权） | 发布规范、元数据、候选安装包 | BM01–BM03 本地准备，无公开发布 |
+| B-market.1（已审核） | 发布规范、元数据、候选安装包 | BM01–BM03 本地准备，无公开发布 |
 | B-market.2（未执行） | Marketplace 自定义链接分发 | BM04–BM08 安装、升级、卸载；另行批准发布 |
 | P0-C1 Registry & Discovery | 蓝图元数据子集、测试目录及匹配 | 不更新应用发现新版；离线和无效目录恢复 |
-| P0-C2 Blueprint Installer | 单一测试蓝图安装器 | 单目标安装、更新、回滚、卸载验证；另行授权 |
-| MVP | Blueprint、Quirk、Panel 安装管理 | 三类扩展分别完成可重复端到端测试；不可用能力按验证调整 |
-| P1 | 第三方接入、SDK、自定义仓库、Z2M、Cards、Device Packs | 独立仓库发布、收录、安装、更新及撤回流程可验证 |
-| P2 | Presets、Tools、Firmware | 协议、安全、兼容和故障专项验收 |
+| P0-C2 Blueprint Installer | 先单一测试蓝图，再选一个授权真实蓝图 | 单目标导入、更新、回滚、卸载及自动化引用验证；另行授权 |
+| P0-C3 ZHA Quirk Manager | 一个真实适配驱动的安装、更新、验证 | 已配对设备、冲突、重启及恢复验证；独立授权 |
+| P0-C4 Device Panels | ZBL 周计划面板 | 源码/协议审查、实际设备读写与读回验证；独立授权 |
+| MVP 1.0 | Blueprint、Quirk、ZBL Panel 三项集成 | 三项真实功能、独立更新、安全及分发验收；其他功能不实施 |
+| P1（仅规划） | 第三方接入、SDK、自定义仓库、Z2M、Cards、Device Packs | 独立仓库发布、收录、安装、更新及撤回流程可验证 |
+| P2（仅规划） | Presets、Tools、Firmware | 协议、安全、兼容和故障专项验收 |
 | Publication | 正式收录申请 | 通过适用审核，用户能搜索及安装；不预先承诺审核结果 |
 
 上架资格应尽早确认，不必等全部 P2 功能完成才申请；具体提交时机由 MVP 稳定性与审核规则决定。
@@ -430,7 +438,7 @@ flowchart LR
 - [ ] 哈希错误、路径穿越、依赖冲突、非管理员请求。
 - [ ] 蓝图输入变化、已引用自动化、Quirk 官方版本替换。
 - [ ] 跨品牌模拟扩展，无需修改核心代码即可发现和匹配。
-- [ ] 社区来源标记、第三方仓库撤回及独立发布。
+- [ ] 三类维护扩展的来源、撤回及独立发布；公共社区接入仅后续规划。
 - [ ] 桌面和移动端、主题、多语言、设备不存在及未知版本。
 
 ## 14. 已确定与待决策事项

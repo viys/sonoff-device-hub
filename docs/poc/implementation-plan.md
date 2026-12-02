@@ -1,6 +1,6 @@
 # PoC implementation plan — approval required
 
-2026-12-02. B-local implemented and owner accepted; see [acceptance](p0-b-acceptance.md) and [report](p0-b-local-report.md). B-market NOT RUN; C1 NOT STARTED. [P0-B development contract](p0-b-development-contract.md) is the scoped handoff. This refines [research gates](../research/poc-and-open-questions.md). Target local HA Container on Windows/Docker or isolated equivalent; candidate pinned HA 2026.11.0, not minimum supported version. Verify image/tag availability and current stable before testing. Use separate config volume, disposable data, no production Zigbee network, secrets or real user automation. Owner approves each mutation gate and any release.
+2026-12-02. B-local implemented and owner accepted; see [acceptance](p0-b-acceptance.md) and [report](p0-b-local-report.md). B-market.1 BM01–03 reported PASS and owner accepted; BM04 BLOCKED; BM05–08 NOT RUN; C1 NOT STARTED. [P0-B development contract](p0-b-development-contract.md) is the scoped handoff. This refines [research gates](../research/poc-and-open-questions.md). Target local HA Container on Windows/Docker or isolated equivalent; candidate pinned HA 2026.11.0, not minimum supported version. Verify image/tag availability and current stable before testing. Use separate config volume, disposable data, no production Zigbee network, secrets or real user automation. Owner approves each mutation gate and any release.
 
 ## P0-B: application only (B-local — ACCEPTED)
 
@@ -16,9 +16,11 @@ No remote fetch, installers, device writes, community SDK, release publishing or
 
 ## B-market: separate distribution gate
 
-Next recommended gate: [B-market development contract](b-market-development-contract.md). BM01–03 readiness requires explicit start authorization; BM04–08 actual distribution requires separate publication approval. No release in preparation. Catalog listing and executable-manager eligibility are separate. B-market may remain BLOCKED/DEFERRED while read-only C1 proceeds only after explicit owner risk acceptance and authorization; do not claim Marketplace readiness.
+B-market.1 [readiness report](b-market.1-readiness-report.md) accepted; original evidence not independently reviewed. Next recommended gate: B-market.2. [B-market development contract](b-market-development-contract.md). BM01–03 readiness requires explicit start authorization; BM04–08 actual distribution requires separate publication approval. No release in preparation. Catalog listing and executable-manager eligibility are separate. B-market may remain BLOCKED/DEFERRED while read-only C1 proceeds only after explicit owner risk acceptance and authorization; do not claim Marketplace readiness.
 
 ## P0-C1: catalog and discovery (read-only)
+
+MVP scope confirmed in [ADR-010](../decisions/architecture-decisions.md) and [scope](../architecture/mvp-scope.md). Start synthetic blueprint-only schema; after fixture tests use authorized read-only real HA device inventory and representative SONOFF matching rules, retain non-SONOFF fixture. Show actual device/extension list and details; no placeholder install actions.
 
 | Work ID | Deliverable | Acceptance |
 |---|---|---|
@@ -44,6 +46,28 @@ Proceed only after C1 pass, supported HA adapter verification and policy review 
 
 If backend interface unsupported, implement no bypass; document native import handoff alternative and reconsider scope. No fabricated connection or privileged localhost token.
 
+After synthetic C06–C10 pass, separately approve one authorized existing remote-temperature blueprint migration; validate real import/update and references without changing existing user links. No Quirk or panel implementation in C2.
+
+## P0-C3: ZHA Quirk Manager
+
+Separate authorization after C2 and policy/trust review. Q01 inspect selected real quirk source/license, actual ZHA version, raw signature and firmware compatibility. Q02 plan/backup/install owned file in configured directory, detect official/custom conflicts, no silent YAML edits. Q03 verify activation after supported restart/reload on isolated test HA and separately approved real paired device; check entities and existing automations, pending state until verified. Q04 update/remove/restore and failure tests; preserve user files. Q05 report. No general script runner or arbitrary code sources. Stop if policy disallows execution, import fails, existing device mapping breaks or recovery cannot be verified.
+
+## P0-C4: Device Panels — ZBL Weekly Schedule
+
+Separate authorization after C3; inspect actual editor and device protocol first. C4 first inspects the existing ZBL editor source, ownership/license, actual protocol, device/firmware match, read/write and group activation semantics. Screenshot-derived UX target: three groups, seven-day timelines, up to 12 points per day, time/temperature editing, copy day to weekdays/weekend/all days, read whole week, discard, explicit save and read-back verification. These limits are ZBL UI observations, not verified protocol constants. Reading may activate a group: classify any such command as a mutation, disclose and require explicit consent; do not silently switch schedules on opening. Use a narrow versioned panel context and allowlisted operations bound to the selected device, admin checks and validated ranges; no arbitrary command or raw cluster write endpoint, no broad SDK. Keep ZBL logic in extension content, not core. Validate existing implementation before deciding reuse or adaptation. Downloaded JS/Python execution requires policy/trust gate; if disallowed, propose supported user-directed handoff or reviewed bundled panel alternative for explicit owner approval (independent panel updates not proven in bundled alternative). No bypass.
+
+| Work ID | Acceptance |
+|---|---|
+| P01 | Source/provenance/license and protocol review; actual supported device/firmware and side effects documented |
+| P02 | Minimal versioned panel interface; safe install/update/open/remove; admin and device binding enforced; no arbitrary JS source or generic SDK |
+| P03 | Read actual schedule, edit times/temperatures, select group/day, copy days, discard; enforce verified limits; no implicit mutation |
+| P04 | Explicit save, serialized writes, read-back compare, timeout/partial failure visible, no false success or blind retries; restore only if supported and approved |
+| P05 | Real-device and isolated HA regression, permissions, independent version update, responsive UI, evidence report |
+
+## MVP 1.0 integration gate
+
+Only three core functions plus necessary shared services. Verify real blueprint, real Quirk and ZBL panel end-to-end, independent updates with unchanged app, native distribution, security and recovery. Searchable catalog listing is separate publication approval. If feature blocked by policy or rights, report BLOCKED and seek decision. No other feature implementations, SDK or community intake.
+
 ## Exit criteria and decision gate
 
-Record PASS/FAIL/BLOCKED/NOT RUN per work ID with actual evidence. B-local accepted; B-market preferred next. C1 requires owner authorization after B-market acceptance or explicit distribution-risk acceptance; C1 before C2 with separate authorization. Any unauthorized write, lost user file, incorrect success or non-admin access is a stop condition. Report failed/unrun tests explicitly. Marketplace public submission and executable installers require separate approval, policy confirmation, licensing and safety validation. No target dates or final versions promised. Architecture docs are proposals, not task execution authorization.
+Record PASS/FAIL/BLOCKED/NOT RUN per work ID with actual evidence. B-local accepted; B-market preferred next. C1 requires owner authorization after B-market acceptance or explicit distribution-risk acceptance; C1 before C2 before C3 before C4, each with separate authorization and previous evidence review. Any unauthorized write, lost user file, incorrect success or non-admin access is a stop condition. Report failed/unrun tests explicitly. Marketplace public submission and executable installers require separate approval, policy confirmation, licensing and safety validation. No target dates or final versions promised. Architecture docs are proposals, not task execution authorization.

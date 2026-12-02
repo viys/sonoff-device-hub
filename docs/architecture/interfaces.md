@@ -2,6 +2,12 @@
 
 2026-12-02 | Conceptual contracts, not executable signatures or final API. See [system design](system-design.md), [protocol](registry-protocol.md), [installation research](../research/extension-installation.md).
 
+## MVP scope
+
+MVP 1.0 is limited to Blueprint Manager (blueprint), ZHA Quirk Manager (zha_quirk), and Device Panels (panel; first real panel ZBL Weekly Schedule), with only the shared registry, discovery, compatibility, UI, security and lifecycle capabilities required by those three. Z2M external converters, dashboard cards, packs, presets, tools, firmware, general SDK, public community intake and custom sources are planning-only; do not implement or scaffold them. Brand-neutral core, two repositories and independent extension releases remain required. Each phase requires owner authorization; this scope decision does not authorize implementation or publication.
+
+C1 read-only interfaces, C2 single blueprint lifecycle, C3 Quirk, C4 narrow ZBL panel operations. Future interfaces below are conceptual, not a checklist. C4 first inspects the existing ZBL editor source, ownership/license, actual protocol, device/firmware match, read/write and group activation semantics. Screenshot-derived UX target: three groups, seven-day timelines, up to 12 points per day, time/temperature editing, copy day to weekdays/weekend/all days, read whole week, discard, explicit save and read-back verification. These limits are ZBL UI observations, not verified protocol constants. Reading may activate a group: classify any such command as a mutation, disclose and require explicit consent; do not silently switch schedules on opening. Use a narrow versioned panel context and allowlisted operations bound to the selected device, admin checks and validated ranges; no arbitrary command or raw cluster write endpoint, no broad SDK. Keep ZBL logic in extension content, not core. Validate existing implementation before deciding reuse or adaptation. Downloaded JS/Python execution requires policy/trust gate; if disallowed, propose supported user-directed handoff or reviewed bundled panel alternative for explicit owner approval (independent panel updates not proven in bundled alternative). No bypass.
+
 ## Internal contracts
 
 All asynchronous I/O runs through HA-compatible async adapters; blocking file access goes to executor. Return typed results; cancellation must not be swallowed. Domain modules take immutable snapshots and have no HA imports where practical.
@@ -23,7 +29,7 @@ All asynchronous I/O runs through HA-compatible async adapters; blocking file ac
 | Installer.remove | owned resource and precondition | removal evidence; refuses active references |
 | Store | versioned DTOs | migration-aware durable records |
 
-Installer selection is closed allowlist by type; no manifest-defined command. Blueprint backend interface remains to validate; use supported HA import UX if unsupported. Quirk activation requires configured directory and separate restart/reload verification. Z2M requires explicit bridge and enable_external_js; no automatic enabling. Panel/card runtime loading deferred.
+Installer selection is closed allowlist by type; no manifest-defined command. Blueprint backend interface remains to validate; use supported HA import UX if unsupported. Quirk activation requires configured directory and separate restart/reload verification. Z2M requires explicit bridge and enable_external_js; no automatic enabling. Panel runtime loading is C4 and policy-gated; cards and Z2M are post-MVP planning only.
 
 ## WebSocket RFC
 

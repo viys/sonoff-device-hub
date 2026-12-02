@@ -1,11 +1,12 @@
-# Architecture design — revision 0.2
+# Architecture design — revision 0.3
 
-2026-12-02 | Reviewed engineering baseline; B-local accepted by owner. B-market preparation awaits authorization; proposed ADRs remain experimental outside local PoC.
+2026-12-02 | Reviewed engineering baseline; B-local accepted by owner. B-market.1 owner accepted; B-market.2 awaits publication authorization; proposed ADRs remain experimental outside local PoC.
 
 [PLAN.md](../../PLAN.md) remains the product authority. This design refines it using the [three research batches](../research/README.md), not new runtime evidence.
 
 | Document | Purpose |
 |---|---|
+| [MVP 1.0 scope](mvp-scope.md) | Confirmed three-feature boundary and acceptance |
 | [Architecture review](review.md) | Findings, fixes and remaining gates |
 | [B-local acceptance](../poc/p0-b-acceptance.md) | Owner decision and evidence limits |
 | [B-market contract](../poc/b-market-development-contract.md) | Distribution preparation and validation gates |

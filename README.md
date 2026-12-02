@@ -2,11 +2,13 @@
 
 A Home Assistant integration for discovering, installing, and managing device extensions.
 
-> **Project status:** B-local application PoC accepted by project owner. Marketplace distribution not yet tested; no public release or catalog listing.
+> **Project status:** B-local and B-market.1 owner accepted; public publication blocked pending approval. Native Marketplace distribution not yet tested. MVP 1.0 scope confirmed.
 
 SONOFF Device Hub aims to provide a device-centric experience inside Home Assistant, with long-term support for SONOFF devices and an open, vendor-agnostic extension architecture. It complements Home Assistant, ZHA and Zigbee2MQTT rather than replacing them.
 
-## Planned features
+## MVP 1.0 and future planning
+
+Only Blueprint Manager, ZHA Quirk Manager and Device Panels (first: ZBL Weekly Schedule), with necessary discovery/catalog support, are in MVP 1.0. All other features in the table are long-term planning only. See [MVP scope](docs/architecture/mvp-scope.md).
 
 | Feature | Planned capability |
 | --- | --- |
@@ -46,7 +48,7 @@ The application and extension content are released independently. The core is ve
 
 ## Development
 
-The minimal local PoC (configuration, admin panel, read-only status API and lifecycle) is implemented and owner-accepted. Next recommended milestone is B-market readiness, awaiting start authorization. Registry and installers remain unimplemented. See [acceptance record](docs/poc/p0-b-acceptance.md) and [B-market contract](docs/poc/b-market-development-contract.md).
+The minimal local PoC and release readiness are owner accepted. B-market.2 awaits explicit publication authorization; C1 has not started. See [phase plan](docs/poc/implementation-plan.md) and [readiness report](docs/poc/b-market.1-readiness-report.md).
 
 See [PLAN.md](PLAN.md) for the full design, functional architecture and acceptance criteria, and [AGENTS.md](AGENTS.md) for development instructions. See the [architecture review](docs/architecture/review.md), [ADR register](docs/decisions/README.md) and [P0-B contract](docs/poc/p0-b-development-contract.md).
 
