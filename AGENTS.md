@@ -16,7 +16,9 @@ This repository contains the Home Assistant application, generic frontend/backen
 ## Development workflow
 
 - Read the current [PLAN.md](https://github.com/viys/sonoff-device-hub/blob/master/PLAN.md) before changing architecture. Respect explicit user decisions; treat proposed paths, APIs, versions and schedules as RFCs.
-- Current phase: P0-A technical research. Do not implement full production features or create speculative scaffolding without a requested task.
+- Current phase: architecture review complete; awaiting explicit owner authorization for local P0-B. Read [P0-B development contract](docs/poc/p0-b-development-contract.md), [ADR register](docs/decisions/README.md) and [review](docs/architecture/review.md). PLAN owns product scope; phase contract limits implementation; proposed ADRs are reversible candidates; research is historical evidence. Explicit user decisions prevail. Do not start automatically.
+- Once authorized, implement only B01–B05: minimal integration, one admin panel, get_status, local packaging/lifecycle tests. No Registry, discovery, installer, journal, SDK, production schema, MQTT, device writes, or empty future scaffolding. Use one npm package candidate, not a workspace; document actual versions. No public release; B-market separately authorized.
+- Stop at B-local evidence report; do not advance to C1 or modify extensions repository until owner review. Do not claim PASS if required runtime tests cannot run.
 - Research official documentation and actual upstream code. Record repository, commit SHA, file path, evidence, license and limitations in research notes. Separate verified facts, proposals and open questions.
 - Keep changes focused. Do not silently change architecture, dependencies, licenses, public APIs or supported versions. Ask for a decision when a consequential tradeoff is unresolved.
 - Do not copy upstream code without license and attribution review. Never commit credentials, tokens, private device data or local reference clones.
@@ -25,7 +27,7 @@ This repository contains the Home Assistant application, generic frontend/backen
 
 ## Security
 
-- Enforce authorization on the backend, not only in the UI. Require administrator confirmation for installation, removal and risky device writes.
+- Enforce authorization on the backend, not only in the UI. Require administrator authorization and explicit confirmation for future extension installation, removal and risky device writes; none are in P0-B.
 - Use typed installers, validated manifests, trusted catalog metadata and pinned artifacts with SHA-256. No arbitrary shell commands from manifests.
 - Guard downloads and archives against SSRF, unsafe redirects, path traversal, symlinks, excessive sizes and timeouts.
 - Preserve user-owned files and automation references; plan conflicts, backups, rollback and restart verification.
