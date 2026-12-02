@@ -1,6 +1,6 @@
 # Phase 0-A — Research index
 
-2026-12-02 | Two evidence-backed research batches. See [project plan](../../PLAN.md) and [agent guidelines](../../AGENTS.md).
+2026-12-02 | Three evidence-backed research batches. See [project plan](../../PLAN.md) and [agent guidelines](../../AGENTS.md).
 
 | Document | Status |
 |---|---|
@@ -8,6 +8,10 @@
 | [Application architecture](application-architecture.md) | Alarmo, Spook, Blueprints Updater, historical HACS selected source files inspected at pinned commits |
 | [Extension installation](extension-installation.md) | Blueprint, ZHA quirks, Z2M converters, panel and card source paths traced; runtime verification pending |
 | [Security and eligibility](security-and-eligibility.md) | Publishing guidance and trust model; maintainer question drafted, not submitted |
+| [Registry architecture](registry.md) | Native catalog client and version/cache behavior inspected; schema RFC |
+| [Device discovery](device-discovery.md) | HA registry migration, ZHA identity and Z2M bridge metadata inspected |
+| [Frontend architecture](frontend-architecture.md) | Alarmo/Spook build and panel patterns; candidate stack |
+| [Release engineering](release-engineering.md) | Marketplace install checks and Spook release pipeline; independent release proposal |
 | [PoC and open questions](poc-and-open-questions.md) | Proposed acceptance criteria; no implementation or execution |
 
 ## Findings
@@ -16,4 +20,4 @@ Native Marketplace is the planned application distribution layer; remote extensi
 
 ## Next gate
 
-Confirm eligibility with maintainers before enabling executable extension installs. Blueprint is the first installer candidate. Continue source tracing for Marketplace install internals, Blueprint file store/rollback, device matching and API stability. Review the proposed minimal non-installing application PoC before implementation. Full catalog guide retrieval remains incomplete; indexed publishing guidance and direct GitHub source were inspected. No live HA tests, MQTT commands, hardware tests, releases or upstream PRs performed. No business code added.
+Review the third-batch proposals and consolidate ADR candidates before starting a minimal non-installing application PoC. Confirm Marketplace eligibility with maintainers before enabling executable extension installs. Blueprint remains the first installer candidate. Remaining source gaps include complete native archive/backup transaction, Blueprint file store/reload, ZHA raw signature and Z2M HA discovery mapping, exact frontend API stability and full catalog policy. Xiaomi Home and SonoffLAN source review remains optional follow-up. No live HA tests, MQTT commands, hardware tests, releases, upstream PRs, business code or final architecture decisions performed.
