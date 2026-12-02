@@ -2,14 +2,13 @@
 
 Status: proposal; no business code or runtime tests performed. Baseline candidate HA Container 2026.11.0 for reproducible testing, not a committed minimum version. Also test current stable after confirming version.
 
-## P0-A remaining research
+## P0-A research status after batch 3
 
-- Retrieve full current Marketplace publisher rules and confirm secondary extension manager eligibility with maintainers.
-- Trace HA panel_custom and static HTTP route lifecycles, config entry reload, WebSocket admin enforcement.
-- Inspect Marketplace repository installation/validation/download and catalog implementation beyond __init__.py.
-- Trace Blueprints Updater coordinator and HA blueprint importer, including input changes, references, atomic writes, rollback and reload.
-- Inspect ZHA custom quirks loading and conflicts; Z2M external converter APIs/authentication; dynamic panel/card lifecycle. Do not assume hot loading or safe arbitrary executable plugins.
-- Review Xiaomi Home and SonoffLAN source for device metadata and compatibility. Review dependencies and license notices before reusing any code.
+- Catalog membership, selected native Marketplace catalog/download/integration paths and reference application architecture inspected; full policy and secondary executable-extension eligibility unresolved.
+- Blueprint, Quirk, Z2M converter, Panel/Card source paths traced; complete file-store/restore and reload behavior still needs verification.
+- Registry, device discovery, frontend and release candidates documented in [research index](README.md). Review these RFCs and consolidate ADR candidates before implementation.
+- Remaining gaps: native archive/backup transaction, ZHA raw signature access, Z2M discovery identity and released-version compatibility, frontend API stability, dependency licensing. Xiaomi Home and SonoffLAN detailed source review is optional unless needed to resolve a design question.
+- Obtain owner approval for minimal non-installing application PoC; executable extension installation remains gated by policy and separate safety tests.
 
 ## P0-B application PoC
 
