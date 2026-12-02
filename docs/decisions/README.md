@@ -14,4 +14,4 @@
 | ADR-008 | Read-only application PoC before installers | Proposed |
 | ADR-009 | Downloaded executable extension activation | Deferred |
 
-See [decision records](architecture-decisions.md). Review all proposed choices before implementation; update status and evidence after approval/testing.
+See [decision records](architecture-decisions.md). Review completed at document level; proposed choices remain reversible. Explicit owner authorization of local P0-B permits testing ADR-002/003/008 candidates only, not production approval. See [review](../architecture/review.md) and [P0-B contract](../poc/p0-b-development-contract.md). Update status with actual evidence.
