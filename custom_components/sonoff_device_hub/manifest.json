@@ -7,6 +7,7 @@
   "documentation": "https://github.com/viys/sonoff-device-hub",
   "integration_type": "service",
   "iot_class": "local_push",
+  "issue_tracker": "https://github.com/viys/sonoff-device-hub/issues",
   "requirements": [],
   "version": "0.1.0"
 }

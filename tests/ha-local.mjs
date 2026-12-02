@@ -7,18 +7,22 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "../frontend/node_modules/playwright/index.mjs";
 
-const base = "http://127.0.0.1:18123";
-const container = "sonoff-hub-p0b-20261202";
+const marketCandidates = process.env.HUB_TEST_PHASE === "b-market.1";
+const port = marketCandidates ? "18124" : "18123";
+const phase = marketCandidates ? "b-market.1" : "p0-b-local";
+const base = `http://127.0.0.1:${port}`;
+const container = marketCandidates ? "sonoff-hub-bmarket1-20261202" : "sonoff-hub-p0b-20261202";
 const domain = "sonoff_device_hub";
 const path = "sonoff-device-hub";
 const command = `${domain}/get_status`;
 const component = `/config/custom_components/${domain}`;
 const manifestPath = `${component}/manifest.json`;
 const panelPath = `${component}/frontend/panel.js`;
-const evidence = fileURLToPath(new URL("../build/p0-b/", import.meta.url));
+const evidenceDir = new URL(marketCandidates ? "../build/b-market.1/" : "../build/p0-b/", import.meta.url);
+const evidence = fileURLToPath(evidenceDir);
 // Locate the versioned fixture under the ignored B-local build directory.
 const packageFile = (version, file) =>
-  fileURLToPath(new URL(`package-${version}/custom_components/${domain}/${file}`, new URL("../build/p0-b/", import.meta.url)));
+  fileURLToPath(new URL(`package-${version}/custom_components/${domain}/${file}`, evidenceDir));
 
 /** Run Docker without a shell and retain both streams for log assertions. */
 function docker(...args) {
@@ -179,9 +183,9 @@ const create = (token) => request("/api/config/config_entries/flow", {
 
 // Refuse to execute mutations against an instance other than the disposable test container.
 const [instance] = JSON.parse(docker("inspect", container));
-assert.equal(instance.Config.Labels["sonoff.hub.phase"], "p0-b-local");
+assert.equal(instance.Config.Labels["sonoff.hub.phase"], phase);
 assert.equal(instance.Config.Labels["io.hass.version"], "2026.11.0");
-assert.deepEqual(instance.HostConfig.PortBindings["8123/tcp"], [{ HostIp: "127.0.0.1", HostPort: "18123" }]);
+assert.deepEqual(instance.HostConfig.PortBindings["8123/tcp"], [{ HostIp: "127.0.0.1", HostPort: port }]);
 assert.equal(instance.Mounts.length, 1);
 assert.equal(instance.Mounts[0].Type, "volume");
 assert.equal(instance.Mounts[0].Name, container);
@@ -334,7 +338,9 @@ try {
   assert.equal(browserModule.status(), 200);
   assert.deepEqual(await browserModule.body(), await readFile(packageFile("0.1.1", "frontend/panel.js")));
   await page.getByText("0.1.1", { exact: true }).waitFor();
-  await page.getByText("Installed version", { exact: true }).waitFor();
+  // The original B-local fixture changed a label. Marketplace candidates
+  // use the same runtime bundle and exercise cache invalidation by version.
+  await page.getByText(marketCandidates ? "Application version" : "Installed version", { exact: true }).waitFor();
   await page.screenshot({ path: evidence + "panel-0.1.1.png" });
   console.log("PASS B04 upgrade/restart — 0.1.1 bundle bytes and marker verified in same browser context");
   console.log(`0.1.1 module ${upgradedModule}`);
