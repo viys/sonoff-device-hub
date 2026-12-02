@@ -2,7 +2,7 @@
 
 ## Scope
 
-This repository contains the Home Assistant application, generic frontend/backend, registry client, typed installers, adapters, canonical schemas and SDK. The product is intended for Marketplace distribution; eligibility and installation APIs are not yet verified.
+This repository contains the Home Assistant application, generic frontend/backend, registry client, typed installers, adapters, canonical schemas and SDK. The product is intended for Marketplace distribution; custom-link application distribution verified per accepted report; formal listing and extension installer APIs remain unverified.
 
 ## Architectural constraints
 
@@ -16,9 +16,9 @@ This repository contains the Home Assistant application, generic frontend/backen
 ## Development workflow
 
 - Read the current [PLAN.md](PLAN.md) before changing architecture. Respect explicit user decisions; treat proposed paths, APIs, versions and schedules as RFCs.
-- Current phase: B-local accepted; B-market.1 BM01–BM03 reported PASS and owner accepted. BM04 blocked pending brand/name and exact publication approval; BM05–08 NOT RUN. Read [readiness report](docs/poc/b-market.1-readiness-report.md), [B-market contract](docs/poc/b-market-development-contract.md), [MVP scope](docs/architecture/mvp-scope.md) and [phase plan](docs/poc/implementation-plan.md).
+- Current phase: B-local and B-market.1/.2 owner accepted. BM04–08 reported PASS on HA 2026.11.1; scheduled update discovery NOT RUN. C1 not started; await explicit approval. Read [report](docs/poc/b-market.2-report.md), [C1 contract](docs/poc/c1-development-contract.md), [schema](docs/architecture/c1-registry-schema.md), [UI](docs/architecture/c1-ui.md), [diagnostics](docs/architecture/diagnostics.md).
 - MVP 1.0 is limited to Blueprint Manager (blueprint), ZHA Quirk Manager (zha_quirk), and Device Panels (panel; first real panel ZBL Weekly Schedule), with only the shared registry, discovery, compatibility, UI, security and lifecycle capabilities required by those three. Z2M external converters, dashboard cards, packs, presets, tools, firmware, general SDK, public community intake and custom sources are outside the product target; other listed extension types are planning-only; do not implement or scaffold them. Modular, data-driven core, two repositories and independent extension releases remain required. Each phase requires owner authorization; this scope decision does not authorize implementation or publication.
-- Await separate B-market.2 authorization. C1-first requires explicit distribution-risk acceptance and owner authorization. C1 read-only; C2 blueprint, C3 Quirk, C4 ZBL panel each separately authorized and tested. Do not create empty future modules. No public tag, Release, PR to upstream, maintainer contact or production changes without approval. Stop at each phase report.
+- C1 read-only, blueprint metadata only, no artifact download/install, device commands or production catalog. Diagnostic export is required, admin-only, bounded and sanitized before emission; no upload or generic log platform. C2/C3/C4 separately authorized. No public tags/releases, master merge, listing request or production changes. Stop at C05 report.
 - Research official documentation and actual upstream code. Record repository, commit SHA, file path, evidence, license and limitations in research notes. Separate verified facts, proposals and open questions.
 - Keep changes focused. Do not silently change architecture, dependencies, licenses, public APIs or supported versions. Ask for a decision when a consequential tradeoff is unresolved.
 - Do not copy upstream code without license and attribution review. Never commit credentials, tokens, private device data or local reference clones.

@@ -10,6 +10,10 @@ See [MVP scope](mvp-scope.md). Diagrams and directory trees below describe long-
 
 SONOFF-only product: discover and recommend extensions for supported SONOFF devices, using curated model/fingerprint rules rather than manufacturer display text alone. Non-SONOFF devices may participate in a SONOFF automation (e.g. a remote temperature source) but are not independent supported products. Keep shared implementation modular and data-driven; do not build a cross-brand marketplace, public extension intake or arbitrary custom sources. Any future change of product scope requires an explicit new owner decision.
 
+## Cross-cutting diagnostics
+
+Use [diagnostics](diagnostics.md) from C1: HA logging, bounded recent events and admin-only sanitized export. This is application-side infrastructure; extensions contribute safe event codes only when implemented. No remote collection.
+
 ## Context and boundaries
 
 ```mermaid

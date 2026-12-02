@@ -8,6 +8,10 @@ MVP 1.0 is limited to Blueprint Manager (blueprint), ZHA Quirk Manager (zha_quir
 
 SONOFF-only product: discover and recommend extensions for supported SONOFF devices, using curated model/fingerprint rules rather than manufacturer display text alone. Non-SONOFF devices may participate in a SONOFF automation (e.g. a remote temperature source) but are not independent supported products. Keep shared implementation modular and data-driven; do not build a cross-brand marketplace, public extension intake or arbitrary custom sources. Any future change of product scope requires an explicit new owner decision.
 
+## Cross-cutting diagnostics
+
+MVP requires native HA logging and downloadable sanitized diagnostics from C1, extended per feature in C2–C4. See [diagnostics](diagnostics.md). No remote telemetry or generic Device Tools.
+
 ## User experience
 
 Single Hub sidebar entry; My Devices as proposed default, plus Blueprint, ZHA Quirk and Device Panel browse/detail views. C1 offers only real read-only catalog/device data, loading/error/stale/unknown states, no fake install actions or empty future tabs. C2–C4 expose actions only after their gates pass. SONOFF-focused blueprints may be explicitly universal across supported SONOFF models; linked source entities need not be SONOFF. Match reasons and installed/pending activation state shown. Desktop/mobile, HA theme and localization validated incrementally.

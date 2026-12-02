@@ -1,6 +1,6 @@
 # PoC implementation plan — approval required
 
-2026-12-02. B-local implemented and owner accepted; see [acceptance](p0-b-acceptance.md) and [report](p0-b-local-report.md). B-market.1 BM01–03 reported PASS and owner accepted; BM04 BLOCKED; BM05–08 NOT RUN; C1 NOT STARTED. [P0-B development contract](p0-b-development-contract.md) is the scoped handoff. This refines [research gates](../research/poc-and-open-questions.md). Target local HA Container on Windows/Docker or isolated equivalent; candidate pinned HA 2026.11.0, not minimum supported version. Verify image/tag availability and current stable before testing. Use separate config volume, disposable data, no production Zigbee network, secrets or real user automation. Owner approves each mutation gate and any release.
+2026-12-02. B-local implemented and owner accepted; see [acceptance](p0-b-acceptance.md) and [report](p0-b-local-report.md). B-market.1 BM01–03 reported PASS and owner accepted; BM04–08 reported PASS and owner accepted; scheduled discovery NOT RUN; C1 NOT STARTED. [P0-B development contract](p0-b-development-contract.md) is the scoped handoff. This refines [research gates](../research/poc-and-open-questions.md). Target local HA Container on Windows/Docker or isolated equivalent; candidate pinned HA 2026.11.0, not minimum supported version. Verify image/tag availability and current stable before testing. Use separate config volume, disposable data, no production Zigbee network, secrets or real user automation. Owner approves each mutation gate and any release.
 
 ## P0-B: application only (B-local — ACCEPTED)
 
@@ -16,9 +16,11 @@ No remote fetch, installers, device writes, community SDK, release publishing or
 
 ## B-market: separate distribution gate
 
-B-market.1 [readiness report](b-market.1-readiness-report.md) accepted; original evidence not independently reviewed. Next recommended gate: B-market.2. [B-market development contract](b-market-development-contract.md). BM01–03 readiness requires explicit start authorization; BM04–08 actual distribution requires separate publication approval. No release in preparation. Catalog listing and executable-manager eligibility are separate. B-market may remain BLOCKED/DEFERRED while read-only C1 proceeds only after explicit owner risk acceptance and authorization; do not claim Marketplace readiness.
+B-market.1 and B-market.2 accepted; [report](b-market.2-report.md). Native custom-link distribution verified per report. Scheduled discovery NOT RUN; original evidence not independently reviewed. Formal listing and executable-extension eligibility separate.
 
 ## P0-C1: catalog and discovery (read-only)
+
+[C1 contract](c1-development-contract.md), [schema](../architecture/c1-registry-schema.md), [UI](../architecture/c1-ui.md) and [diagnostics](../architecture/diagnostics.md) govern implementation. Diagnostic download and sanitized logging required in C05. No artifact download or installer.
 
 SONOFF-only positioning confirmed by ADR-011; MVP scope confirmed in [ADR-010](../decisions/architecture-decisions.md) and [scope](../architecture/mvp-scope.md). Start synthetic blueprint-only schema; after fixture tests use authorized read-only real HA device inventory and representative SONOFF matching rules, retain non-SONOFF fixture as a negative independent-device match test, plus two SONOFF model fixtures. Show actual device/extension list and details; no placeholder install actions.
 
@@ -70,4 +72,4 @@ Only three core functions plus necessary shared services. Verify real blueprint,
 
 ## Exit criteria and decision gate
 
-Record PASS/FAIL/BLOCKED/NOT RUN per work ID with actual evidence. B-local accepted; B-market preferred next. C1 requires owner authorization after B-market acceptance or explicit distribution-risk acceptance; C1 before C2 before C3 before C4, each with separate authorization and previous evidence review. Any unauthorized write, lost user file, incorrect success or non-admin access is a stop condition. Report failed/unrun tests explicitly. Marketplace public submission and executable installers require separate approval, policy confirmation, licensing and safety validation. No target dates or final versions promised. Architecture docs are proposals, not task execution authorization.
+Record PASS/FAIL/BLOCKED/NOT RUN per work ID with actual evidence. B-local and B-market accepted; C1 requires explicit owner authorization; C1 before C2 before C3 before C4, each with separate authorization and previous evidence review. Any unauthorized write, lost user file, incorrect success or non-admin access is a stop condition. Report failed/unrun tests explicitly. Marketplace public submission and executable installers require separate approval, policy confirmation, licensing and safety validation. No target dates or final versions promised. Architecture docs are proposals, not task execution authorization.

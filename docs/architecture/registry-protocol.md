@@ -6,6 +6,10 @@
 
 SONOFF-only product: discover and recommend extensions for supported SONOFF devices, using curated model/fingerprint rules rather than manufacturer display text alone. Non-SONOFF devices may participate in a SONOFF automation (e.g. a remote temperature source) but are not independent supported products. Keep shared implementation modular and data-driven; do not build a cross-brand marketplace, public extension intake or arbitrary custom sources. Any future change of product scope requires an explicit new owner decision.
 
+## C1 implementation subset
+
+[c1-registry-schema.md](c1-registry-schema.md) specifies the exact candidate C1 subset and supersedes broader RFC fields where different. Actual JSON Schema created only after authorization. C1 does not fetch artifacts.
+
 ## Documents and authority
 
 One generated self-contained registry/index.json for initial scale. Human-authored publisher, device, extension and release manifests feed it. Source manifests and generated wire records are distinct: generator normalizes source metadata; clients consume only the snapshot. Extensions repository references pinned schema revision, not floating master; no duplicate hand-maintained schema. Device associations reference catalog device IDs; local instances never leave HA.

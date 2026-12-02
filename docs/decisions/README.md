@@ -10,10 +10,11 @@
 | ADR-004 | Single versioned catalog and last-valid cache | Proposed |
 | ADR-005 | Local inventory and pure matching with adapters | Proposed |
 | ADR-006 | Typed lifecycle, durable ownership and trust gates | Proposed |
-| ADR-007 | Independent releases and isolated CI permissions | Proposed |
-| ADR-008 | Read-only application PoC before installers | Accepted phase boundary; B-local closed |
+| ADR-007 | Independent releases and isolated CI permissions | Application distribution accepted; extension pipeline proposed |
+| ADR-008 | Read-only application PoC before installers | Accepted phase boundary; B-local and B-market closed |
 | ADR-009 | Downloaded executable extension activation | Deferred |
 | ADR-011 | SONOFF-only product positioning | Confirmed; supersedes broader brand/community goals |
+| ADR-012 | Bounded logging and downloadable sanitized diagnostics | Confirmed requirement; implementation pending |
 | ADR-010 | MVP 1.0 limited to Blueprint, ZHA Quirk, ZBL Panel | Confirmed product scope |
 
-See [decision records](architecture-decisions.md). See [B-local acceptance](../poc/p0-b-acceptance.md). ADR-007 remains proposed; B-market.1 readiness owner accepted, native distribution pending. Other proposed choices remain reversible; no production approval. B-market and C1 require separate phase authorization. See [review](../architecture/review.md) and [P0-B contract](../poc/p0-b-development-contract.md). Update status with actual evidence.
+See [decision records](architecture-decisions.md). See [B-local acceptance](../poc/p0-b-acceptance.md). ADR-007 application distribution accepted per [B-market report](../poc/b-market.2-report.md); extension release pipeline remains proposed. C1 awaits explicit implementation authorization. ADR-004/005 have narrowed candidate specs, not runtime validation.

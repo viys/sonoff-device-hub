@@ -10,6 +10,10 @@ C1 read-only interfaces, C2 single blueprint lifecycle, C3 Quirk, C4 narrow ZBL 
 
 SONOFF-only product: discover and recommend extensions for supported SONOFF devices, using curated model/fingerprint rules rather than manufacturer display text alone. Non-SONOFF devices may participate in a SONOFF automation (e.g. a remote temperature source) but are not independent supported products. Keep shared implementation modular and data-driven; do not build a cross-brand marketplace, public extension intake or arbitrary custom sources. Any future change of product scope requires an explicit new owner decision.
 
+## C1 concrete scope
+
+[c1-ui.md](c1-ui.md) defines C1 read-only API and [diagnostics.md](diagnostics.md) the bounded admin export. These supersede conceptual C1 method signatures below; future install APIs remain deferred.
+
 ## Internal contracts
 
 All asynchronous I/O runs through HA-compatible async adapters; blocking file access goes to executor. Return typed results; cancellation must not be swallowed. Domain modules take immutable snapshots and have no HA imports where practical.

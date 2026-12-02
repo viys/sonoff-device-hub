@@ -1,6 +1,6 @@
 # SONOFF Device Hub — 项目设计规划与功能架构
 
-> 修订版 v0.6 · 2026-12-02 · SONOFF-only product scope
+> 修订版 v0.7 · 2026-12-02 · B-market accepted / C1 prepared
 > 
 > 本文替代原《HA Device Hub — Marketplace 项目规划》。产品名称、双仓库及远程索引布局按最新讨论修订；技术接口、发布资格及实现细节仍须验证。
 
@@ -8,7 +8,7 @@
 
 PLAN 定义产品目标；[ADR](docs/decisions/README.md) 记录技术决策状态，[Architecture Review](docs/architecture/review.md) 记录评审修订，[PoC 实施计划](docs/poc/implementation-plan.md) 与 [P0-B 开发契约](docs/poc/p0-b-development-contract.md) 定义阶段边界，AGENTS 约束执行。research 为历史证据，不是实施指令。冲突时以用户明确决定及当前阶段契约为准；未批准的 RFC 不作为生产承诺。
 
-当前：B-local 已正式签收；B-market.1 BM01–BM03 已报告 PASS 并经所有者审核通过（[报告](docs/poc/b-market.1-readiness-report.md)），原始证据未独立复核。BM04 等待品牌及发布授权，BM05–08 未执行。C1 未启动。优先 B-market.2，或经明确接受分发风险后授权只读 C1。MVP 1.0 范围已确认，详见 [范围决策](docs/architecture/mvp-scope.md)；本次不授权实施或发布。
+当前：B-local、B-market.1、B-market.2 均已由所有者签收；[BM04–BM08 报告](docs/poc/b-market.2-report.md) 记录 HA 2026.11.1 原生自定义链接安装、手动发现更新、升级及卸载 PASS。后台定时发现 NOT RUN；原始日志未独立复核。C1 尚未启动，等待明确授权；见 [C1 合同](docs/poc/c1-development-contract.md)。正式目录收录及可执行扩展资格独立待确认。
 
 ## 1. 产品定位
 
@@ -16,7 +16,7 @@ SONOFF Device Hub 是面向 Home Assistant 的设备扩展管理应用（Custom 
 
 **英文简介：** A Home Assistant integration for discovering, installing, and managing extensions for SONOFF devices.
 
-产品专用于 SONOFF 设备生态，不是跨品牌扩展市场。核心代码保持模块化、数据驱动及可复用，不硬编码每款设备的协议。设备识别以审核过的型号及指纹规则为准，而非仅依赖制造商显示名称。非 SONOFF 设备可以作为 SONOFF 自动化的联动对象（如远程温度源），但不作为独立支持产品。应用不替代 HA、ZHA 或 Marketplace。品牌名称使用授权及官方归属仍需确认。
+产品专用于 SONOFF 设备生态，不是跨品牌扩展市场。核心代码保持模块化、数据驱动及可复用，不硬编码每款设备的协议。设备识别以审核过的型号及指纹规则为准，而非仅依赖制造商显示名称。非 SONOFF 设备可以作为 SONOFF 自动化的联动对象（如远程温度源），但不作为独立支持产品。应用不替代 HA、ZHA 或 Marketplace。测试 Release 的品牌使用已获所有者授权；不代表官方归属或未来发布授权。
 
 ### 1.1 核心原则
 
@@ -156,6 +156,8 @@ sonoff-device-hub-extensions/
 
 ## 3. 功能架构
 
+诊断日志及脱敏诊断下载为 MVP 公共基础设施，从 C1 实施；详见 [诊断规范](docs/architecture/diagnostics.md)。不新增 Device Tools 功能。
+
 ```mermaid
 flowchart TB
     UI[Device Hub UI] --> API[Authenticated WebSocket / HA API]
@@ -247,6 +249,8 @@ sequenceDiagram
 
 ## 7. 扩展协议（Manifest v1 RFC）
 
+C1 具体字段及测试约束见 [最小 Registry Schema 规范](docs/architecture/c1-registry-schema.md)，实际 JSON Schema 在获授权后的 C01 创建。
+
 ID 采用 `<publisher>.<extension>`；发布者命名空间需验证所有权。以 [Registry Protocol RFC](docs/architecture/registry-protocol.md) 为唯一候选线协议，应用仓库持有权威 Schema，扩展仓库消费固定版本。原 v0.2 Panel Manifest 示例已撤下，避免与目录中 extensions/releases 分离的结构冲突。源文件格式与生成目录区分；P0-C1 仅验证蓝图元数据子集，其他类型及 SDK 在对应阶段定义。
 
 版本固定 URL 不天然不可变；可信索引的 SHA-256 不等于签名或代码安全认证。不依赖特定型号的 SONOFF 自动化蓝图可明确声明通用范围，但不得将该范围解释为支持任意品牌的独立设备扩展。设备包为依赖集合，不要求安装产物。未知兼容性不允许安装；撤回版本不允许重新安装。
@@ -286,6 +290,8 @@ flowchart LR
 以上为目标体验，具体配置、侧边栏注册和重启行为以实际 HA 测试为准。
 
 ### 9.2 主界面（长期概念示意）
+
+C1 实施以 [界面与 API 规范](docs/architecture/c1-ui.md) 为准，仅 My Devices、Blueprints、目录状态及诊断下载。
 
 MVP 默认 My Devices（候选），仅展示实际实现的 Blueprints、ZHA Quirks、Device Panels；以下长期概念中的其他入口、社区、自定义源及 Beta 功能不属于 MVP。C1 不展示不可执行的安装按钮。
 
@@ -386,7 +392,7 @@ MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、�
 | P0-A 应用调研与评审 | 已收录应用源码分析、风险与架构文档 | 资料评审完成；资格及运行验证保留为独立门槛 |
 | P0-B B-local（已签收） | 最小应用、配置流程、前端、只读状态 API | 报告 B01–B05 PASS；所有者签收 |
 | B-market.1（已审核） | 发布规范、元数据、候选安装包 | BM01–BM03 本地准备，无公开发布 |
-| B-market.2（未执行） | Marketplace 自定义链接分发 | BM04–BM08 安装、升级、卸载；另行批准发布 |
+| B-market.2（已签收） | Marketplace 自定义链接分发 | BM04–BM08 安装、升级、卸载；另行批准发布 |
 | P0-C1 Registry & Discovery | 蓝图元数据子集、测试目录及匹配 | 不更新应用发现新版；离线和无效目录恢复 |
 | P0-C2 Blueprint Installer | 先单一测试蓝图，再选一个授权真实蓝图 | 单目标导入、更新、回滚、卸载及自动化引用验证；另行授权 |
 | P0-C3 ZHA Quirk Manager | 一个真实适配驱动的安装、更新、验证 | 已配对设备、冲突、重启及恢复验证；独立授权 |

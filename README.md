@@ -2,7 +2,7 @@
 
 A Home Assistant integration for discovering, installing, and managing extensions for SONOFF devices.
 
-> **Project status:** B-local and B-market.1 owner accepted; public publication blocked pending approval. Native Marketplace distribution not yet tested. MVP 1.0 scope confirmed.
+> **Project status:** B-local and B-market.1/.2 owner accepted. Native Marketplace custom-link distribution tested on HA 2026.11.1; not formally listed. C1 awaits authorization.
 
 SONOFF Device Hub is dedicated to SONOFF devices in Home Assistant. Its modular, data-driven core avoids per-model application changes. Other brands may participate in SONOFF automations, but are not independent supported products.
 
@@ -22,7 +22,7 @@ Only Blueprint Manager, ZHA Quirk Manager and Device Panels (first: ZBL Weekly S
 | Presets and tools | Configuration templates and diagnostics |
 | Firmware resources | Authorized OTA discovery and management, subject to validation |
 
-All features are planned, not implemented. Installation mechanisms and supported versions require technical validation.
+Device management features are planned, not implemented. The minimal application is implemented and distribution tested. Installation mechanisms and supported versions require technical validation.
 
 ## Architecture
 
@@ -46,13 +46,13 @@ The application and extension content are released independently. The core is mo
 
 ## Development
 
-The minimal local PoC and release readiness are owner accepted. B-market.2 awaits explicit publication authorization; C1 has not started. See [phase plan](docs/poc/implementation-plan.md) and [readiness report](docs/poc/b-market.1-readiness-report.md).
+B-market accepted; see [report](docs/poc/b-market.2-report.md). Next: [C1 contract](docs/poc/c1-development-contract.md), read-only catalog, SONOFF discovery and downloadable diagnostics.
 
 See [PLAN.md](PLAN.md) for the full design, functional architecture and acceptance criteria, and [AGENTS.md](AGENTS.md) for development instructions. See the [architecture review](docs/architecture/review.md), [ADR register](docs/decisions/README.md) and [P0-B contract](docs/poc/p0-b-development-contract.md).
 
 ## Installation
 
-Installation instructions will be published once a working prototype is validated. The intended distribution channel is Home Assistant Marketplace; listing approval has not been obtained.
+Test releases 0.1.0 and 0.1.1 validated via Marketplace Add from link; these are technical test releases, not MVP. The intended distribution channel is Home Assistant Marketplace; listing approval has not been obtained.
 
 ## Contributing
 
