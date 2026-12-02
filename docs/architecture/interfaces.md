@@ -1,0 +1,77 @@
+# Module interface specification — draft v1
+
+2026-12-02 | Conceptual contracts, not executable signatures or final API. See [system design](system-design.md), [protocol](registry-protocol.md), [installation research](../research/extension-installation.md).
+
+## Internal contracts
+
+All asynchronous I/O runs through HA-compatible async adapters; blocking file access goes to executor. Return typed results; cancellation must not be swallowed. Domain modules take immutable snapshots and have no HA imports where practical.
+
+| Port / operation | Input | Output / guarantee |
+|---|---|---|
+| Registry.refresh | source ID, force flag | snapshot revision, freshness, outcome; single flight |
+| Registry.snapshot | source ID | validated immutable snapshot or unavailable |
+| Discovery.list | optional integration filter | normalized devices with provenance |
+| Discovery.subscribe | callback | unsubscribe handle, debounced changes |
+| Matching.evaluate | device, rule, environment | compatible/incompatible/unknown, reasons, missing fields |
+| Planner.create | source/extension ID, requested version or auto, target IDs | immutable expiring plan, ordered dependencies and warnings |
+| Lifecycle.approve | plan ID, caller identity, idempotency key | operation ID; revalidate permission and plan |
+| Lifecycle.status | operation ID | persisted state, step, sanitized error |
+| Installer.preflight | resolved release and target | supported action, ownership, activation requirements |
+| Installer.apply | verified staged bytes, authorized plan, backup reference | written resource evidence |
+| Installer.verify | expected target and installed revision | active/pending/failed/unknown |
+| Installer.restore | backup and current revision | verified restoration or recovery_required |
+| Installer.remove | owned resource and precondition | removal evidence; refuses active references |
+| Store | versioned DTOs | migration-aware durable records |
+
+Installer selection is closed allowlist by type; no manifest-defined command. Blueprint backend interface remains to validate; use supported HA import UX if unsupported. Quirk activation requires configured directory and separate restart/reload verification. Z2M requires explicit bridge and enable_external_js; no automatic enabling. Panel/card runtime loading deferred.
+
+## WebSocket RFC
+
+Namespace sonoff_device_hub/. Reuse HA authenticated connection and native result/error envelope. All initial methods require admin in backend. Protocol negotiation through get_status; no tokens exposed to frontend. Request size and pagination bounded; list cursors tied to snapshot revision. Proposed names:
+
+| Method suffix | Request fields (besides HA id/type) | Result | Phase |
+|---|---|---|---|
+| get_status | none | api_version, app_version, capabilities, readiness | P0-B |
+| list_devices | cursor?, limit?, integration? | items, next_cursor, inventory_revision | P0-C |
+| list_extensions | cursor?, limit?, device_id?, type?, query? | items, next_cursor, catalog_revision | P0-C |
+| refresh_catalog | source_id | outcome, revision, freshness | P0-C |
+| get_extension | source_id, extension_id | details, versions, match reasons | P0-C |
+| create_plan | source_id, extension_id, action, version?, target_ids | plan_id, expiry, steps, conflicts, risks | blueprint gate |
+| approve_plan | plan_id, idempotency_key | operation_id | blueprint gate |
+| get_operation | operation_id | state, steps, pending activation, error | blueprint gate |
+| subscribe_operations | none | initial snapshot and change events; cleanup on disconnect | later |
+| list_installed | cursor?, limit? | records and effective states | blueprint gate |
+
+No arbitrary URL, filesystem path, command, token or raw broker topic in install request. Plan bound to approving admin, selected artifact digest, snapshot revision, target identity, local revision and dependency versions. Expiry and recheck on approval; changed material facts require new plan. Idempotency scoped by user + operation and durable enough to prevent duplicate writes on reconnect. Do not retry ambiguous remote mutations automatically.
+
+## Data and states
+
+Device DTO: local_id, integration, config_entry_id, bridge_id?, manufacturer/model/model_id?, firmware {value, scheme, provenance}?, hardware?, capabilities, observed_at, freshness, kind, disabled. IEEE and raw registry details remain local and omitted from generic frontend DTO unless needed. Match reasons identify rule and missing constraints.
+
+InstalledRecord key = source_id + extension_id + target scope; global blueprint/quirk/card ownership not duplicated per matching device. Record version, artifact digest, installed hash, owned resource IDs, prior backup reference, dependency references, activation and verification timestamp.
+
+```mermaid
+stateDiagram-v2
+ [*] --> planned
+ planned --> approved
+ planned --> expired
+ approved --> staging
+ staging --> applying
+ staging --> failed
+ applying --> verifying
+ applying --> restoring
+ verifying --> succeeded
+ verifying --> pending_activation
+ verifying --> restoring
+ pending_activation --> verifying
+ restoring --> rolled_back
+ restoring --> recovery_required
+```
+
+Persist intent before external side effect, record evidence after. Lock by canonical target, acquire multiple locks in deterministic order, protect against stale local hash. Cancellation before mutation may terminate; during mutation finish safe checkpoint. On restart inspect journal and real resources; never blindly replay. Pending activation is not success. Update failure retains old verified record where possible; report uncertain state separately.
+
+Errors: forbidden, invalid_request, unsupported_schema, source_unavailable, stale_catalog, incompatible, compatibility_unknown, dependency_conflict, ownership_conflict, plan_expired, plan_changed, hash_mismatch, unsafe_artifact, target_unavailable, activation_pending, verification_failed, recovery_required. Return stable code and localized safe message, no stack/credentials. Native HA errors mapped at boundary.
+
+## Compatibility and validation
+
+API major version is independent from catalog schema and app SemVer. Additive fields may be ignored only where specified; reject unsupported major versions. P0-B implements get_status only; remaining names are reviewable design, not commitments. Test non-admin, invalid payload, stale plan, duplicated approval, failure/restart and unload. No interface code created.
