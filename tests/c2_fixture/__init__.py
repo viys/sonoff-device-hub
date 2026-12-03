@@ -1,0 +1,137 @@
+"""Serve local inert C2 assets and test controls in the isolated HA process."""
+
+from asyncio import Future
+from hashlib import sha256
+import json
+from pathlib import Path
+from uuid import uuid4
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+
+
+async def async_setup(hass, config):
+    """Point the disposable Hub entry at original synthetic bytes."""
+    from custom_components.sonoff_device_hub import blueprint_journal, blueprint_lifecycle, registry
+    from custom_components.sonoff_device_hub.runtime import active_runtime
+
+    root = Path(hass.config.path("c2-fixtures"))
+    migration = await hass.async_add_executor_job((root / "real.txt").is_file)
+    boot = uuid4().hex
+    armed = None
+    reached = None
+    mutate = blueprint_lifecycle.BlueprintLifecycle._async_mutate
+    finish = blueprint_journal.BlueprintJournal.async_finish
+
+    async def checkpoint(point):
+        """Pause only the armed fixture update while the harness observes the disk."""
+        nonlocal reached
+        if armed == point:
+            reached = point
+            await Future()
+
+    async def interrupt_before(lifecycle, plan, target, result, record, data, before, active):
+        """Hold the durable checkpoint before the target file is changed."""
+        if plan.action == "update":
+            await checkpoint("before")
+        return await mutate(lifecycle, plan, target, result, record, data, before, active)
+
+    async def interrupt_after(journal, result, extension_id, record, *, retain=False):
+        """Hold the update after native verification and before committing ownership."""
+        if result["action"] == "update" and result["state"] == "succeeded":
+            await checkpoint("after")
+        return await finish(journal, result, extension_id, record, retain=retain)
+
+    @websocket_api.websocket_command({
+        "type": "c2_fixture/checkpoint", vol.Optional("arm"): vol.In(("before", "after")),
+    })
+    @websocket_api.require_admin
+    def fixture_checkpoint(_host, connection, msg):
+        """Arm one interruption per process or read the reached checkpoint."""
+        nonlocal armed
+        if "arm" in msg:
+            if armed is not None:
+                connection.send_error(msg["id"], "already_armed", "Restart the fixture first")
+                return
+            armed = msg["arm"]
+        connection.send_result(msg["id"], {"boot": boot, "reached": reached})
+
+    def read_asset(version):
+        """Read an inert artifact and derive the deliberately incompatible input variant."""
+        filename = "v1.yaml" if version == "1.0.0" else "v2.yaml"
+        document = (root / filename).read_bytes()
+        if version == "1.2.0":
+            document = document.replace(b"triggers: []", b"    required_new_input:\n      name: Required new input\ntriggers: []")
+        return document
+
+    def read_catalog():
+        """Create versioned test metadata bound to both native fixture files."""
+        mode = (root / "mode.txt").read_text(encoding="ascii").strip()
+        if mode == "offline":
+            raise OSError("synthetic offline")
+        revision = 1 if mode == "v1" else 3 if mode in ("empty", "required") else 2
+        catalog = json.loads((root / f"catalog-v{min(revision, 2)}.json").read_bytes())
+        catalog["revision"] = revision
+        if mode == "empty":
+            for key in ("publishers", "devices", "extensions", "releases", "revocations"):
+                catalog[key] = []
+            return revision, json.dumps(catalog).encode()
+        catalog["publishers"][0]["trust"] = "curated"
+        if migration:
+            catalog["extensions"][0].update(
+                name="Sync Remote Temperature Sources to TRV-ZBL",
+                description="Local migration verification using exact SONOFF source bytes.",
+                license="LicenseRef-SONOFF-Test-Only",
+            )
+        for release in catalog["releases"]:
+            version = release["version"]
+            if migration:
+                release["source_commit"] = {
+                    "1.0.0": "940847f63b0db01cd196f69f63503e973d5b5fe4",
+                    "1.1.0": "3b8936749029c89c3cad58dc9f9952f307a8fc18",
+                }[version]
+            if mode == "required" and version == "1.1.0":
+                version = release["version"] = "1.2.0"
+            artifact = read_asset(version)
+            release["release_tag"] = f"blueprint/v{version}"
+            release["artifact"].update(
+                url=f"https://github.com/viys/sonoff-device-hub-extensions/releases/download/blueprint/v{version}/fixture.yaml",
+                sha256=sha256(artifact).hexdigest(),
+                size_bytes=len(artifact),
+            )
+        for revocation in catalog["revocations"]:
+            revocation["sha256"] = next(
+                release["artifact"]["sha256"] for release in catalog["releases"]
+                if release["version"] == revocation["version"]
+            )
+        return revision, json.dumps(catalog).encode()
+
+    async def catalog(etag):
+        """Return deterministic 200 or 304 without external networking."""
+        revision, raw = await hass.async_add_executor_job(read_catalog)
+        current = f'"fixture-{revision}"'
+        return registry.Response(304) if etag == current else registry.Response(200, current, raw)
+
+    async def asset(url, tag, size):
+        """Resolve only the fixture's explicit release identities."""
+        versions = {"blueprint/v1.0.0": "1.0.0", "blueprint/v1.1.0": "1.1.0", "blueprint/v1.2.0": "1.2.0"}
+        return await hass.async_add_executor_job(read_asset, versions[tag])
+
+    @websocket_api.websocket_command({"type": "c2_fixture/ready"})
+    @websocket_api.require_admin
+    def ready(host, connection, msg):
+        """Rebind fixture transports even when HA restored the Hub entry first."""
+        runtime = active_runtime(host)
+        if runtime is not None:
+            runtime.registry.fetch = catalog
+            runtime.blueprints.fetch = asset
+        connection.send_result(msg["id"], True)
+
+    registry.fetch_catalog = catalog
+    blueprint_lifecycle.download_blueprint = asset
+    blueprint_lifecycle.BlueprintLifecycle._async_mutate = interrupt_before
+    blueprint_journal.BlueprintJournal.async_finish = interrupt_after
+    websocket_api.async_register_command(hass, ready)
+    websocket_api.async_register_command(hass, fixture_checkpoint)
+    return True

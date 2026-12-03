@@ -1,0 +1,304 @@
+"""Read the fixed C1 catalog and atomically retain its last valid snapshot."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+from time import monotonic
+from uuid import uuid4
+
+from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
+from homeassistant.core import HomeAssistant
+
+from .events import EventLog, SAFE_ERRORS
+from .registry_schema import (
+    CatalogError, MAX_BODY, RELEASE_ID, SHA256,
+    load_validator, release_identity, validate_snapshot,
+)
+
+SOURCE = "https://raw.githubusercontent.com/viys/sonoff-device-hub-extensions/master/registry/index.json"
+HTTP_TIMEOUT = 20
+MAX_HISTORY = 10_000
+MAX_CACHE = 5 * MAX_BODY
+FRESH_FOR = timedelta(hours=24)
+MANUAL_COOLDOWN = 10
+_ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]{0,254}"')
+
+
+@dataclass(frozen=True)
+class Response:
+    """The only HTTP metadata retained by the catalog client."""
+
+    status: int
+    etag: str | None = None
+    body: bytes = b""
+
+
+@dataclass(frozen=True)
+class CachedCatalog:
+    """An immutable disk and in-memory commit of catalog state."""
+
+    raw: bytes
+    data: dict
+    etag: str | None
+    checked: datetime
+    history: dict[str, str]
+
+    @property
+    def digest(self) -> str:
+        """Identify the exact validated wire bytes."""
+        return sha256(self.raw).hexdigest()
+
+
+async def fetch_catalog(etag: str | None) -> Response:
+    """Request the fixed source without credentials, redirects or compression."""
+    headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
+    if etag is not None:
+        headers["If-None-Match"] = etag
+
+    # An independent cookie jar prevents any unrelated HA request state from leaking.
+    async with ClientSession(
+        timeout=ClientTimeout(total=HTTP_TIMEOUT), trust_env=False,
+        cookie_jar=DummyCookieJar(), auto_decompress=False,
+    ) as session, session.get(SOURCE, headers=headers, allow_redirects=False) as response:
+        if response.status != 200:
+            return Response(response.status, response.headers.get("ETag"))
+        if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+            raise CatalogError("unexpected_encoding")
+        if response.content_length is not None and response.content_length > MAX_BODY:
+            raise CatalogError("too_large")
+        body = bytearray()
+        async for chunk in response.content.iter_chunked(64 * 1024):
+            if len(body) + len(chunk) > MAX_BODY:
+                raise CatalogError("too_large")
+            body.extend(chunk)
+        return Response(response.status, response.headers.get("ETag"), bytes(body))
+
+
+class Registry:
+    """Own refresh, revision checks and lifecycle of one active HA config entry."""
+
+    def __init__(
+        self, hass: HomeAssistant, cache_path: Path, events: EventLog,
+        fetch: Callable[[str | None], Awaitable[Response]] | None = None,
+    ) -> None:
+        """Create an unloaded cache and bind the fixed or test transport."""
+        self.hass = hass
+        self.path = cache_path
+        self.events = events
+        self.fetch = fetch if fetch is not None else fetch_catalog
+        self.catalog: CachedCatalog | None = None
+        self.outcome = "idle"
+        self.error: str | None = None
+        self._flight: asyncio.Task | None = None
+        self._last_manual = float("-inf")
+        self._untrusted_cache = False
+        self._closed = False
+
+    async def async_load(self) -> None:
+        """Load the schema and cache on a worker before serving requests."""
+        self._validator = await self.hass.async_add_executor_job(load_validator)
+        try:
+            self.catalog = await self.hass.async_add_executor_job(self._read_cache)
+        except (OSError, CatalogError):
+            self._untrusted_cache = True
+            self.error = "cache_invalid"
+            self.outcome = "error"
+            self.events.record("cache_load_failure", error=self.error)
+            return
+        if self.catalog:
+            self.events.record("cache_load", revision=self.catalog.data["revision"])
+
+    def _read_cache(self) -> CachedCatalog | None:
+        """Recover bounded, internally consistent data or refuse corrupted history."""
+        try:
+            with self.path.open("rb") as stream:
+                content = stream.read(MAX_CACHE + 1)
+        except FileNotFoundError:
+            return None
+        if len(content) > MAX_CACHE:
+            raise CatalogError("cache_invalid")
+
+        try:
+            envelope = json.loads(content)
+            if set(envelope) != {"schema", "wire", "etag", "checked", "history"} or envelope["schema"] != 1:
+                raise ValueError
+            raw = envelope["wire"].encode("utf-8")
+            data = validate_snapshot(raw, self._validator)
+            checked = datetime.fromisoformat(envelope["checked"])
+            etag = envelope["etag"]
+            history = envelope["history"]
+            if (
+                checked.tzinfo != UTC
+                or (etag is not None and (not isinstance(etag, str) or not _ETAG.fullmatch(etag)))
+                or not isinstance(history, dict)
+                or len(history) > MAX_HISTORY
+                or any(len(key) > 159 or not RELEASE_ID.fullmatch(key)
+                       or not isinstance(digest, str) or not SHA256.fullmatch(digest)
+                       for key, digest in history.items())
+                or any(history.get(release_identity(release)) != release["artifact"]["sha256"]
+                       for release in data["releases"])
+            ):
+                raise ValueError
+        except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
+            raise CatalogError("cache_invalid") from None
+        return CachedCatalog(raw, data, etag, checked, history)
+
+    def _write_cache(self, catalog: CachedCatalog) -> None:
+        """Persist a private cache atomically without logging a local path."""
+        content = json.dumps({
+            "schema": 1, "wire": catalog.raw.decode("utf-8"),
+            "etag": catalog.etag, "checked": catalog.checked.isoformat(),
+            "history": catalog.history,
+        }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(content) > MAX_CACHE:
+            raise CatalogError("history_limit")
+
+        # A sibling temporary file gives os.replace an atomic same-volume target.
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        stage = None
+        try:
+            with NamedTemporaryFile(dir=self.path.parent, prefix=".device-hub-", delete=False) as stream:
+                stage = Path(stream.name)
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(stage, self.path)
+        finally:
+            if stage is not None:
+                stage.unlink(missing_ok=True)
+
+    def status(self) -> dict:
+        """Report browsing freshness without a network request."""
+        current = self.catalog
+        if current is None:
+            freshness = "missing"
+        else:
+            age = datetime.now(UTC) - current.checked
+            freshness = "fresh" if self.error is None and timedelta() <= age < FRESH_FOR else "stale"
+        return {
+            "schema_version": current.data["schema_version"] if current else None,
+            "revision": current.data["revision"] if current else None,
+            "freshness": freshness,
+            "outcome": self.outcome,
+            "last_checked_at": current.checked.isoformat().replace("+00:00", "Z") if current else None,
+            "generated_at": current.data["generated_at"] if current else None,
+            "safe_error": self.error,
+        }
+
+    async def async_refresh(self, *, manual: bool = False) -> dict:
+        """Join the active request or start one allowed refresh."""
+        if self._closed:
+            return self.status()
+        if self._flight is None or self._flight.done():
+            now = monotonic()
+            if manual:
+                if now - self._last_manual < MANUAL_COOLDOWN:
+                    return {**self.status(), "outcome": "rate_limited", "safe_error": "rate_limited"}
+                self._last_manual = now
+            self._flight = self.hass.async_create_background_task(
+                self._refresh(), "SONOFF Device Hub catalog refresh",
+            )
+        # An abandoned WebSocket request must not cancel other refresh callers.
+        return await asyncio.shield(self._flight)
+
+    async def async_close(self) -> None:
+        """Stop the owned refresh and finish any persistence already in flight."""
+        self._closed = True
+        if self._flight is not None and not self._flight.done():
+            self._flight.cancel()
+            try:
+                await self._flight
+            except asyncio.CancelledError:
+                pass
+
+    def _accept(self, raw: bytes, etag: str | None, checked: datetime) -> CachedCatalog:
+        """Enforce monotonic snapshot and immutable release history off the loop."""
+        data = validate_snapshot(raw, self._validator)
+        previous = self.catalog
+        if self._untrusted_cache:
+            raise CatalogError("cache_invalid")
+        if previous:
+            old = previous.data["revision"]
+            if data["revision"] < old:
+                raise CatalogError("older_revision")
+            if data["revision"] == old and raw != previous.raw:
+                raise CatalogError("same_revision")
+
+        history = dict(previous.history) if previous else {}
+        for release in data["releases"]:
+            identity = release_identity(release)
+            digest = release["artifact"]["sha256"]
+            if history.setdefault(identity, digest) != digest:
+                raise CatalogError("digest_mutation")
+        if len(history) > MAX_HISTORY:
+            raise CatalogError("history_limit")
+        return CachedCatalog(raw, data, etag, checked, history)
+
+    async def _refresh(self) -> dict:
+        """Validate, persist, then expose the result of a single refresh."""
+        correlation = uuid4()
+        start = monotonic()
+        previous = self.catalog
+        self.outcome = "refreshing"
+        self.events.record("refresh_start", correlation=correlation)
+        stage = "refresh_failure"
+        try:
+            async with asyncio.timeout(HTTP_TIMEOUT):
+                response = await self.fetch(previous.etag if previous else None)
+                if response.status == 304 and previous is None:
+                    response = await self.fetch(None)
+
+            etag = response.etag if response.etag and _ETAG.fullmatch(response.etag) else None
+            checked = datetime.now(UTC)
+            if response.status == 304:
+                if previous is None:
+                    raise CatalogError("missing_cache")
+                candidate = replace(previous, etag=etag or previous.etag, checked=checked)
+            elif response.status == 200:
+                stage = "validation_rejected"
+                candidate = await self.hass.async_add_executor_job(
+                    self._accept, response.body, etag, checked,
+                )
+            else:
+                raise CatalogError("http_status")
+
+            stage = "cache_save_failure"
+            write = self.hass.async_add_executor_job(self._write_cache, candidate)
+            try:
+                await asyncio.shield(write)
+            except asyncio.CancelledError:
+                # A reload must wait for the final atomic rename before loading.
+                try:
+                    await write
+                except (OSError, CatalogError):
+                    pass
+                raise
+        except (CatalogError, TimeoutError, ClientError, OSError) as error:
+            if isinstance(error, CatalogError):
+                code = str(error)
+            elif stage == "cache_save_failure":
+                code = "cache_write"
+            elif isinstance(error, TimeoutError):
+                code = "timeout"
+            else:
+                code = "offline"
+            self.error = code if code in SAFE_ERRORS else "invalid_schema"
+            self.outcome = "error"
+            self.events.record(stage, correlation=correlation, error=self.error,
+                               duration_ms=int((monotonic() - start) * 1000))
+        else:
+            self.catalog = candidate
+            self.error = None
+            self.outcome = "updated" if response.status == 200 else "unchanged"
+            revision = candidate.data["revision"]
+            self.events.record("cache_save", correlation=correlation, revision=revision)
+            self.events.record(f"refresh_{response.status}", correlation=correlation,
+                               revision=revision, duration_ms=int((monotonic() - start) * 1000))
+        return self.status()

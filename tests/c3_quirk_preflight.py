@@ -1,0 +1,99 @@
+"""Exercise Q01 identity and configured-path validation without importing a quirk."""
+
+from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+
+from custom_components.sonoff_device_hub.quirk_ha import QuirkObservation, cached_target, require_no_conflict
+from custom_components.sonoff_device_hub.quirk_preflight import (
+    EndpointEvidence, QuirkPreflightError, QuirkTarget,
+    check_zha_versions, configured_directory, verify_reviewed_quirk,
+)
+from zigpy.zcl.clusters.general import Ota
+
+
+CANDIDATE = b'''from zigpy.quirks.v2 import QuirkBuilder
+QuirkBuilder("SONOFF", "C3-FIXTURE").add_to_registry()
+'''
+TARGET = QuirkTarget(
+    "SONOFF", "C3-FIXTURE", frozenset({1, 2}),
+    (EndpointEvidence(1, 0x0104, 0x0107, frozenset({0x0000, 0x0406}), frozenset({0x0019})),),
+)
+
+
+class QuirkPreflightTests(unittest.TestCase):
+    """Keep the compatibility decision exact and the source review separate."""
+
+    def test_versions_and_path(self):
+        """Accept the pinned ZHA versions and only a real explicitly configured directory."""
+        check_zha_versions()
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            directory = root / "configured-quirks"
+            directory.mkdir()
+            redirect = root / "redirect"
+            redirect.symlink_to(directory, target_is_directory=True)
+            self.assertEqual(configured_directory(str(directory)), directory)
+            for path in (None, "relative", str(root / "missing"), str(redirect)):
+                with self.assertRaisesRegex(QuirkPreflightError, "^quirks_not_configured$"):
+                    configured_directory(path)
+
+    def test_exact_evidence(self):
+        """Reject missing firmware and mismatches in any endpoint field."""
+        observed = replace(TARGET, firmware=frozenset({2}))
+        TARGET.verify(observed)
+        with self.assertRaisesRegex(QuirkPreflightError, "^compatibility_unknown$"):
+            TARGET.verify(replace(observed, firmware=frozenset()))
+        with self.assertRaisesRegex(QuirkPreflightError, "^incompatible_device$"):
+            TARGET.verify(replace(observed, firmware=frozenset({3})))
+        with self.assertRaisesRegex(QuirkPreflightError, "^incompatible_device$"):
+            TARGET.verify(replace(observed, endpoints=(replace(TARGET.endpoints[0], device_type=0x0100),)))
+
+    def test_reviewed_bytes(self):
+        """Treat the independent digest pin as authority and validate the declared model."""
+        digest = sha256(CANDIDATE).hexdigest()
+        verify_reviewed_quirk(CANDIDATE, size=len(CANDIDATE), artifact_digest=digest, reviewed_digest=digest, target=TARGET)
+        with self.assertRaisesRegex(QuirkPreflightError, "^unreviewed_code$"):
+            verify_reviewed_quirk(CANDIDATE, size=len(CANDIDATE), artifact_digest=digest, reviewed_digest="1" * 64, target=TARGET)
+        with self.assertRaisesRegex(QuirkPreflightError, "^incompatible_device$"):
+            verify_reviewed_quirk(CANDIDATE, size=len(CANDIDATE), artifact_digest=digest,
+                                  reviewed_digest=digest, target=replace(TARGET, model="WRONG"))
+
+    def test_native_projection_and_conflicts(self):
+        """Project exact cached firmware and reject both native and foreign custom ownership."""
+        ota = {Ota.AttributeDefs.current_file_version.id: 2}
+        native = SimpleNamespace(endpoints={1: SimpleNamespace(out_clusters={Ota.cluster_id: ota})}, original_signature={
+            "manufacturer": "SONOFF", "model": "C3-FIXTURE",
+            "endpoints": {1: {"profile_id": 0x0104, "device_type": 0x0107,
+                              "input_clusters": [0, 0x0406], "output_clusters": [Ota.cluster_id]}},
+        })
+        observed = cached_target(native)
+        TARGET.verify(observed)
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            package = root / "zhaquirks"
+            builtin = package / "sonoff" / "fixture.py"
+            owned = root / "custom" / "hub_fixture.py"
+            base = QuirkObservation(observed, str(owned.parent), None)
+            require_no_conflict(base, package)
+            require_no_conflict(replace(base, selected_source=str(owned)), package, owned)
+            with self.assertRaisesRegex(QuirkPreflightError, "^built_in_quirk_conflict$"):
+                require_no_conflict(replace(base, selected_source=str(builtin)), package)
+            with self.assertRaisesRegex(QuirkPreflightError, "^custom_quirk_conflict$"):
+                require_no_conflict(replace(base, selected_source=str(owned)), package)
+
+    def test_signature_stays_raw_after_quirk_adds_a_cluster(self):
+        """Use the pre-transform descriptor while reading cached firmware from the live cluster."""
+        native = SimpleNamespace(manufacturer="SONOFF", model="C3-FIXTURE", endpoints={
+            1: SimpleNamespace(profile_id=0x0104, device_type=0x0107,
+                               in_clusters={0: None, 0x0406: None, 0xFC11: None},
+                               out_clusters={Ota.cluster_id: {Ota.AttributeDefs.current_file_version.id: 2}}),
+        }, original_signature={
+            "manufacturer": "SONOFF", "model": "C3-FIXTURE",
+            "endpoints": {1: {"profile_id": 0x0104, "device_type": 0x0107,
+                              "input_clusters": [0, 0x0406], "output_clusters": [Ota.cluster_id]}},
+        })
+        TARGET.verify(cached_target(native))

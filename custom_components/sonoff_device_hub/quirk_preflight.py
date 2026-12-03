@@ -1,0 +1,101 @@
+"""Verify a reviewed C3 quirk and require exact ZHA device evidence."""
+
+import ast
+from dataclasses import dataclass
+from hashlib import sha256
+from hmac import compare_digest
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+import re
+
+
+MAX_QUIRK_BYTES = 256 * 1024
+_SHA256 = re.compile(r"[a-f0-9]{64}")
+_ZHA_VERSIONS = {"zha": "2.4.3", "zha-quirks": "2.4.1", "zigpy": "2.4.1"}
+
+
+class QuirkPreflightError(ValueError):
+    """A fixed error without a local path or raw source."""
+
+
+@dataclass(frozen=True)
+class EndpointEvidence:
+    """Retain the complete declared fingerprint of one non-ZDO endpoint."""
+
+    id: int
+    profile_id: int
+    device_type: int
+    input_clusters: frozenset[int]
+    output_clusters: frozenset[int]
+
+
+@dataclass(frozen=True)
+class QuirkTarget:
+    """Require a manufacturer, original model, firmware and endpoint signature."""
+
+    manufacturer: str
+    model: str
+    firmware: frozenset[int]
+    endpoints: tuple[EndpointEvidence, ...]
+
+    def verify(self, observed: "QuirkTarget") -> None:
+        """Block writes when any hardware or firmware evidence is missing or changed."""
+        if not self.endpoints or not observed.endpoints or not self.firmware or len(observed.firmware) != 1:
+            raise QuirkPreflightError("compatibility_unknown")
+        if (self.manufacturer, self.model) != (observed.manufacturer, observed.model):
+            raise QuirkPreflightError("incompatible_device")
+        if observed.endpoints != self.endpoints or not observed.firmware <= self.firmware:
+            raise QuirkPreflightError("incompatible_device")
+
+
+def check_zha_versions() -> None:
+    """Require the native APIs verified for this PoC prior to acting on a device."""
+    try:
+        if any(version(package) != expected for package, expected in _ZHA_VERSIONS.items()):
+            raise QuirkPreflightError("unsupported_zha_version")
+    except PackageNotFoundError:
+        raise QuirkPreflightError("unsupported_zha_version") from None
+
+
+def configured_directory(value: str | None) -> Path:
+    """Use the operator-configured existing directory without following links."""
+    if not value:
+        raise QuirkPreflightError("quirks_not_configured")
+    directory = Path(value)
+    if not directory.is_absolute() or ".." in directory.parts:
+        raise QuirkPreflightError("quirks_not_configured")
+    try:
+        if not directory.is_dir() or directory.resolve(strict=True) != directory:
+            raise QuirkPreflightError("quirks_not_configured")
+    except OSError:
+        raise QuirkPreflightError("quirks_not_configured") from None
+    return directory
+
+
+def verify_reviewed_quirk(raw: bytes, *, size: int, artifact_digest: str, reviewed_digest: str, target: QuirkTarget) -> None:
+    """Check exact approved bytes and a single fixed QuirkBuilder declaration."""
+    if (
+        not _SHA256.fullmatch(artifact_digest) or not _SHA256.fullmatch(reviewed_digest)
+        or not compare_digest(artifact_digest, reviewed_digest)
+    ):
+        raise QuirkPreflightError("unreviewed_code")
+    if len(raw) != size or not 0 < size <= MAX_QUIRK_BYTES:
+        raise QuirkPreflightError("size_mismatch")
+    if not compare_digest(sha256(raw).hexdigest(), reviewed_digest):
+        raise QuirkPreflightError("hash_mismatch")
+    try:
+        parsed = ast.parse(raw.decode("utf-8"))
+    except (SyntaxError, UnicodeError, RecursionError, ValueError):
+        raise QuirkPreflightError("unsafe_quirk") from None
+
+    # This is an identity check on reviewed source, not a Python sandbox.
+    builders = [
+        node for node in ast.walk(parsed)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "QuirkBuilder"
+    ]
+    if (
+        len(builders) != 1 or len(builders[0].args) != 2
+        or any(not isinstance(arg, ast.Constant) for arg in builders[0].args)
+        or tuple(arg.value for arg in builders[0].args) != (target.manufacturer, target.model)
+    ):
+        raise QuirkPreflightError("incompatible_device")
