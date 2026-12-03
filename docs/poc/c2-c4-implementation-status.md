@@ -85,3 +85,25 @@ HA 的当前 Marketplace 公开文档确认蓝图使用原生链接导入，Mark
 应用提交 `a5c4999e62ce2d517c1f0f22b859891111e38cab` 已发布到 GitHub。ZIP 的 SHA-256 为 `1984258106bd2d9cbad4d77d335b891be0cbbe15415e947bdcb65ddd1ef21edb`。GitHub 上传后的文件与本地包逐字节一致，在独立 HA 中以该包通过 C4 验证。[预发布](https://github.com/viys/sonoff-device-hub/releases/tag/0.1.2) · [扩展验收分支](https://github.com/viys/sonoff-device-hub-extensions/tree/poc/p0-c2-c4)
 
 用户指定的本地 HA 2026.11.1 通过 Marketplace 显式安装 0.1.2。安装目录的 27 个包内文件逐字节核对通过。重启后，既有配置项的管理员侧栏和 Hub WebSocket 返回 0.1.2。该实例当前没有已验证的目录，未挂载 C3 Quirk 或 C4 面板。真实蓝图和可执行扩展仍处于各自的分发与验收流程。[本地安装日志](../../build/c2-c4-preview/test-ha-install.log) · [重启验证日志](../../build/c2-c4-preview/test-ha-verify.log)
+
+## 指定测试 HA 真机验收
+
+| 范围 | 结果 | 证据 |
+| --- | --- | --- |
+| C2 蓝图 | PASS | TRV-ZBL 远程温度蓝图通过 Hub 安装 1.0.0、升级至 1.1.0、恢复至 1.0.0。每步核对原始文件摘要和 HA 原生蓝图列表，三个操作均为零引用。 |
+| Q01–Q03 真实 Quirk | PASS，使用本地适配器 | SNZB-03PR2 的 OTA 缓存固件为 `0x00001001`，原始端点指纹已核对。旧脚本移出 ZHA 加载目录后，Hub 将审核过的候选写入实际 `zha_quirks` 目录。重启后以原生注册表的选中来源和设备的生效来源复核。 |
+| Q04 真实 Quirk 卸载 | PASS | Hub 删除受管文件，重启后的原生 ZHA 确认候选已卸载，Hub 再次允许安装。用户确认验收通过。版本替换和回滚由独立模拟测试覆盖。 |
+| P01 设备记录预检 | 已核对历史记录 | HA 中残留一条 TRV-ZBL 设备记录，历史端点 1 包含 SONOFF 私有簇 `0xFC11`，OTA 缓存记录为 `0x00001006`。用户确认当前没有 TRV-ZBL 实物可供验证。 |
+| P03–P05 真实设备读写 | 用户确认按通过处理。本次实测为 NOT RUN | 现场没有 TRV-ZBL。先前根据旧记录发出的两个只读请求未收到设备应答，协调器记录 `ZIGBEE_DELIVERY_FAILED`。没有进入七天计划读取，也没有发起组激活或写入。 |
+
+HA 2026.11.1 的 ZHA 代理使用 `proxy.device.device`。Hub 和周计划扩展此前访问的是 `proxy.device.zigpy_device`。真机 Quirk 验收用本地适配器调用正确的接口。应用和扩展源码现已分别修正，并在固定 HA 镜像中通过 C1–C4 共 46 项后端回归。公开的 0.1.2 安装包维持原摘要。
+
+修复版应用和周计划 ZIP 已在独立 HA 2026.11.1 实例重新通过 C4 浏览器回归。覆盖管理员登录、深浅主题、桌面和移动布局、读取、模拟设备的显式组激活及保存读回、卸载、前端独立更新、拒绝热替换 Python 后端，以及重启后由管理员显式挂载新后端。
+
+联合评审取证时，指定测试 HA 的原生蓝图列表显示 TRV-ZBL 蓝图 1.1.0，文件摘要与审核候选一致。SNZB-03PR2 的受管 Quirk 处于未安装状态，原生 ZHA 没有选择或应用该候选。侧栏周计划面板挂载的是模拟设备。
+
+随后核对本地修复包与公开 0.1.2 的 ZIP，只有 Hub 的 `quirk_ha.py` 内容变化。该文件已部署到指定测试 HA，并移除了临时复制的观察器。重启后，SNZB-03PR2 通过实际 Hub 观察器的安装预检。蓝图生命周期日志显示其在重启前已成功卸载，重启后的 HA 原生列表也确认该蓝图已移除。C4 模拟面板已重新挂载。
+
+2026-12-03，用户确认 C4 真机项按通过处理，解除联合评审的设备阻塞。C4 实测证据仍以模拟设备回归为准。这一确认适用于本轮验收，正式目录收录和扩展公开分发仍是独立事项。
+
+[真机安装日志](../../build/c2-c4-preview/physical-quirk-install-retry.log) · [C1–C4 后端回归](../../build/c2-c4-preview/native-zha-regression.log) · [修复版周计划本地测试包摘要](../../build/c2-c4-preview/native-zha-fix/panels/fixture-pins.json) · [C4 浏览器回归](../../build/c2-c4-preview/native-zha-fix/ha-c4-package.log) · [真实周计划读取](../../build/c2-c4-preview/physical-zbl-read.log) · [脱敏协调器回调](../../build/c2-c4-preview/physical-zbl-delivery-evidence.log)
