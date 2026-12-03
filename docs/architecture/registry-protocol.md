@@ -44,3 +44,8 @@ Release artifacts available and digest verified before catalog update. Catalog-o
 ## Open issues
 
 Exact JSON Schema syntax, optional-field policy, constraints grammar, signature format, device fingerprint representation, production limits and multi-source trust are not finalized. No production catalog or schema file in this phase. C1 defines exact field syntax only for blueprint fixture; non-blueprint types may remain unimplemented and are not required in test catalog. Companion [authoring guide](https://github.com/viys/sonoff-device-hub-extensions/blob/master/docs/architecture/extension-authoring.md) follows this RFC.
+
+## v0.8 precedence
+
+ADR-013/014 (PLAN v0.8) govern the target design: Hub is an extension manager only. Home lists SONOFF devices; only device detail shows applicable Blueprint, ZHA Quirk and Panel categories, no empty groups or top-level type tabs. Panels have independent HA UI and device operations, never embedded in Hub; Hub manages installation/update/removal and optional navigation. Each Quirk script has exactly one current upstream PR, no duplicate maintained Python source. Full reviewed Git commit SHA is its revision identity (short SHA displayed); compare approved artifact content/digest and catalog publication order for updates, not commit lexical order or SemVer. No bug/feature categorization or mandatory changelog. Historical source PR remains provenance only. See [v0.8 design](../architecture/v0.8-product-design.md) and [revision contract](../poc/v0.8-revision-contract.md) where relative paths apply.
+Historical C1 specs/reports remain evidence of previous implementation, not new target. No business code or release authorized.

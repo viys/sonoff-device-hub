@@ -40,3 +40,14 @@ Supersedes prior cross-brand and open marketplace goals in ADR-001/010 and histo
 
 ## ADR-012 — Diagnostics (Confirmed requirement; implementation pending)
 Use HA native logging and diagnostics with bounded allowlisted recent events, admin export and no automatic upload. Alternative full custom log collector rejected as unnecessary. C1 foundation, later features add structured events. See [diagnostics](../architecture/diagnostics.md); runtime API and privacy tests pending.
+
+## ADR-013 — Device-first UI and independent Panels (Confirmed design)
+Hub only manages extensions. Home lists devices, detail shows applicable types; Panel editor and device operations outside Hub. Preserve existing codec/editor, revise mount and lifecycle. Separate HA entry is candidate, dependency/uninstall semantics require review. Supersedes conflicting ADR-010 implementation assumptions.
+
+## ADR-014 — Quirk source and revision (Confirmed design)
+One stable script ID and one current PR, no duplicate maintained source, full reviewed Commit SHA instead of SemVer. Content digest and approved publication sequence determine update, not SHA order; no bug/feature classification. Central tracking, reviewed distribution, verified native migration. Historical PR provenance only. See [v0.8 design](../architecture/v0.8-product-design.md). Supersedes conflicting ADR-004/006/007 version assumptions for Quirk only.
+
+## v0.8 precedence
+
+ADR-013/014 (PLAN v0.8) govern the target design: Hub is an extension manager only. Home lists SONOFF devices; only device detail shows applicable Blueprint, ZHA Quirk and Panel categories, no empty groups or top-level type tabs. Panels have independent HA UI and device operations, never embedded in Hub; Hub manages installation/update/removal and optional navigation. Each Quirk script has exactly one current upstream PR, no duplicate maintained Python source. Full reviewed Git commit SHA is its revision identity (short SHA displayed); compare approved artifact content/digest and catalog publication order for updates, not commit lexical order or SemVer. No bug/feature categorization or mandatory changelog. Historical source PR remains provenance only. See [v0.8 design](../architecture/v0.8-product-design.md) and [revision contract](../poc/v0.8-revision-contract.md) where relative paths apply.
+Historical C1 specs/reports remain evidence of previous implementation, not new target. No business code or release authorized.

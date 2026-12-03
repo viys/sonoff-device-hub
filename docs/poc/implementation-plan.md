@@ -1,6 +1,10 @@
 # PoC implementation plan — approval required
 
-2026-12-02. B-local implemented and owner accepted; see [acceptance](p0-b-acceptance.md) and [report](p0-b-local-report.md). B-market.1 BM01–03 reported PASS and owner accepted; BM04–08 reported PASS and owner accepted; scheduled discovery NOT RUN; C1 NOT STARTED. [P0-B development contract](p0-b-development-contract.md) is the scoped handoff. This refines [research gates](../research/poc-and-open-questions.md). Target local HA Container on Windows/Docker or isolated equivalent; candidate pinned HA 2026.11.0, not minimum supported version. Verify image/tag availability and current stable before testing. Use separate config volume, disposable data, no production Zigbee network, secrets or real user automation. Owner approves each mutation gate and any release.
+2026-12-02. B-local implemented and owner accepted; see [acceptance](p0-b-acceptance.md) and [report](p0-b-local-report.md). B-market.1 BM01–03 reported PASS and owner accepted; BM04–08 reported PASS and owner accepted; scheduled discovery NOT RUN; C1–C4 reported implemented; R1–R6 revision pending. [P0-B development contract](p0-b-development-contract.md) is the scoped handoff. This refines [research gates](../research/poc-and-open-questions.md). Target local HA Container on Windows/Docker or isolated equivalent; candidate pinned HA 2026.11.0, not minimum supported version. Verify image/tag availability and current stable before testing. Use separate config volume, disposable data, no production Zigbee network, secrets or real user automation. Owner approves each mutation gate and any release.
+
+## Current handoff
+
+Use [v0.8 revision contract](v0.8-revision-contract.md) for next implementation. Original phase definitions below are historical baseline, not renewed authorization.
 
 ## P0-B: application only (B-local — ACCEPTED)
 
@@ -73,3 +77,8 @@ Only three core functions plus necessary shared services. Verify real blueprint,
 ## Exit criteria and decision gate
 
 Record PASS/FAIL/BLOCKED/NOT RUN per work ID with actual evidence. B-local and B-market accepted; C1 requires explicit owner authorization; C1 before C2 before C3 before C4, each with separate authorization and previous evidence review. Any unauthorized write, lost user file, incorrect success or non-admin access is a stop condition. Report failed/unrun tests explicitly. Marketplace public submission and executable installers require separate approval, policy confirmation, licensing and safety validation. No target dates or final versions promised. Architecture docs are proposals, not task execution authorization.
+
+## v0.8 precedence
+
+ADR-013/014 (PLAN v0.8) govern the target design: Hub is an extension manager only. Home lists SONOFF devices; only device detail shows applicable Blueprint, ZHA Quirk and Panel categories, no empty groups or top-level type tabs. Panels have independent HA UI and device operations, never embedded in Hub; Hub manages installation/update/removal and optional navigation. Each Quirk script has exactly one current upstream PR, no duplicate maintained Python source. Full reviewed Git commit SHA is its revision identity (short SHA displayed); compare approved artifact content/digest and catalog publication order for updates, not commit lexical order or SemVer. No bug/feature categorization or mandatory changelog. Historical source PR remains provenance only. See [v0.8 design](../architecture/v0.8-product-design.md) and [revision contract](../poc/v0.8-revision-contract.md) where relative paths apply.
+Historical C1 specs/reports remain evidence of previous implementation, not new target. No business code or release authorized.

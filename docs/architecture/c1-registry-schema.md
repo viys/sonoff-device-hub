@@ -25,3 +25,8 @@ Bounded candidate limits: response <=1 MiB decoded, 20 s total timeout, <=100 pu
 
 ## Fixture acceptance
 Two snapshots revision 1/2; same app build; second adds release, revokes earlier release, no overwritten bytes. Negative tests for malformed JSON, duplicate key/ID, unknown fields/types, invalid version/hash/URL, dangling refs, mismatched publisher, conflicting identity, replay/equivocation, size/depth and offline persistence. Fixtures and placeholder digests explicitly test-only, no real downloadable artifact claims; local inert fixture bytes may be hashed without installing them. No production index or publication in C1 without separate authorization.
+
+## v0.8 precedence
+
+ADR-013/014 (PLAN v0.8) govern the target design: Hub is an extension manager only. Home lists SONOFF devices; only device detail shows applicable Blueprint, ZHA Quirk and Panel categories, no empty groups or top-level type tabs. Panels have independent HA UI and device operations, never embedded in Hub; Hub manages installation/update/removal and optional navigation. Each Quirk script has exactly one current upstream PR, no duplicate maintained Python source. Full reviewed Git commit SHA is its revision identity (short SHA displayed); compare approved artifact content/digest and catalog publication order for updates, not commit lexical order or SemVer. No bug/feature categorization or mandatory changelog. Historical source PR remains provenance only. See [v0.8 design](../architecture/v0.8-product-design.md) and [revision contract](../poc/v0.8-revision-contract.md) where relative paths apply.
+Historical C1 specs/reports remain evidence of previous implementation, not new target. No business code or release authorized.

@@ -2,7 +2,7 @@
 
 A Home Assistant integration for discovering, installing, and managing extensions for SONOFF devices.
 
-> **Project status:** B-local and B-market.1/.2 owner accepted. Native Marketplace custom-link distribution tested on HA 2026.11.1; not formally listed. C1 awaits authorization.
+> **Project status:** B-market accepted; C1–C4 acceptance preview 0.1.2 exists. v0.8 design revision pending implementation; no formal listing.
 
 SONOFF Device Hub is dedicated to SONOFF devices in Home Assistant. Its modular, data-driven core avoids per-model application changes. Other brands may participate in SONOFF automations, but are not independent supported products.
 
@@ -46,7 +46,7 @@ The application and extension content are released independently. The core is mo
 
 ## Development
 
-B-market accepted; see [report](docs/poc/b-market.2-report.md). Next: [C1 contract](docs/poc/c1-development-contract.md), read-only catalog, SONOFF discovery and downloadable diagnostics.
+See [v0.8 design](docs/architecture/v0.8-product-design.md) and [revision contract](docs/poc/v0.8-revision-contract.md).
 
 See [PLAN.md](PLAN.md) for the full design, functional architecture and acceptance criteria, and [AGENTS.md](AGENTS.md) for development instructions. See the [architecture review](docs/architecture/review.md), [ADR register](docs/decisions/README.md) and [P0-B contract](docs/poc/p0-b-development-contract.md).
 
@@ -61,3 +61,7 @@ Ideas and feedback are welcome through GitHub Issues. Contributions for SONOFF d
 ## License and affiliation
 
 See [LICENSE](LICENSE). SONOFF brand usage and any official affiliation are subject to confirmation; this repository does not claim official endorsement.
+
+## v0.8 governing design
+
+See [product design](docs/architecture/v0.8-product-design.md) and [revision contract](docs/poc/v0.8-revision-contract.md). Device-first management, independent Panels and single-PR Commit SHA Quirk revisions supersede earlier conflicting design. No implementation authorization.

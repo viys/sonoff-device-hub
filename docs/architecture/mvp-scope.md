@@ -14,7 +14,7 @@ MVP requires native HA logging and downloadable sanitized diagnostics from C1, e
 
 ## User experience
 
-Single Hub sidebar entry; My Devices as proposed default, plus Blueprint, ZHA Quirk and Device Panel browse/detail views. C1 offers only real read-only catalog/device data, loading/error/stale/unknown states, no fake install actions or empty future tabs. C2–C4 expose actions only after their gates pass. SONOFF-focused blueprints may be explicitly universal across supported SONOFF models; linked source entities need not be SONOFF. Match reasons and installed/pending activation state shown. Desktop/mobile, HA theme and localization validated incrementally.
+Single Hub admin sidebar entry, device list only at home; device detail shows applicable nonempty extension sections. Panels run in independent HA UI, Hub manages lifecycle only. Match, installed/pending state and diagnostics retained; desktop/mobile, theme and localization validated.
 
 ## First real extensions
 
@@ -25,3 +25,8 @@ C4 first inspects the existing ZBL editor source, ownership/license, actual prot
 ## MVP acceptance
 
 Native Marketplace custom-link distribution and supported lifecycle demonstrated; formal catalog inclusion remains separately approved and required before claiming searchable listing. Actual HA inventory and two distinct SONOFF model fixtures match without core changes; unrelated non-SONOFF devices receive no independent recommendation. Cross-brand automation source selection remains permitted. Real blueprint import/update and real Quirk install/update/activation verified, not just file placement. ZBL reads, edits, copies, saves and reads back actual device schedule with explicit error/partial-write handling and no unintended activation. Independent release discovery and compatible updates without app release demonstrated for the supported types; any exception requires owner decision, not silent scope reduction. Admin authorization, compatibility, hashes, ownership, backup/recovery, no lost user data, regression and responsive UI checked. If a policy or rights gate blocks a core feature, report MVP BLOCKED and seek decision. Other functions remain planning-only. No release or code authorized by this record.
+
+## v0.8 precedence
+
+ADR-013/014 (PLAN v0.8) govern the target design: Hub is an extension manager only. Home lists SONOFF devices; only device detail shows applicable Blueprint, ZHA Quirk and Panel categories, no empty groups or top-level type tabs. Panels have independent HA UI and device operations, never embedded in Hub; Hub manages installation/update/removal and optional navigation. Each Quirk script has exactly one current upstream PR, no duplicate maintained Python source. Full reviewed Git commit SHA is its revision identity (short SHA displayed); compare approved artifact content/digest and catalog publication order for updates, not commit lexical order or SemVer. No bug/feature categorization or mandatory changelog. Historical source PR remains provenance only. See [v0.8 design](../architecture/v0.8-product-design.md) and [revision contract](../poc/v0.8-revision-contract.md) where relative paths apply.
+Historical C1 specs/reports remain evidence of previous implementation, not new target. No business code or release authorized.

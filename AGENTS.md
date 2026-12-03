@@ -16,9 +16,9 @@ This repository contains the Home Assistant application, generic frontend/backen
 ## Development workflow
 
 - Read the current [PLAN.md](PLAN.md) before changing architecture. Respect explicit user decisions; treat proposed paths, APIs, versions and schedules as RFCs.
-- Current phase: B-local and B-market.1/.2 owner accepted. BM04–08 reported PASS on HA 2026.11.1; scheduled update discovery NOT RUN. C1 not started; await explicit approval. Read [report](docs/poc/b-market.2-report.md), [C1 contract](docs/poc/c1-development-contract.md), [schema](docs/architecture/c1-registry-schema.md), [UI](docs/architecture/c1-ui.md), [diagnostics](docs/architecture/diagnostics.md).
+- Current phase: B-local/B-market accepted; C1–C4 implementation reported, actual ZBL hardware NOT RUN with owner waiver for this round. Await separate R1–R6 authorization; read [revision contract](docs/poc/v0.8-revision-contract.md) and [product design](docs/architecture/v0.8-product-design.md).
 - MVP 1.0 is limited to Blueprint Manager (blueprint), ZHA Quirk Manager (zha_quirk), and Device Panels (panel; first real panel ZBL Weekly Schedule), with only the shared registry, discovery, compatibility, UI, security and lifecycle capabilities required by those three. Z2M external converters, dashboard cards, packs, presets, tools, firmware, general SDK, public community intake and custom sources are outside the product target; other listed extension types are planning-only; do not implement or scaffold them. Modular, data-driven core, two repositories and independent extension releases remain required. Each phase requires owner authorization; this scope decision does not authorize implementation or publication.
-- C1 read-only, blueprint metadata only, no artifact download/install, device commands or production catalog. Diagnostic export is required, admin-only, bounded and sanitized before emission; no upload or generic log platform. C2/C3/C4 separately authorized. No public tags/releases, master merge, listing request or production changes. Stop at C05 report.
+- Preserve reusable C1–C4 implementation; no new features, public releases/tags, master merge, production registry or device writes without explicit approval. Follow R1–R6; stop for review.
 - Research official documentation and actual upstream code. Record repository, commit SHA, file path, evidence, license and limitations in research notes. Separate verified facts, proposals and open questions.
 - Keep changes focused. Do not silently change architecture, dependencies, licenses, public APIs or supported versions. Ask for a decision when a consequential tradeoff is unresolved.
 - Do not copy upstream code without license and attribution review. Never commit credentials, tokens, private device data or local reference clones.
@@ -48,3 +48,7 @@ This repository contains the Home Assistant application, generic frontend/backen
 ## Definition of done
 
 A change has a clear scope, evidence or tests, documented limitations and no unauthorized architecture changes. For research tasks, deliver reproducible references and explicit acceptance criteria rather than speculative production code.
+
+## v0.8 governing design
+
+See [product design](docs/architecture/v0.8-product-design.md) and [revision contract](docs/poc/v0.8-revision-contract.md). Device-first management, independent Panels and single-PR Commit SHA Quirk revisions supersede earlier conflicting design. No implementation authorization.

@@ -1,6 +1,6 @@
 # SONOFF Device Hub — 项目设计规划与功能架构
 
-> 修订版 v0.7 · 2026-12-02 · B-market accepted / C1 prepared
+> 修订版 v0.8 · 2026-12-03 · 设备优先 / 独立 Panel / Quirk Commit SHA
 > 
 > 本文替代原《HA Device Hub — Marketplace 项目规划》。产品名称、双仓库及远程索引布局按最新讨论修订；技术接口、发布资格及实现细节仍须验证。
 
@@ -8,7 +8,7 @@
 
 PLAN 定义产品目标；[ADR](docs/decisions/README.md) 记录技术决策状态，[Architecture Review](docs/architecture/review.md) 记录评审修订，[PoC 实施计划](docs/poc/implementation-plan.md) 与 [P0-B 开发契约](docs/poc/p0-b-development-contract.md) 定义阶段边界，AGENTS 约束执行。research 为历史证据，不是实施指令。冲突时以用户明确决定及当前阶段契约为准；未批准的 RFC 不作为生产承诺。
 
-当前：B-local、B-market.1、B-market.2 均已由所有者签收；[BM04–BM08 报告](docs/poc/b-market.2-report.md) 记录 HA 2026.11.1 原生自定义链接安装、手动发现更新、升级及卸载 PASS。后台定时发现 NOT RUN；原始日志未独立复核。C1 尚未启动，等待明确授权；见 [C1 合同](docs/poc/c1-development-contract.md)。正式目录收录及可执行扩展资格独立待确认。
+当前：B-local、B-market.1/.2 已签收；C1–C4 已有实现及联合报告，C4 真机 NOT RUN（所有者本轮豁免），正式目录及可执行分发未完成。0.1.2 预发布早于 5111902 修复。本次只修订设计，等待 R1–R6 实施授权。见 [修订合同](docs/poc/v0.8-revision-contract.md)。
 
 ## 1. 产品定位
 
@@ -128,7 +128,7 @@ sonoff-device-hub-extensions/
 │   ├── snzb-02dr2/device.json
 │   └── zbl/device.json
 ├── extensions/
-│   ├── zha-quirks/
+│   ├── zha-quirks/      # 单脚本单当前 PR 引用，不手动维护重复源码
 │   ├── z2m-converters/
 │   ├── blueprints/
 │   ├── panels/
@@ -241,7 +241,7 @@ sequenceDiagram
 | 应用界面、API、安装器修复 | 是 |
 | 新增不支持的扩展类型或不兼容协议 | 通常是 |
 
-目录使用独立 Schema 版本及生成时间。扩展采用独立 SemVer，应用自身亦独立版本化。可按扩展打 Tag，例如 `weekly-schedule/v1.0.0`，索引必须明确指向该扩展的版本化产物，而非仓库的最新 Release。索引不应引用尚未发布的文件。
+目录使用独立 Schema 版本及生成时间。应用、Blueprint、Panel 使用独立 SemVer；Quirk 使用完整审核 Commit SHA，不维护人工 SemVer，更新判断依据分发内容摘要和审核发布顺序。可按扩展打 Tag，例如 `weekly-schedule/v1.0.0`，索引必须明确指向该扩展的版本化产物，而非仓库的最新 Release。索引不应引用尚未发布的文件。
 
 ## 6. SONOFF 扩展维护与来源
 
@@ -249,7 +249,7 @@ sequenceDiagram
 
 ## 7. 扩展协议（Manifest v1 RFC）
 
-C1 具体字段及测试约束见 [最小 Registry Schema 规范](docs/architecture/c1-registry-schema.md)，实际 JSON Schema 在获授权后的 C01 创建。
+C1 具体字段及测试约束见 [最小 Registry Schema 规范](docs/architecture/c1-registry-schema.md)，C1 已实现蓝图 Schema；v0.8 需扩展为三类分支及 Commit SHA 标识。
 
 ID 采用 `<publisher>.<extension>`；发布者命名空间需验证所有权。以 [Registry Protocol RFC](docs/architecture/registry-protocol.md) 为唯一候选线协议，应用仓库持有权威 Schema，扩展仓库消费固定版本。原 v0.2 Panel Manifest 示例已撤下，避免与目录中 extensions/releases 分离的结构冲突。源文件格式与生成目录区分；P0-C1 仅验证蓝图元数据子集，其他类型及 SDK 在对应阶段定义。
 
@@ -289,37 +289,13 @@ flowchart LR
 
 以上为目标体验，具体配置、侧边栏注册和重启行为以实际 HA 测试为准。
 
-### 9.2 主界面（长期概念示意）
+### 9.2 主界面（v0.8）
 
-C1 实施以 [界面与 API 规范](docs/architecture/c1-ui.md) 为准，仅 My Devices、Blueprints、目录状态及诊断下载。
-
-MVP 默认 My Devices（候选），仅展示实际实现的 Blueprints、ZHA Quirks、Device Panels；以下长期概念中的其他入口、社区、自定义源及 Beta 功能不属于 MVP。C1 不展示不可执行的安装按钮。
-
-```text
-┌──────────────────────────────────────────────────────────────┐
-│ Home Assistant │ SONOFF Device Hub                            │
-├────────────────┬─────────────────────────────────────────────┤
-│ Overview       │ Search SONOFF devices and extensions...       │
-│ Device Hub     │ Discover | My Devices | Installed | Updates │
-│ Settings       │                                             │
-│                │ Recommended for your devices                │
-│                │ [TP-WGZBA] [SNZB-03P] [SNZB-02DR2]          │
-│                │                                             │
-│                │ [Quirks] [Blueprints] [Panels] [Converters]  │
-│                │ [Cards] [Tools] [Presets] [Firmware]         │
-└────────────────┴─────────────────────────────────────────────┘
-```
-
-- Discover：搜索 SONOFF 型号、扩展类型；兼容性及来源筛选，不设品牌分类。
-- My Devices：基于 HA Device Registry 推荐对应扩展；显示匹配依据和未知状态。
-- Installed / Updates：区分应用版本和扩展版本；变更日志、依赖、待重启、失败恢复。
-- Settings：目录源、缓存更新时间、Stable/Beta（后续规划）及安全公告。
-- 设备详情：聚合驱动、蓝图、面板、文档、设备包；可单独安装或预览组合计划。
-- 扩展详情：展示发布者、来源、许可、版本、兼容性、维护状态及风险。
+首页仅 SONOFF 设备列表；点击设备才显示适用的非空 Blueprint、ZHA Quirk、Panel 分类。无一级类型标签。统一安装、更新、卸载状态；右上角刷新与诊断下载。详见 [v0.8 产品设计](docs/architecture/v0.8-product-design.md)。
 
 ### 9.3 设备专用功能面板
 
-MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、授权与协议；读取可能激活计划组，须按写操作明确确认，保存后读回验证。组数与节点数来自现有 UI，不能视为已验证协议限制。
+MVP 仅 ZBL 周计划，界面必须在 HA 中独立运行；Hub 仅管理安装更新卸载及可选跳转，不嵌入编辑器、不执行设备控制。以下其他示例仅规划。先审查已有源码、授权与协议；读取可能激活计划组，须按写操作明确确认，保存后读回验证。组数与节点数来自现有 UI，不能视为已验证协议限制。
 
 | 示例 | 预期交互 |
 |---|---|
@@ -384,6 +360,8 @@ MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、�
 不将 `hacs/default` 的提交路径或任何 Marketplace 收录方式视为已确认规则；需以目标版本官方文档及维护者答复为准。即使正式收录存在限制，也不应绕过审核或安全政策。
 
 ## 13. 开发路线与验收
+
+历史阶段表保留为原始路线；当前执行入口为 [R1–R6 修订合同](docs/poc/v0.8-revision-contract.md)，不从头重做 C1–C4。
 
 以 [MVP 范围及验收](docs/architecture/mvp-scope.md) 与 [分阶段实施](docs/poc/implementation-plan.md) 为准。每阶段独立授权。
 
@@ -456,3 +434,7 @@ MVP 仅 ZBL 周计划，以下其他示例仅规划。先审查已有源码、�
 ---
 
 **最终目标：用户只安装一个 SONOFF Device Hub 应用；应用与扩展独立演进，远程 Registry 动态刷新，专注 SONOFF 设备生态，核心模块可复用，扩展独立更新。**
+
+## v0.8 governing design
+
+See [product design](docs/architecture/v0.8-product-design.md) and [revision contract](docs/poc/v0.8-revision-contract.md). Device-first management, independent Panels and single-PR Commit SHA Quirk revisions supersede earlier conflicting design. No implementation authorization.
