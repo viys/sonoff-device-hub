@@ -70,7 +70,7 @@ Hub 接入后，前端类型检查、Lint 和构建通过。C4 的 13 项离线�
 
 独立 HA 在导入前拒绝篡改 Python 的包，在激活前拒绝错版包。0.1.0 到 0.1.1 的更新只替换前端，已保存的模拟日程可读回。0.1.2 含 Python 测试标记，旧后端运行时拒绝热替换并保持可用。重启后 Hub 未自动挂载扩展，显式选择 0.1.2 才加载新版 Python，旧审批失效，Hub ZIP 和前端主模块均保持相同，挂载和读取没有设备写入。此流程使用测试宿主，正式产物安装和真机兼容仍需单独验收。[包摘要](../../build/p0-c4/candidate-packages/fixture-pins.json) · [16 项离线测试](../../build/p0-c4/panel-package-tests.log) · [独立 HA 包验证](../../build/p0-c4/ha-c4-package.log)
 
-C3 和 C4 初次打包复测使用相同的本地 Hub ZIP。两次构建的 SHA-256 均为 `90302de6721a055d9215087a902769be4ba4c0f967f6f7c56a39069c4aa40c2f`，各自在新目录解压，27 个文件与包内逐字节核对一致。该 ZIP 为当时工作树的本地构建，原 B-market 发布产物维持原版本内容。[本地 Hub ZIP](../../build/p0-c3/hub-under-test/0.1.1/sonoff_device_hub.zip) · [C3 包内运行验证](../../build/p0-c3/ha-c3.log)
+C2 崩溃恢复、C2 真实蓝图迁移、C3 Quirk 和 C4 周计划均用同一个本地 Hub 0.1.1 构建完成复测，其 ZIP SHA-256 为 `51c265a5e79765dcaf07c12fa98d40636696444bd72f073382bf70b9bf8e12c0`。这是本地开发快照，原 B-market 发布产物保持原版本内容。[本地 Hub ZIP](../../build/p0-c3/hub-under-test/0.1.1/sonoff_device_hub.zip) · [C3 包内运行验证](../../build/p0-c3/ha-c3.log)
 
 C4 后续复测发现，如果浏览器首次查询时同一摘要的面板已经重新挂载，旧编辑器会保留草稿并仍能发起读取。Hub 现在为每次挂载生成独立标识，浏览器据此撤销旧编辑器的操作权限并丢弃草稿，同时复用原脚本。浏览器回归覆盖开着编辑器时直接收到同摘要的新挂载，独立 HA 回归确认同一 ZIP 的两次挂载返回不同标识。此轮 C4 本地 Hub ZIP 的 SHA-256 为 `51c265a5e79765dcaf07c12fa98d40636696444bd72f073382bf70b9bf8e12c0`。4 项浏览器和 36 项 C1–C3 离线回归通过。[复现日志](../../build/p0-c4/same-revision-before.log) · [浏览器回归](../../build/p0-c4/panel-browser-tests.log) · [独立 HA 复测](../../build/p0-c4/ha-c4-package.log) · [C1–C3 回归](../../build/p0-c4/hub-c1-c3-remount-regression.log)
 
@@ -79,3 +79,9 @@ C4 后续复测发现，如果浏览器首次查询时同一摘要的面板已�
 在固定镜像的 `zigpy/application.py` 中，`ControllerApplication.packet_received` 在设备解析 ZCL 命令前发送 `handle_message` 事件。C4 用它读取私有回复，不要求修改现有 Quirk。七天读取用同一个事务序号，Zigpy 单回复等待器不适用。保存仍以新的完整读回为成功条件。事务序号是八位值，长时间滞留的同组回复在序号回绕后无法仅用线上的字段区分。真实环境的网络时序仍需验收。
 
 HA 的当前 Marketplace 公开文档确认蓝图使用原生链接导入，Marketplace 的集成发布说明未给出二级 Python/JS 执行或安装的项目准入结论。C3/C4 的可执行扩展信任和分发政策仍需确认。没有执行外部代码、操作硬件、发布目录或写入现有 HA 实例。[Marketplace 范围](https://contributors.home-assistant.io/marketplace/) · [集成发布说明](https://contributors.home-assistant.io/marketplace/guides/integrations/)
+
+## 0.1.2 验收预发布
+
+应用提交 `a5c4999e62ce2d517c1f0f22b859891111e38cab` 已发布到 GitHub。ZIP 的 SHA-256 为 `1984258106bd2d9cbad4d77d335b891be0cbbe15415e947bdcb65ddd1ef21edb`。GitHub 上传后的文件与本地包逐字节一致，在独立 HA 中以该包通过 C4 验证。[预发布](https://github.com/viys/sonoff-device-hub/releases/tag/0.1.2) · [扩展验收分支](https://github.com/viys/sonoff-device-hub-extensions/tree/poc/p0-c2-c4)
+
+用户指定的本地 HA 2026.11.1 通过 Marketplace 显式安装 0.1.2。安装目录的 27 个包内文件逐字节核对通过。重启后，既有配置项的管理员侧栏和 Hub WebSocket 返回 0.1.2。该实例当前没有已验证的目录，未挂载 C3 Quirk 或 C4 面板。真实蓝图和可执行扩展仍处于各自的分发与验收流程。[本地安装日志](../../build/c2-c4-preview/test-ha-install.log) · [重启验证日志](../../build/c2-c4-preview/test-ha-verify.log)
