@@ -78,7 +78,7 @@ def observe_quirk(hass: HomeAssistant, device_id: str) -> QuirkObservation:
     ):
         raise QuirkPreflightError("incompatible_device")
     try:
-        device = async_get_zha_device_proxy(hass, device_id).device.zigpy_device
+        device = async_get_zha_device_proxy(hass, device_id).device.device
     except (AttributeError, KeyError, StopIteration, ValueError):
         raise QuirkPreflightError("compatibility_unknown") from None
     if not isinstance(device, ZigbeeDevice):

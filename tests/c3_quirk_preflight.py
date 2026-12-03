@@ -6,13 +6,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
+from custom_components.sonoff_device_hub import quirk_ha
 from custom_components.sonoff_device_hub.quirk_ha import QuirkObservation, cached_target, require_no_conflict
 from custom_components.sonoff_device_hub.quirk_preflight import (
     EndpointEvidence, QuirkPreflightError, QuirkTarget,
     check_zha_versions, configured_directory, verify_reviewed_quirk,
 )
 from zigpy.zcl.clusters.general import Ota
+from zigpy.device import ZigbeeDevice
 
 
 CANDIDATE = b'''from zigpy.quirks.v2 import QuirkBuilder
@@ -84,6 +87,28 @@ class QuirkPreflightTests(unittest.TestCase):
                 require_no_conflict(replace(base, selected_source=str(builtin)), package)
             with self.assertRaisesRegex(QuirkPreflightError, "^custom_quirk_conflict$"):
                 require_no_conflict(replace(base, selected_source=str(owned)), package)
+
+    def test_observes_paired_device_through_native_zha_proxy(self):
+        """Follow the HA 2026.11 proxy shape without making a radio request."""
+        native = Mock(spec=ZigbeeDevice)
+        source = SimpleNamespace(source=SimpleNamespace(file="/config/zha_quirks/fixture.py"))
+        setattr(native, quirk_ha.QUIRK_REGISTRY_ENTRY_ATTR, source)
+        entry = SimpleNamespace(entry_type=None, disabled_by=None, config_entries={"gateway"},
+                                identifiers={("zha", "fixture")}, connections={(quirk_ha.dr.CONNECTION_ZIGBEE, "fixture")})
+        gateway = SimpleNamespace(config_entry=SimpleNamespace(entry_id="gateway"))
+        hass = SimpleNamespace(data={quirk_ha.DATA_ZHA: SimpleNamespace(
+            gateway_proxy=gateway, yaml_config={quirk_ha.CONF_CUSTOM_QUIRKS_PATH: "/config/zha_quirks"},
+        )})
+        with (
+            patch.object(quirk_ha.dr, "async_get", return_value=SimpleNamespace(async_get=Mock(return_value=entry))),
+            patch.object(quirk_ha, "async_get_zha_device_proxy",
+                         return_value=SimpleNamespace(device=SimpleNamespace(device=native))),
+            patch.object(quirk_ha, "cached_target", return_value=TARGET) as fingerprint,
+            patch.object(quirk_ha.DEVICE_REGISTRY, "match_entry", return_value=source),
+        ):
+            observed = quirk_ha.observe_quirk(hass, "fixture")
+        fingerprint.assert_called_once_with(native)
+        self.assertEqual(observed, QuirkObservation(TARGET, "/config/zha_quirks", source.source.file, source.source.file))
 
     def test_signature_stays_raw_after_quirk_adds_a_cluster(self):
         """Use the pre-transform descriptor while reading cached firmware from the live cluster."""
