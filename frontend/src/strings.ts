@@ -15,6 +15,7 @@ const en = {
   quirkLegacy: "This older installation can be uninstalled.",
   loading: "Loading Device Hub…", reconnecting: "Reconnecting to Home Assistant…",
   error: "Unable to load Device Hub data.", retry: "Retry",
+  moreActions: "More actions",
   download: "Download diagnostics", downloadError: "Unable to download diagnostics.",
   refresh: "Refresh catalog", refreshing: "Refreshing catalog…",
   refreshError: "Catalog refresh failed. Last verified data, when available, is still shown.",

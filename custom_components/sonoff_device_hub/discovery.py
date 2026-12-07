@@ -265,7 +265,8 @@ def build_view(
         devices.append({
             "id": device.id,
             "name": device.name,
-            "model": device.model or device.model_id,
+            # Z2M often puts a long product title in model and the SKU in model_id.
+            "model": device.model_id or device.model,
             "integration": device.integration,
             "state": state,
             "reasons": [reason],
