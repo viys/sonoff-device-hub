@@ -12,7 +12,10 @@ from .blueprint_artifact import MAX_ARTIFACT_BYTES
 
 
 NAMESPACE = "sonoff_device_hub"
-_TARGET_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*")
+# Stem ids (door_window_link_tp_wgzba) or legacy publisher.slug ids.
+_TARGET_ID = re.compile(
+    r"(?:[a-z0-9]+(?:_[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*)"
+)
 _DIRECTORY_FLAGS = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
 
 

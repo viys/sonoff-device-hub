@@ -14,7 +14,8 @@ from .blueprint_lifecycle import BlueprintLifecycle
 from .const import DOMAIN
 from .discovery import DiscoveryView, build_view, read_inventory
 from .events import EventLog
-from .registry import Registry
+from .extensions_source import ExtensionsSource
+from .registry import Registry, bind_catalog_fetch
 
 if TYPE_CHECKING:
     from .quirk_lifecycle import ReviewedQuirkBinding
@@ -40,12 +41,21 @@ class DevicePanelMount(Protocol):
 class Runtime:
     """Own catalog, local inventory projections and sanitized diagnostics."""
 
-    def __init__(self, hass: HomeAssistant, version: str) -> None:
+    def __init__(
+        self, hass: HomeAssistant, version: str, source: ExtensionsSource | None = None,
+    ) -> None:
         """Create an entry's private cache path and process-local state."""
         self.hass = hass
         self.version = version
+        self.source = source or ExtensionsSource.from_entry(None)
         self.events = EventLog()
-        self.registry = Registry(hass, Path(hass.config.path(".storage", f"{DOMAIN}.catalog")), self.events)
+        self.registry = Registry(
+            hass,
+            Path(hass.config.path(".storage", f"{DOMAIN}.catalog")),
+            self.events,
+            fetch=bind_catalog_fetch(self.source),
+            source=self.source,
+        )
         self.blueprints = BlueprintLifecycle(hass, self.registry, version)
         self.device_panel: DevicePanelMount | None = None
         self.device_panel_mount_id: str | None = None

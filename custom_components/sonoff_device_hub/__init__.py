@@ -11,6 +11,7 @@ from homeassistant.loader import async_get_integration
 from .const import DOMAIN
 from .blueprint_journal import JournalError
 from .diagnostics import HubDiagnosticsView
+from .extensions_source import ExtensionsSource
 from .panel import PANEL_PATH, async_setup_panel
 from .runtime import Runtime
 from .websocket import register_commands
@@ -34,7 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
 
     integration = await async_get_integration(hass, DOMAIN)
     version = str(integration.version)
-    runtime = Runtime(hass, version)
+    runtime = Runtime(hass, version, ExtensionsSource.from_entry(entry))
     await runtime.registry.async_load()
     try:
         await runtime.blueprints.journal.async_load()
@@ -48,9 +49,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
         _LOGGER.error("%s", error)
         return False
     entry.runtime_data = runtime
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     runtime.events.record("setup")
     hass.async_create_background_task(runtime.registry.async_refresh(), "SONOFF Device Hub startup refresh")
     return True
+
+
+async def _async_update_listener(hass: HomeAssistant, entry: HubEntry) -> None:
+    """Reload when repository/ref options change so catalog downloads retarget."""
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HubEntry) -> bool:

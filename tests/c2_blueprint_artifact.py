@@ -24,19 +24,22 @@ class BlueprintArtifactTests(unittest.TestCase):
         self.assertEqual(updated.inputs, bp.inputs)
 
     def test_curated_origin(self) -> None:
-        """Reject cross-repository, non-HTTPS, traversal and wrong-tag URLs."""
-        prefix = "https://github.com/viys/sonoff-device-hub-extensions/releases/download"
-        url = prefix + "/blueprint/v1.0.0/fixture.yaml"
-        check_blueprint_source(url, "blueprint/v1.0.0")
-        for bad, tag in (
-            (url.replace("/viys/", "/another/"), "blueprint/v1.0.0"),
-            (url.replace("https:", "http:"), "blueprint/v1.0.0"),
-            (url + "?foo=bar", "blueprint/v1.0.0"),
-            (url, "blueprint/v1.0.1"),
-            (prefix + "/../v1.0.0/fixture.yaml", "../v1.0.0"),
+        """Reject URLs that do not match the configured repository/ref + path."""
+        from custom_components.sonoff_device_hub.extensions_source import ExtensionsSource
+
+        source = ExtensionsSource("viys/sonoff-device-hub-extensions", "master")
+        path = "blueprints/automation/sonoff/fixture.yaml"
+        url = source.blueprint_url(path)
+        check_blueprint_source(url, path, source)
+        for bad, source_path in (
+            (url.replace("/viys/", "/another/"), path),
+            (url.replace("https:", "http:"), path),
+            (url + "?foo=bar", path),
+            (url.replace("/master/", "/main/"), path),
+            (url, "blueprints/../fixture.yaml"),
         ):
             with self.assertRaisesRegex(ArtifactError, "^unsafe_artifact_source$"):
-                check_blueprint_source(bad, tag)
+                check_blueprint_source(bad, source_path, source)
 
     def test_identity(self) -> None:
         """Reject wrong length and any modified bytes."""

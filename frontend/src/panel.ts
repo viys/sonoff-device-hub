@@ -461,11 +461,12 @@ class DeviceHubPanel extends LitElement {
           <div><dt>${t.version}</dt><dd>${item.available_version}</dd></div>
         </dl>
         <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : verify ? t.quirkRestart :
-          item.state === "recovery_required" ? t.quirkRecovery : item.state === "busy" ? t.quirkBusy : ""}</p>
+          item.state === "recovery_required" ? t.quirkRecovery : item.state === "busy" ? t.quirkBusy :
+          item.legacy_installed ? t.quirkLegacy : ""}</p>
         <div class="actions">
           ${canStage && !item.installed_version ?
             html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
-          ${canStage && item.installed_version && item.installed_version !== item.available_version ?
+          ${canStage && item.update_available ?
             html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
           ${canStage && item.installed_version ?
             html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
@@ -652,22 +653,15 @@ class DeviceHubPanel extends LitElement {
     const available = item?.selection.version;
     const actions: BlueprintAction[] = version ? ["remove"] : [];
     if (state.has_backup) actions.unshift("restore");
-    if (available && this.catalog?.freshness === "fresh" && (!version || this.isNewerVersion(available, version))) {
+    // Content releases identify installed bytes by digest (selection.version carries sha256).
+    if (available && this.catalog?.freshness === "fresh" && (!version || available !== version)) {
       actions.unshift(version ? "update" : "install");
     }
     return html`
-      ${version ? html`<p>${t.installedVersion} ${version}</p>` : null}
+      ${version ? html`<p>${t.installedVersion} ${version.length === 64 ? version.slice(0, 12) : version}</p>` : null}
       <p class="actions">${actions.map((action) => html`
         <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint(action)}>${t[action]}</button>
       `)}</p>`;
-  }
-
-  /** Compare the three numeric release components before offering an update. */
-  private isNewerVersion(candidate: string, installed: string) {
-    const left = candidate.split(".").map(Number);
-    const right = installed.split(".").map(Number);
-    const difference = left.findIndex((component, i) => component !== right[i]);
-    return difference >= 0 && left[difference] > right[difference];
   }
 
   /** Format catalog dates in English. */
@@ -716,9 +710,6 @@ class DeviceHubPanel extends LitElement {
       <p>${item.description}</p>
       <dl class="facts">
         <div><dt>${t.version}</dt><dd>${item.selection.version ?? t[item.selection.state]}</dd></div>
-        <div><dt>${t.publisher}</dt><dd>${item.publisher}</dd></div>
-        <div><dt>${t.license}</dt><dd>${item.license}</dd></div>
-        <div><dt>${t.source}</dt><dd>${item.repository}</dd></div>
         <div><dt>${t.models}</dt><dd>${item.models.join(", ")}</dd></div>
       </dl>
       ${item.match ? html`<h3>${t[item.match.state]}</h3>${this.reasons(item.match.reasons)}
@@ -758,7 +749,6 @@ class DeviceHubPanel extends LitElement {
             ${catalog.safe_error ? html`<p>${t.freshnessError}</p>` : null}
             <div class="catalog-meta">
               <span>${t.lastChecked} ${this.date(catalog.last_checked_at)}</span>
-              <span>${t.generated} ${this.date(catalog.generated_at)}</span>
               ${catalog.revision !== null ? html`<span>${t.revision} ${catalog.revision}</span>` : null}
             </div>
             ${this.blueprints.some((item) => item.test_only) ? html`<div class="fixture">${t.synthetic}</div>` : null}
@@ -789,8 +779,8 @@ class DeviceHubPanel extends LitElement {
                 ${deviceRows.length ? html`<ul class="entries">${deviceRows.map((item) => html`
                   <li><button class="entry" aria-pressed=${item.id === this.device?.id}
                       @click=${() => this.openDevice(item)}>
-                    <span><b>${item.name}</b><span class="muted">${item.model ?? t.unknown} · ZHA</span></span>
-                    <span>${t[item.state]} · ${t.blueprintCount} ${item.compatible_count}</span>
+                    <span><b>${item.name}</b><span class="muted">${item.model ?? t.unknown} · ${item.integration.toUpperCase()}</span></span>
+                    <span>${item.compatible_count} ${t.extensionCount}${item.update_available ? html` · <em>${t.updateAvailable}</em>` : null}</span>
                   </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noDevices}</p>`}
               ` : html`
                 ${ownedRows.length ? html`

@@ -31,10 +31,12 @@ RUNTIME_FILES = (
     "quirk_ha.py",
     "quirk_lifecycle.py",
     "quirk_preflight.py",
-    "registry-v1.schema.json",
+    "registry-v3.schema.json",
     "registry.py",
     "registry_schema.py",
     "runtime.py",
+    "quirk_source.py",
+    "extensions_source.py",
     "translations/en.json",
     "websocket.py",
 )

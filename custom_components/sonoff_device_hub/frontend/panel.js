@@ -528,7 +528,7 @@ function xe(e) {
 function K(e) {
 	if (!W(e)) return !1;
 	let t = e.quirk;
-	return t === null || W(t) && typeof t.extension_id == "string" && typeof t.available_version == "string" && typeof t.device_id == "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(t.device_id) && typeof t.device_model == "string" && t.device_model.length > 0 && (t.installed_version === null || typeof t.installed_version == "string") && [
+	return t === null || W(t) && typeof t.extension_id == "string" && typeof t.available_version == "string" && /^[a-f0-9]{40}$/.test(t.available_version) && typeof t.legacy_installed == "boolean" && typeof t.update_available == "boolean" && typeof t.device_id == "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(t.device_id) && typeof t.device_model == "string" && t.device_model.length > 0 && (t.installed_version === null || typeof t.installed_version == "string") && [
 		"idle",
 		"restart_required",
 		"rollback_restart_required",
@@ -558,19 +558,19 @@ function q(e) {
 	].includes(String(e.outcome)) && (e.safe_error === null || typeof e.safe_error == "string") && [e.last_checked_at, e.generated_at].every((e) => e === null || typeof e == "string" && Number.isFinite(Date.parse(e)));
 }
 function Ce(e) {
-	return W(e) && typeof e.id == "string" && typeof e.name == "string" && (e.model === null || typeof e.model == "string") && e.integration === "zha" && [
+	return W(e) && typeof e.id == "string" && typeof e.name == "string" && (e.model === null || typeof e.model == "string") && (e.integration === "zha" || e.integration === "mqtt") && [
 		"compatible",
 		"incompatible",
 		"unknown"
-	].includes(String(e.state)) && G(e.reasons) && Number.isSafeInteger(e.compatible_count) && Number(e.compatible_count) >= 0;
+	].includes(String(e.state)) && G(e.reasons) && Number.isSafeInteger(e.compatible_count) && Number(e.compatible_count) >= 0 && (e.update_available === void 0 || typeof e.update_available == "boolean");
 }
 function J(e) {
-	return W(e) && typeof e.id == "string" && typeof e.name == "string" && typeof e.publisher == "string" && typeof e.license == "string" && typeof e.repository == "string" && typeof e.test_only == "boolean" && G(e.models) && W(e.selection) && [
+	return W(e) && typeof e.id == "string" && typeof e.name == "string" && typeof e.publisher == "string" && (e.license === void 0 || e.license === null || typeof e.license == "string") && typeof e.repository == "string" && typeof e.test_only == "boolean" && G(e.models) && W(e.selection) && [
 		"available",
 		"unavailable",
 		"unknown",
 		"revoked"
-	].includes(String(e.selection.state)) && (e.selection.state === "available" ? typeof e.selection.version == "string" : e.selection.version === null);
+	].includes(String(e.selection.state)) && (e.selection.version === null || typeof e.selection.version == "string");
 }
 function we(e) {
 	return W(e) && typeof e.description == "string" && (e.match === void 0 || W(e.match) && [
@@ -658,6 +658,7 @@ var Oe = {
 	quirkPending: "ZHA has not applied the expected Quirk state yet.",
 	quirkRestoring: "Restore the Quirk state from before this change?",
 	quirkNotInstalled: "Not installed",
+	quirkLegacy: "This older installation has no verified commit. It can be uninstalled, but cannot be updated in place.",
 	quirkDevice: "Target device",
 	loading: "Loading Device Hub…",
 	reconnecting: "Reconnecting to Home Assistant…",
@@ -699,6 +700,8 @@ var Oe = {
 	integration: "Integration",
 	reasons: "Matching evidence",
 	blueprintCount: "Compatible blueprints",
+	extensionCount: "extensions",
+	updateAvailable: "Update available",
 	browseAll: "Browse all blueprints",
 	synthetic: "Synthetic test metadata",
 	deviceBlueprints: "Blueprints for this device",
@@ -1028,10 +1031,10 @@ var Ae = class extends U {
           <div><dt>${t.installedVersion}</dt><dd>${e.installed_version ?? t.quirkNotInstalled}</dd></div>
           <div><dt>${t.version}</dt><dd>${e.available_version}</dd></div>
         </dl>
-        <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : i ? t.quirkRestart : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : ""}</p>
+        <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : i ? t.quirkRestart : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : ""}</p>
         <div class="actions">
           ${r && !e.installed_version ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
-          ${r && e.installed_version && e.installed_version !== e.available_version ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
+          ${r && e.update_available ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
           ${r && e.installed_version ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
           ${!n && i ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("verify")}>${t.quirkVerify}</button>` : null}
           ${!n && (e.state === "restart_required" || e.state === "recovery_required") ? N`
@@ -1167,15 +1170,11 @@ var Ae = class extends U {
 		}}>${r.cancel}</button>
       </p>`;
 		let i = t.installed_version, a = e?.selection.version, o = i ? ["remove"] : [];
-		return t.has_backup && o.unshift("restore"), a && this.catalog?.freshness === "fresh" && (!i || this.isNewerVersion(a, i)) && o.unshift(i ? "update" : "install"), N`
-      ${i ? N`<p>${r.installedVersion} ${i}</p>` : null}
+		return t.has_backup && o.unshift("restore"), a && this.catalog?.freshness === "fresh" && (!i || a !== i) && o.unshift(i ? "update" : "install"), N`
+      ${i ? N`<p>${r.installedVersion} ${i.length === 64 ? i.slice(0, 12) : i}</p>` : null}
       <p class="actions">${o.map((e) => N`
         <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint(e)}>${r[e]}</button>
       `)}</p>`;
-	}
-	isNewerVersion(e, t) {
-		let n = e.split(".").map(Number), r = t.split(".").map(Number), i = n.findIndex((e, t) => e !== r[t]);
-		return i >= 0 && n[i] > r[i];
 	}
 	date(e) {
 		return e ? new Date(e).toLocaleString("en") : this.text.notAvailable;
@@ -1214,9 +1213,6 @@ var Ae = class extends U {
       <p>${t.description}</p>
       <dl class="facts">
         <div><dt>${e.version}</dt><dd>${t.selection.version ?? e[t.selection.state]}</dd></div>
-        <div><dt>${e.publisher}</dt><dd>${t.publisher}</dd></div>
-        <div><dt>${e.license}</dt><dd>${t.license}</dd></div>
-        <div><dt>${e.source}</dt><dd>${t.repository}</dd></div>
         <div><dt>${e.models}</dt><dd>${t.models.join(", ")}</dd></div>
       </dl>
       ${t.match ? N`<h3>${e[t.match.state]}</h3>${this.reasons(t.match.reasons)}
@@ -1245,7 +1241,6 @@ var Ae = class extends U {
             ${t.safe_error ? N`<p>${e.freshnessError}</p>` : null}
             <div class="catalog-meta">
               <span>${e.lastChecked} ${this.date(t.last_checked_at)}</span>
-              <span>${e.generated} ${this.date(t.generated_at)}</span>
               ${t.revision === null ? null : N`<span>${e.revision} ${t.revision}</span>`}
             </div>
             ${this.blueprints.some((e) => e.test_only) ? N`<div class="fixture">${e.synthetic}</div>` : null}
@@ -1278,8 +1273,8 @@ var Ae = class extends U {
                 ${r.length ? N`<ul class="entries">${r.map((t) => N`
                   <li><button class="entry" aria-pressed=${t.id === this.device?.id}
                       @click=${() => this.openDevice(t)}>
-                    <span><b>${t.name}</b><span class="muted">${t.model ?? e.unknown} · ZHA</span></span>
-                    <span>${e[t.state]} · ${e.blueprintCount} ${t.compatible_count}</span>
+                    <span><b>${t.name}</b><span class="muted">${t.model ?? e.unknown} · ${t.integration.toUpperCase()}</span></span>
+                    <span>${t.compatible_count} ${e.extensionCount}${t.update_available ? N` · <em>${e.updateAvailable}</em>` : null}</span>
                   </button></li>`)}</ul>` : N`<p>${n ? e.noSearch : e.noDevices}</p>`}
               ` : N`
                 ${a.length ? N`

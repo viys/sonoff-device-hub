@@ -32,6 +32,8 @@ export interface QuirkStatus {
   extension_id: string;
   installed_version: string | null;
   available_version: string;
+  legacy_installed: boolean;
+  update_available: boolean;
   device_id: string;
   device_model: string;
   state: "idle" | "restart_required" | "rollback_restart_required" | "recovery_required" | "busy";
@@ -57,17 +59,18 @@ export interface Device {
   id: string;
   name: string;
   model: string | null;
-  integration: "zha";
+  integration: "zha" | "mqtt";
   state: MatchState;
   reasons: string[];
   compatible_count: number;
+  update_available?: boolean;
 }
 export interface Blueprint {
   id: string;
   name: string;
   models: string[];
   publisher: string;
-  license: string;
+  license?: string | null;
   repository: string;
   test_only: boolean;
   selection: { version: string | null; state: "available" | "unknown" | "unavailable" | "revoked" };
@@ -141,7 +144,8 @@ export function isQuirkStatus(value: unknown): value is { quirk: QuirkStatus | n
   if (!record(value)) return false;
   const item = value.quirk;
   return item === null || (record(item) && typeof item.extension_id === "string" &&
-    typeof item.available_version === "string" &&
+    typeof item.available_version === "string" && /^[a-f0-9]{40}$/.test(item.available_version) &&
+    typeof item.legacy_installed === "boolean" && typeof item.update_available === "boolean" &&
     typeof item.device_id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(item.device_id) &&
     typeof item.device_model === "string" && item.device_model.length > 0 &&
     (item.installed_version === null || typeof item.installed_version === "string") &&
@@ -169,20 +173,23 @@ export function isCatalog(value: unknown): value is Catalog {
 /** Validate local device list entries. */
 export function isDevice(value: unknown): value is Device {
   return record(value) && typeof value.id === "string" && typeof value.name === "string" &&
-    (value.model === null || typeof value.model === "string") && value.integration === "zha" &&
+    (value.model === null || typeof value.model === "string") &&
+    (value.integration === "zha" || value.integration === "mqtt") &&
     ["compatible", "incompatible", "unknown"].includes(String(value.state)) &&
     strings(value.reasons) && Number.isSafeInteger(value.compatible_count) &&
-    Number(value.compatible_count) >= 0;
+    Number(value.compatible_count) >= 0 &&
+    (value.update_available === undefined || typeof value.update_available === "boolean");
 }
 
 /** Validate blueprint summaries, including the source shown as inert text. */
 export function isBlueprint(value: unknown): value is Blueprint {
   return record(value) && typeof value.id === "string" && typeof value.name === "string" &&
-    typeof value.publisher === "string" && typeof value.license === "string" &&
+    typeof value.publisher === "string" &&
+    (value.license === undefined || value.license === null || typeof value.license === "string") &&
     typeof value.repository === "string" && typeof value.test_only === "boolean" &&
     strings(value.models) && record(value.selection) &&
     ["available", "unavailable", "unknown", "revoked"].includes(String(value.selection.state)) &&
-    (value.selection.state === "available" ? typeof value.selection.version === "string" : value.selection.version === null);
+    (value.selection.version === null || typeof value.selection.version === "string");
 }
 
 /** Validate detail data before allowing it into the detail region. */

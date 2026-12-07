@@ -4,15 +4,11 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from hashlib import sha256
 import json
-import re
 
-from homeassistant.const import __version__ as HA_VERSION
-from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.core import HomeAssistant
 
-from .registry_schema import numeric_version
-
-_STABLE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+from .registry_schema import blueprint_id, humanize_blueprint
 
 
 @dataclass(frozen=True)
@@ -24,69 +20,55 @@ class LocalDevice:
     manufacturer: str | None
     model: str | None
     model_id: str | None
+    integration: str
 
 
 def collect_devices(
-    registry: dr.DeviceRegistry, entry_ids: list[str],
+    registry: dr.DeviceRegistry, entry_ids: list[str], integration: str,
 ) -> tuple[list[LocalDevice], int]:
-    """Read physical ZHA device records without querying a device."""
+    """Read physical device records for one integration without querying a device."""
     devices = []
     excluded = 0
     for entry_id in entry_ids:
-        # This HA API returns concrete entries, without composite stand-ins.
         for entry in dr.async_entries_for_config_entry(registry, entry_id):
-            if (
-                entry.disabled_by is not None
-                or entry.entry_type is dr.DeviceEntryType.SERVICE
-                or not any(domain == "zha" for domain, _ in entry.identifiers)
-                or not any(kind == dr.CONNECTION_ZIGBEE for kind, _ in entry.connections)
-            ):
+            if entry.disabled_by is not None or entry.entry_type is dr.DeviceEntryType.SERVICE:
+                excluded += 1
+                continue
+            if integration == "zha":
+                if (
+                    not any(domain == "zha" for domain, _ in entry.identifiers)
+                    or not any(kind == dr.CONNECTION_ZIGBEE for kind, _ in entry.connections)
+                ):
+                    excluded += 1
+                    continue
+            elif integration == "mqtt":
+                if not any(domain == "mqtt" for domain, _ in entry.identifiers):
+                    excluded += 1
+                    continue
+            else:
                 excluded += 1
                 continue
             devices.append(LocalDevice(
-                entry.id, entry.name_by_user or entry.name or entry.model or entry.model_id or "SONOFF",
-                entry.manufacturer, entry.model, entry.model_id,
+                entry.id,
+                entry.name_by_user or entry.name or entry.model or entry.model_id or "SONOFF",
+                entry.manufacturer, entry.model, entry.model_id, integration,
             ))
-    return sorted(devices, key=lambda device: device.id), excluded
+    return devices, excluded
 
 
 def read_inventory(hass: HomeAssistant) -> tuple[list[LocalDevice], int]:
-    """Take a fresh metadata-only snapshot of enabled ZHA ownership."""
-    entries = hass.config_entries.async_entries("zha", include_ignore=False, include_disabled=False)
-    return collect_devices(dr.async_get(hass), [entry.entry_id for entry in entries])
-
-
-def _release_state(release: dict, app_version: str) -> str:
-    """Intersect the declared HA and Hub version intervals."""
-    versions = {"ha": HA_VERSION, "hub": app_version}
-    compatibility = release["compatibility"]
-    if any(not _STABLE.fullmatch(value) for value in versions.values()):
-        return "unknown"
-    for target, raw in versions.items():
-        value = numeric_version(raw)
-        low = compatibility.get(f"{target}_min")
-        high = compatibility.get(f"{target}_max_exclusive")
-        if (low and value < numeric_version(low)) or (high and value >= numeric_version(high)):
-            return "unavailable"
-    return "available"
-
-
-def _selection(releases: list[dict], revoked: set[tuple[str, str]], app_version: str) -> dict:
-    """Select the highest stable non-revoked compatible release."""
-    remaining = [
-        release for release in releases
-        if (release["extension_id"], release["version"]) not in revoked
-    ]
-    if not remaining:
-        return {"state": "revoked", "version": None}
-
-    uncertain = False
-    for release in sorted(remaining, key=lambda item: numeric_version(item["version"]), reverse=True):
-        state = _release_state(release, app_version)
-        if state == "available":
-            return {"state": state, "version": release["version"]}
-        uncertain |= state == "unknown"
-    return {"state": "unknown" if uncertain else "unavailable", "version": None}
+    """Take a fresh metadata-only snapshot of enabled ZHA and MQTT ownership."""
+    registry = dr.async_get(hass)
+    devices: list[LocalDevice] = []
+    excluded = 0
+    for integration in ("zha", "mqtt"):
+        entries = hass.config_entries.async_entries(
+            integration, include_ignore=False, include_disabled=False,
+        )
+        found, skipped = collect_devices(registry, [entry.entry_id for entry in entries], integration)
+        devices.extend(found)
+        excluded += skipped
+    return sorted(devices, key=lambda device: device.id), excluded
 
 
 def _match(device: LocalDevice, rules: list[tuple[str, dict]]) -> tuple[str | None, str]:
@@ -98,7 +80,6 @@ def _match(device: LocalDevice, rules: list[tuple[str, dict]]) -> tuple[str | No
         for field, expected in predicates.items():
             value = getattr(device, field)
             if value and value != expected:
-                # A contradiction dominates missing evidence in this rule.
                 break
             unknown |= not value
         else:
@@ -112,6 +93,24 @@ def _match(device: LocalDevice, rules: list[tuple[str, dict]]) -> tuple[str | No
     if matched:
         return matched.pop(), "supported"
     return None, "missing_evidence" if unresolved or not (device.model or device.model_id) else "no_rule"
+
+
+def _index_catalog(catalog: dict) -> tuple[dict[str, dict], dict[str, list[str]], dict[str, list[str]], dict[str, list[tuple[str, dict]]]]:
+    """Build device lookup, stem/quirk reverse maps, and manufacturer+integration match rules."""
+    devices = {item["id"]: item for item in catalog.get("devices", [])}
+    stem_devices: dict[str, list[str]] = defaultdict(list)
+    quirk_devices: dict[str, list[str]] = defaultdict(list)
+    rules: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+    for device_id, item in devices.items():
+        for stem in item.get("blueprints", []) or []:
+            stem_devices[stem].append(device_id)
+        for quirk_path in item.get("quirks", []) or []:
+            quirk_devices[quirk_path].append(device_id)
+        for rule in item["match_rules"]:
+            predicates = rule["predicates"]
+            key = f"{rule['integration']}:{predicates['manufacturer']}"
+            rules[key].append((device_id, predicates))
+    return devices, dict(stem_devices), dict(quirk_devices), rules
 
 
 @dataclass
@@ -132,9 +131,11 @@ class DiscoveryView:
         if device_id not in self.supported_models:
             return None
         model = self.supported_models[device_id]
-        return [item for item in self.extensions if (
-            model in self.details[item["id"]]["device_ids"] and item["selection"]["state"] == "available"
-        )]
+        return [
+            item for item in self.extensions
+            if model in self.details[item["id"]]["device_ids"]
+            and item["selection"]["state"] == "available"
+        ]
 
     def extension(self, extension_id: str, device_id: str | None) -> dict | None:
         """Return one blueprint and, when asked, the selected device's match."""
@@ -163,73 +164,113 @@ class DiscoveryView:
         }
 
 
-def build_view(inventory: tuple[list[LocalDevice], int], catalog: dict | None, version: str) -> DiscoveryView:
-    """Build bounded DTOs and a revision sensitive to relevant local edits."""
+def build_view(
+    inventory: tuple[list[LocalDevice], int],
+    catalog: dict | None,
+    version: str,
+    updates: set[str] | None = None,
+) -> DiscoveryView:
+    """Build bounded DTOs; updates is the set of catalog device ids with an available update."""
+    del version
     source, excluded = inventory
     data = catalog or {}
-    publishers = {item["id"]: item for item in data.get("publishers", [])}
-    models = {item["id"]: item["model"] for item in data.get("devices", [])}
-    rules = defaultdict(list)
-    for model in data.get("devices", []):
-        for rule in model["match_rules"]:
-            predicates = rule["predicates"]
-            rules[predicates["manufacturer"]].append((model["id"], predicates))
-    releases = defaultdict(list)
-    for release in data.get("releases", []):
-        releases[release["extension_id"]].append(release)
-    revoked = {(item["extension_id"], item["version"]) for item in data.get("revocations", [])}
+    catalog_devices, stem_devices, quirk_devices, rules = _index_catalog(data)
+    models = {key: item["model"] for key, item in catalog_devices.items()}
+    update_ids = updates or set()
 
     extensions = []
     details = {}
+    typed = []
     available = Counter()
-    uncertain = Counter()
     relevant = Counter()
-    for extension in data.get("extensions", []):
-        identity = extension["id"]
-        publisher = publishers[extension["publisher_id"]]
-        selected = _selection(releases[identity], revoked, version)
-        relevant.update(extension["device_ids"])
-        if selected["state"] == "available":
-            available.update(extension["device_ids"])
-        elif selected["state"] == "unknown":
-            uncertain.update(extension["device_ids"])
+
+    for relative, device_ids in sorted(stem_devices.items()):
+        identity = blueprint_id(relative)
+        selected = {"state": "available", "version": None}
+        typed.append({
+            "id": identity, "type": "blueprint", "selection": selected,
+            "device_ids": device_ids, "source_path": relative,
+        })
+        relevant.update(device_ids)
+        available.update(device_ids)
         summary = {
-            "id": identity, "name": extension["name"], "selection": selected,
-            "models": [models[key] for key in extension["device_ids"]],
-            "publisher": publisher["display_name"], "test_only": publisher["trust"] == "test",
-            "repository": extension["repository"], "license": extension["license"],
+            "id": identity,
+            "name": humanize_blueprint(relative),
+            "selection": selected,
+            "models": [models[key] for key in device_ids],
+            "publisher": "SONOFF",
+            "test_only": False,
+            "repository": "sonoff-device-hub-extensions",
+            "source_path": relative,
         }
         extensions.append(summary)
         details[identity] = {
-            **summary, "description": extension["description"], "device_ids": extension["device_ids"],
+            **summary,
+            "description": f"Curated SONOFF blueprint: {relative}",
+            "device_ids": device_ids,
         }
+
+    for quirk_path, device_ids in sorted(quirk_devices.items()):
+        extension_id = quirk_path.replace("/", ".")
+        selected = {"state": "available", "version": None}
+        typed.append({
+            "id": extension_id, "type": "zha_quirk", "selection": selected,
+            "device_ids": device_ids, "quirk_path": quirk_path,
+        })
+        relevant.update(device_ids)
+        available.update(device_ids)
 
     devices = []
     model_for_device = {}
     reasons = Counter()
     for device in source:
-        if device.manufacturer != "SONOFF" and device.manufacturer not in rules:
+        rule_key = f"{device.integration}:{device.manufacturer}"
+        if device.manufacturer != "SONOFF" and rule_key not in rules:
             excluded += 1
             continue
-        model, reason = _match(device, rules[device.manufacturer])
+        model, match_reason = _match(device, rules.get(rule_key, []))
         model_for_device[device.id] = model
-        count = available[model]
+        catalog_device = catalog_devices.get(model) if model else None
+        extension_count = 0
+        if catalog_device is not None:
+            extension_count = len(catalog_device.get("blueprints") or []) + len(catalog_device.get("quirks") or [])
+        count = available[model] if model else 0
+        reason = match_reason
         if catalog is None:
             state, reason = "unknown", "catalog_missing"
         elif model is not None:
-            state = "compatible" if count else ("unknown" if uncertain[model] else "incompatible")
-            reason = "supported" if count else ("release_unavailable" if relevant[model] else "no_blueprint")
+            state = "compatible" if count or extension_count else "incompatible"
+            reason = "supported" if (count or extension_count) else (
+                "no_blueprint" if not relevant[model] else "release_unavailable"
+            )
         else:
-            state = "incompatible" if reason == "no_rule" else "unknown"
+            state = "incompatible" if match_reason == "no_rule" else "unknown"
+        applicable = []
+        for item in typed:
+            if catalog is None:
+                extension_state = "unknown"
+            elif model is None:
+                extension_state = "incompatible" if match_reason == "no_rule" else "unknown"
+            elif model in item["device_ids"]:
+                extension_state = "compatible" if item["selection"]["state"] == "available" else "incompatible"
+            else:
+                extension_state = "incompatible"
+            applicable.append({"id": item["id"], "type": item["type"], "state": extension_state})
         reasons[reason] += 1
         devices.append({
-            "id": device.id, "name": device.name, "model": device.model or device.model_id,
-            "integration": "zha", "state": state, "reasons": [reason], "compatible_count": count,
+            "id": device.id,
+            "name": device.name,
+            "model": device.model or device.model_id,
+            "integration": device.integration,
+            "state": state,
+            "reasons": [reason],
+            "compatible_count": extension_count,
+            "update_available": bool(model and model in update_ids),
+            "applicable_extensions": sorted(applicable, key=lambda item: item["id"]),
         })
 
-    # Include raw matching evidence in the digest, never in any user response.
     revision = sha256(json.dumps(
-        [[d.id, d.name, d.manufacturer, d.model, d.model_id] for d in source],
+        [[d.id, d.name, d.manufacturer, d.model, d.model_id, d.integration] for d in source],
         separators=(",", ":"),
     ).encode()).hexdigest()
     return DiscoveryView(

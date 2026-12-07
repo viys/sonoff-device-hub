@@ -33,7 +33,7 @@ _QUIRK_ERRORS = {
     "compatibility_unknown", "incompatible_device", "invalid_operation", "invalid_plan", "journal_unavailable",
     "operation_pending", "ownership_conflict", "quirks_not_configured", "recovery_required", "target_changed",
     "unidentified_quirk", "unreviewed_code", "verification_pending", "version_conflict", "built_in_quirk_conflict",
-    "custom_quirk_conflict",
+    "custom_quirk_conflict", "legacy_revision", "no_update",
 }
 
 
@@ -102,9 +102,13 @@ async def _handle(
             reply = await _quirk(runtime, connection.user.id, suffix, msg)
         except QuirkPreflightError as error:
             code = str(error)
-            connection.send_error(message_id, code if code in _QUIRK_ERRORS else "quirk_unavailable",
+            code = code if code in _QUIRK_ERRORS else "quirk_unavailable"
+            runtime.events.record("quirk_failure", error=code)
+            connection.send_error(message_id, code,
                                   "Quirk operation could not be completed")
             return
+        if suffix in {"approve_quirk", "verify_quirk", "rollback_quirk"}:
+            runtime.events.record("quirk_transition")
     elif suffix.endswith("_blueprint") or suffix in {"get_blueprint_lifecycle", "list_blueprint_installations"}:
         try:
             reply = await _blueprint(runtime, connection, suffix, msg)

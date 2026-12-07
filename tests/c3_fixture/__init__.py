@@ -60,7 +60,8 @@ async def async_setup(hass, config):
             f'QuirkBuilder("SONOFF", "{_MODEL}").adds({0xFC10 + revision}).add_to_registry()\n'
         ).encode()
         pinned = sha256(local_bytes).hexdigest()
-        return ReviewedQuirk(_EXTENSION, f"1.{revision}.0", pinned, pinned, len(local_bytes), local_bytes, raw_target)
+        return ReviewedQuirk(_EXTENSION, f"{revision:x}" * 40, revision, pinned, pinned, len(local_bytes), local_bytes,
+                             raw_target)
 
     manager = QuirkLifecycle(hass, observe, Path(hass.config.path("fixture-built-in")))
     await manager.async_load()

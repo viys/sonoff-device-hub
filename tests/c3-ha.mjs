@@ -126,7 +126,7 @@ try {
   console.log("PASS real Hub browser review, explicit approval, native admin authorization and owner isolation");
 
   await reboot(staged.boot, staged.operation, "restart_required", [0, 0xfc11]);
-  assert.equal((await admin.send(hub("verify_quirk"), { operation_id: staged.operation })).quirk.installed_version, "1.1.0");
+  assert.equal((await admin.send(hub("verify_quirk"), { operation_id: staged.operation })).quirk.installed_version, "1".repeat(40));
   console.log("PASS install stays pending until restart, then verifies the actual ZHA-added cluster");
 
   staged = await stage("update", [0, 0xfc11]);
@@ -134,12 +134,12 @@ try {
   const v2 = await admin.send("c3_fixture/status");
   assert.equal((await admin.send(hub("rollback_quirk"), { operation_id: staged.operation })).quirk.state, "rollback_restart_required");
   await reboot(v2.boot, staged.operation, "rollback_restart_required", [0, 0xfc11]);
-  assert.equal((await admin.send(hub("verify_quirk"), { operation_id: staged.operation })).quirk.installed_version, "1.1.0");
+  assert.equal((await admin.send(hub("verify_quirk"), { operation_id: staged.operation })).quirk.installed_version, "1".repeat(40));
   console.log("PASS update loads the new cluster; rollback restores the old revision across another restart");
 
   staged = await stage("update", [0, 0xfc11]);
   await reboot(staged.boot, staged.operation, "restart_required", [0, 0xfc12]);
-  assert.equal((await admin.send(hub("verify_quirk"), { operation_id: staged.operation })).quirk.installed_version, "1.2.0");
+  assert.equal((await admin.send(hub("verify_quirk"), { operation_id: staged.operation })).quirk.installed_version, "2".repeat(40));
   staged = await stage("remove", [0, 0xfc12]);
   await reboot(staged.boot, staged.operation, "restart_required", [0]);
   const final = (await admin.send(hub("verify_quirk"), { operation_id: staged.operation })).quirk;

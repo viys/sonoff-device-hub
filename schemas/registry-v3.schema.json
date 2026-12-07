@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sonoff-device-hub:registry:3",
+  "title": "SONOFF Device Hub device-first registry",
+  "$ref": "#/$defs/catalog",
+  "$defs": {
+    "slug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "blueprintPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[a-z0-9]+(?:/[A-Za-z0-9._-]+)+\\.ya?ml(?![\\s\\S])"
+    },
+    "quirkPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-z0-9]+(?:/[a-z0-9_-]+)+(?![\\s\\S])"
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "integration": {
+          "enum": ["zha", "mqtt"],
+          "type": "string"
+        },
+        "predicates": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "manufacturer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "model_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": ["manufacturer"],
+          "anyOf": [
+            { "required": ["model"] },
+            { "required": ["model_id"] }
+          ]
+        }
+      },
+      "required": ["id", "integration", "predicates"]
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/slug" },
+        "manufacturer": { "const": "SONOFF", "type": "string" },
+        "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "match_rules": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/rule" },
+          "maxItems": 20,
+          "minItems": 1
+        },
+        "blueprints": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/blueprintPath" },
+          "maxItems": 100,
+          "uniqueItems": true,
+          "default": []
+        },
+        "quirks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/quirkPath" },
+          "maxItems": 20,
+          "uniqueItems": true
+        }
+      },
+      "required": ["id", "manufacturer", "model", "match_rules", "blueprints"]
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "devices": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/slug" },
+          "maxItems": 500,
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": ["revision", "devices"]
+    },
+    "resolvedCatalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "devices": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/device" },
+          "maxItems": 500,
+          "minItems": 1
+        }
+      },
+      "required": ["revision", "devices"]
+    }
+  }
+}

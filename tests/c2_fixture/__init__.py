@@ -84,27 +84,38 @@ async def async_setup(hass, config):
                 description="Local migration verification using exact SONOFF source bytes.",
                 license="LicenseRef-SONOFF-Test-Only",
             )
+        sequence_by_label = {"1.0.0": 1, "1.1.0": 2, "1.2.0": 3}
         for release in catalog["releases"]:
-            version = release["version"]
-            if migration:
-                release["source_commit"] = {
-                    "1.0.0": "940847f63b0db01cd196f69f63503e973d5b5fe4",
-                    "1.1.0": "3b8936749029c89c3cad58dc9f9952f307a8fc18",
-                }[version]
-            if mode == "required" and version == "1.1.0":
-                version = release["version"] = "1.2.0"
-            artifact = read_asset(version)
-            release["release_tag"] = f"blueprint/v{version}"
+            label = release.pop("version")
+            release.pop("release_tag", None)
+            release.pop("source_commit", None)
+            if mode == "required" and label == "1.1.0":
+                label = "1.2.0"
+            artifact = read_asset(label)
+            source_path = f"blueprints/automation/sonoff/fixture-{label}.yaml"
+            release.update(
+                revision_kind="content",
+                publication_sequence=sequence_by_label[label],
+                source_path=source_path,
+            )
             release["artifact"].update(
-                url=f"https://github.com/viys/sonoff-device-hub-extensions/releases/download/blueprint/v{version}/fixture.yaml",
+                format="yaml",
+                domain="automation",
                 sha256=sha256(artifact).hexdigest(),
                 size_bytes=len(artifact),
             )
         for revocation in catalog["revocations"]:
-            revocation["sha256"] = next(
-                release["artifact"]["sha256"] for release in catalog["releases"]
-                if release["version"] == revocation["version"]
+            label = revocation.pop("version", None)
+            revocation.pop("release_tag", None)
+            matching = next(
+                release for release in catalog["releases"]
+                if release["publication_sequence"] == sequence_by_label.get(label, -1)
+                or release["source_path"].endswith(f"fixture-{label}.yaml")
             )
+            revocation["sha256"] = matching["artifact"]["sha256"]
+            # Keep revocation identity aligned with content release_identity.
+            if "commit" not in revocation:
+                revocation["sha256"] = matching["artifact"]["sha256"]
         return revision, json.dumps(catalog).encode()
 
     async def catalog(etag):
@@ -113,10 +124,11 @@ async def async_setup(hass, config):
         current = f'"fixture-{revision}"'
         return registry.Response(304) if etag == current else registry.Response(200, current, raw)
 
-    async def asset(url, tag, size):
-        """Resolve only the fixture's explicit release identities."""
-        versions = {"blueprint/v1.0.0": "1.0.0", "blueprint/v1.1.0": "1.1.0", "blueprint/v1.2.0": "1.2.0"}
-        return await hass.async_add_executor_job(read_asset, versions[tag])
+    async def asset(url, size, source_path=None):
+        """Resolve fixture YAML by curated master raw path or size-bound URL."""
+        path = source_path or url.split("/master/", 1)[-1]
+        label = path.rsplit("fixture-", 1)[-1].removesuffix(".yaml")
+        return await hass.async_add_executor_job(read_asset, label)
 
     @websocket_api.websocket_command({"type": "c2_fixture/ready"})
     @websocket_api.require_admin

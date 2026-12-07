@@ -2,6 +2,36 @@
   "config": {
     "abort": {
       "already_configured": "SONOFF Device Hub is already configured."
+    },
+    "error": {
+      "invalid_extensions_repository": "Enter owner/repo or a github.com repository URL.",
+      "invalid_extensions_ref": "Enter a valid branch, tag, or commit ref."
+    },
+    "step": {
+      "user": {
+        "title": "SONOFF Device Hub",
+        "description": "Choose which extensions repository tree Hub reads. Production uses viys/sonoff-device-hub-extensions @ master. For testing, point at a fork or branch.",
+        "data": {
+          "extensions_repository": "Extensions repository (owner/repo)",
+          "extensions_ref": "Git ref (branch, tag, or commit)"
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "invalid_extensions_repository": "Enter owner/repo or a github.com repository URL.",
+      "invalid_extensions_ref": "Enter a valid branch, tag, or commit ref."
+    },
+    "step": {
+      "init": {
+        "title": "Extensions source",
+        "description": "Catalog and blueprint downloads resolve against this repository and ref. Change these to test another branch or fork without editing catalog URLs.",
+        "data": {
+          "extensions_repository": "Extensions repository (owner/repo)",
+          "extensions_ref": "Git ref (branch, tag, or commit)"
+        }
+      }
     }
   }
 }

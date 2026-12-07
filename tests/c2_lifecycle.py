@@ -97,16 +97,29 @@ class FixtureRegistry:
         self.publish(1)
 
     def publish(self, revision):
-        """Expose a new immutable release identity and unchanged app build."""
+        """Expose a new immutable content release and unchanged app build."""
+        from custom_components.sonoff_device_hub.extensions_source import ExtensionsSource
+
+        self.source = ExtensionsSource("viys/sonoff-device-hub-extensions", "master")
         self.raw = (FIXTURES / f"v{revision}.yaml").read_bytes()
-        version = f"1.{revision - 1}.0"
-        tag = f"blueprint/v{version}"
-        url = f"https://github.com/viys/sonoff-device-hub-extensions/releases/download/{tag}/test.yaml"
+        source_path = f"blueprints/automation/sonoff/fixture-v{revision}.yaml"
+        digest = sha256(self.raw).hexdigest()
         self.catalog = SimpleNamespace(data={
             "revision": revision, "extensions": [{"id": EXTENSION, "publisher_id": "test-sonoff", "type": "blueprint"}],
             "publishers": [{"id": "test-sonoff", "trust": "curated"}], "revocations": [],
-            "releases": [{"extension_id": EXTENSION, "version": version, "release_tag": tag, "compatibility": {},
-                          "artifact": {"sha256": sha256(self.raw).hexdigest(), "size_bytes": len(self.raw), "url": url}}],
+            "releases": [{
+                "extension_id": EXTENSION,
+                "revision_kind": "content",
+                "publication_sequence": revision,
+                "source_path": source_path,
+                "compatibility": {},
+                "artifact": {
+                    "sha256": digest,
+                    "size_bytes": len(self.raw),
+                    "format": "yaml",
+                    "domain": "automation",
+                },
+            }],
         })
 
     def status(self):

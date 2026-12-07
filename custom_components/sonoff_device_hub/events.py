@@ -26,6 +26,8 @@ _EVENT_TYPES = {
     "blueprint_preflight": ("blueprint", "planned", logging.DEBUG),
     "blueprint_result": ("blueprint", "verified", logging.INFO),
     "blueprint_failure": ("blueprint", "failed", logging.WARNING),
+    "quirk_transition": ("quirk", "processed", logging.INFO),
+    "quirk_failure": ("quirk", "failed", logging.WARNING),
 }
 SAFE_ERRORS = frozenset({
     "timeout", "offline", "http_status", "unexpected_encoding", "missing_cache",
@@ -33,6 +35,8 @@ SAFE_ERRORS = frozenset({
     "duplicate_id", "invalid_artifact_url", "invalid_repository", "publisher_mismatch",
     "dangling_reference", "missing_release", "inverted_bounds", "revocation_digest",
     "invalid_timestamp", "older_revision", "same_revision", "digest_mutation",
+    "revision_kind_mismatch", "schema_rollback", "quirk_history_changed",
+    "quirk_sequence_rollback", "quirk_revocation_removed",
     "history_limit", "cache_invalid", "cache_write", "cache_read", "rate_limited",
     "invalid_request", "not_ready", "not_found", "stale_catalog", "untrusted_publisher",
     "no_compatible_release", "no_update", "ownership_conflict", "target_unavailable", "target_limit",
@@ -41,6 +45,7 @@ SAFE_ERRORS = frozenset({
     "journal_unavailable", "idempotency_conflict", "recovery_required", "backup_unavailable",
     "references_unavailable", "blueprint_in_use", "incompatible_inputs", "forbidden",
     "verification_failed",
+    "legacy_revision", "version_conflict", "verification_pending", "target_changed",
 })
 COUNTERS = (
     "eligible_count", "matched_count", "unknown_count", "excluded_count",

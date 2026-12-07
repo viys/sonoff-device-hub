@@ -19,6 +19,7 @@ from .const import DOMAIN
 from .quirk_file import QuirkFile
 from .quirk_ha import QuirkObservation, require_no_conflict
 from .quirk_preflight import MAX_QUIRK_BYTES, QuirkPreflightError, QuirkTarget, check_zha_versions, verify_reviewed_quirk
+from .registry_schema import GIT_COMMIT, MAX_SEQUENCE, quirk_update_available
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _EXTENSION = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -33,7 +34,8 @@ class ReviewedQuirk:
     """Carry independent review evidence and the complete paired-device target."""
 
     extension_id: str
-    version: str
+    commit: str
+    publication_sequence: int
     artifact_digest: str
     reviewed_digest: str
     size: int
@@ -74,13 +76,21 @@ def _fingerprint(target: QuirkTarget) -> str:
 
 def _valid_record(record: object) -> bool:
     """Check persisted ownership and its exact rollback bytes before use."""
-    if not isinstance(record, dict) or set(record) != {
-        "device_id", "directory", "version", "digest", "bytes", "fingerprint",
-    }:
+    fields = {"device_id", "directory", "digest", "bytes", "fingerprint"}
+    if not isinstance(record, dict):
         return False
-    if not all(isinstance(value, str) for value in record.values()) or not (
+    if set(record) == fields | {"version"}:
+        # Preserve legacy ownership and recovery without inferring a commit.
+        revision_valid = isinstance(record["version"], str) and 0 < len(record["version"]) <= 64
+    elif set(record) == fields | {"commit", "publication_sequence"}:
+        revision_valid = (isinstance(record["commit"], str) and GIT_COMMIT.fullmatch(record["commit"])
+                          and type(record["publication_sequence"]) is int
+                          and 1 <= record["publication_sequence"] <= MAX_SEQUENCE)
+    else:
+        return False
+    if not revision_valid or not all(isinstance(record[field], str) for field in fields) or not (
         re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", record["device_id"])
-        and 0 < len(record["version"]) <= 64 and _DIGEST.fullmatch(record["digest"])
+        and _DIGEST.fullmatch(record["digest"])
         and _DIGEST.fullmatch(record["fingerprint"])
         and len(record["directory"]) <= 4096 and Path(record["directory"]).is_absolute()
         and len(record["bytes"]) <= (MAX_QUIRK_BYTES + 2) // 3 * 4
@@ -206,8 +216,13 @@ class QuirkLifecycle:
             else:
                 state = "busy"
         return {
-            "extension_id": candidate.extension_id, "available_version": candidate.version,
-            "installed_version": installed["version"] if installed else None,
+            "extension_id": candidate.extension_id, "available_version": candidate.commit,
+            "installed_version": (installed.get("commit") or installed["version"]) if installed else None,
+            "legacy_installed": installed is not None and "commit" not in installed,
+            "update_available": installed is not None and quirk_update_available(
+                installed.get("publication_sequence"), installed["digest"], candidate.publication_sequence,
+                candidate.artifact_digest,
+            ),
             "state": state, "operation_id": operation_id,
             "device_id": binding.device_id, "device_model": candidate.target.model,
         }
@@ -234,7 +249,7 @@ class QuirkLifecycle:
             self._plans[key] = plan
             reviewed = after if after is not None else before
             assert reviewed is not None
-            return {"plan_id": key, "action": action, "version": reviewed["version"],
+            return {"plan_id": key, "action": action, "version": reviewed.get("commit") or reviewed["version"],
                     "sha256": reviewed["digest"], "restart_required": True}
 
     def _check_plan(self, plan: _Plan, installed: dict) -> tuple[dict | None, dict | None]:
@@ -256,8 +271,18 @@ class QuirkLifecycle:
         candidate = plan.candidate
         if candidate is None:
             return before, None
-        if before is not None and candidate.version == before["version"]:
-            raise QuirkPreflightError("version_conflict")
+        if not GIT_COMMIT.fullmatch(candidate.commit) or type(candidate.publication_sequence) is not int or not (
+            1 <= candidate.publication_sequence <= MAX_SEQUENCE
+        ):
+            raise QuirkPreflightError("unreviewed_code")
+        if before is not None:
+            if "commit" not in before:
+                raise QuirkPreflightError("legacy_revision")
+            if candidate.commit == before["commit"] and candidate.artifact_digest != before["digest"]:
+                raise QuirkPreflightError("version_conflict")
+            if not quirk_update_available(before["publication_sequence"], before["digest"],
+                                          candidate.publication_sequence, candidate.artifact_digest):
+                raise QuirkPreflightError("no_update")
         candidate.target.verify(plan.observation.target)
         verify_reviewed_quirk(candidate.artifact, size=candidate.size, artifact_digest=candidate.artifact_digest,
                               reviewed_digest=candidate.reviewed_digest, target=candidate.target)
@@ -265,7 +290,8 @@ class QuirkLifecycle:
         if file.read() is not None:
             raise QuirkPreflightError("ownership_conflict")
         return before, {
-            "device_id": plan.device_id, "directory": plan.observation.directory, "version": candidate.version,
+            "device_id": plan.device_id, "directory": plan.observation.directory, "commit": candidate.commit,
+            "publication_sequence": candidate.publication_sequence,
             "digest": candidate.artifact_digest, "bytes": b64encode(candidate.artifact).decode("ascii"),
             "fingerprint": _fingerprint(plan.observation.target),
         }

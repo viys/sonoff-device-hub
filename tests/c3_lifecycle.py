@@ -50,13 +50,13 @@ class TestHost:
         return deepcopy(self.persisted)
 
 
-def candidate(version):
+def candidate(sequence):
     """Make a separately review-pinned and inert synthetic artifact."""
     raw = ('from zhaquirks.builder import QuirkBuilder\n'
            'QuirkBuilder("SONOFF", "C3-FIXTURE").add_to_registry()\n'
-           f'VERSION = "{version}"\n').encode()
+           f'FIXTURE = {sequence}\n').encode()
     digest = sha256(raw).hexdigest()
-    return ReviewedQuirk(EXTENSION, version, digest, digest, len(raw), raw, TARGET)
+    return ReviewedQuirk(EXTENSION, f"{sequence:x}" * 40, sequence, digest, digest, len(raw), raw, TARGET)
 
 
 class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
@@ -96,7 +96,7 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_install_update_rollback_and_remove(self):
         """Keep a known prior file through update rollback and verify after reload."""
-        first, second = candidate("1.0.0"), candidate("1.1.0")
+        first, second = candidate(1), candidate(2)
         operation = await self.stage("install", first)
         self.assertEqual(self.path(first).read_bytes(), first.artifact)
         self.manager = await self.reload()
@@ -127,7 +127,7 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_write_ahead_journal_and_target_change(self):
         """Reject an unconfirmed journal write and observations changed since approval."""
-        item = candidate("1.0.0")
+        item = candidate(1)
         plan = await self.manager.async_prepare("owner", "device", "install", EXTENSION, item)
         self.observation = replace(self.observation, target=replace(TARGET, firmware=frozenset({2})))
         with self.assertRaisesRegex(QuirkPreflightError, "^target_changed$"):
@@ -141,7 +141,7 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unsupported_native_version_keeps_journal_and_files_untouched(self):
         """Reject workflows before replaying state on an unverified native ABI."""
-        item = candidate("1.0.0")
+        item = candidate(1)
         await self.stage("install", item)
         saved = self.host.persisted
         with patch("custom_components.sonoff_device_hub.quirk_preflight.version", return_value="0.0.0"):
@@ -152,7 +152,7 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_hub_approval_is_bound_to_the_loaded_review_and_device(self):
         """A reused approval cannot escape the currently reviewed Hub binding."""
-        first, second = candidate("1.0.0"), candidate("1.1.0")
+        first, second = candidate(1), candidate(2)
         plan = await self.manager.async_prepare("owner", "device", "install", EXTENSION, first)
         for device, item in (("other-device", first), ("device", second)):
             other = ReviewedQuirkBinding(self.manager, device, item)
@@ -166,18 +166,18 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_update_rejects_changed_bytes_at_the_installed_version(self):
         """Keep the installed bytes when a reused release version points at a different digest."""
-        first = candidate("1.0.0")
+        first = candidate(1)
         operation = await self.stage("install", first)
         self.activate(first)
         await self.manager.async_verify("owner", operation)
-        changed = replace(candidate("1.1.0"), version=first.version)
+        changed = replace(candidate(2), commit=first.commit)
         with self.assertRaisesRegex(QuirkPreflightError, "^version_conflict$"):
             await self.manager.async_prepare("owner", "device", "update", EXTENSION, changed)
         self.assertEqual(self.path(first).read_bytes(), first.artifact)
 
     async def test_interrupted_update_will_not_remove_unconfirmed_destination(self):
         """Recover after a publish collision without deleting a competing file."""
-        first, second = candidate("1.0.0"), candidate("1.1.0")
+        first, second = candidate(1), candidate(2)
         operation = await self.stage("install", first)
         self.activate(first)
         await self.manager.async_verify("owner", operation)
@@ -196,3 +196,40 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(QuirkPreflightError, "^ownership_conflict$"):
             await self.manager.async_rollback("owner", plan["plan_id"])
         self.assertEqual(self.path(second).read_bytes(), second.artifact)
+
+    async def test_legacy_record_retains_ownership_without_inventing_commit(self):
+        """Allow verified removal and rollback of an old installed label."""
+        item = candidate(1)
+        operation = await self.stage("install", item)
+        self.activate(item)
+        await self.manager.async_verify("owner", operation)
+        legacy = self.host.persisted["installed"][EXTENSION]
+        legacy.pop("commit")
+        legacy.pop("publication_sequence")
+        legacy["version"] = "1.1.0"
+        self.manager = await self.reload()
+        binding = ReviewedQuirkBinding(self.manager, "device", candidate(2))
+        status = self.manager.describe("owner", binding)
+        self.assertTrue(status["legacy_installed"])
+        self.assertFalse(status["update_available"])
+        self.assertEqual(status["installed_version"], "1.1.0")
+        with self.assertRaisesRegex(QuirkPreflightError, "^legacy_revision$"):
+            await self.manager.async_prepare("owner", "device", "update", EXTENSION, binding.candidate)
+        operation = await self.stage("remove")
+        await self.manager.async_rollback("owner", operation)
+        await self.manager.async_verify("owner", operation)
+        self.assertEqual(self.path(item).read_bytes(), item.artifact)
+        self.assertEqual(self.host.persisted["installed"][EXTENSION], legacy)
+
+    async def test_new_commit_with_equal_bytes_does_not_offer_update(self):
+        """Keep the installed file when a PR commit changes only unrelated content."""
+        item = candidate(1)
+        operation = await self.stage("install", item)
+        self.activate(item)
+        await self.manager.async_verify("owner", operation)
+        same_bytes = replace(item, commit="b" * 40, publication_sequence=2)
+        binding = ReviewedQuirkBinding(self.manager, "device", same_bytes)
+        self.assertFalse(self.manager.describe("owner", binding)["update_available"])
+        with self.assertRaisesRegex(QuirkPreflightError, "^no_update$"):
+            await self.manager.async_prepare("owner", "device", "update", EXTENSION, same_bytes)
+        self.assertEqual(self.path(item).read_bytes(), item.artifact)

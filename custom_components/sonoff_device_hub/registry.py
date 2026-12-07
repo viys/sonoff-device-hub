@@ -17,12 +17,13 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 from homeassistant.core import HomeAssistant
 
 from .events import EventLog, SAFE_ERRORS
+from .extensions_source import ExtensionsSource, SourceError
 from .registry_schema import (
-    CatalogError, MAX_BODY, RELEASE_ID, SHA256,
-    load_validator, release_identity, validate_snapshot,
+    CatalogError, MAX_BODY, SHA256,
+    load_index_validator, load_validator,
+    validate_device, validate_index, validate_resolved, validate_snapshot,
 )
 
-SOURCE = "https://raw.githubusercontent.com/viys/sonoff-device-hub-extensions/master/registry/index.json"
 HTTP_TIMEOUT = 20
 MAX_HISTORY = 10_000
 MAX_CACHE = 5 * MAX_BODY
@@ -56,17 +57,15 @@ class CachedCatalog:
         return sha256(self.raw).hexdigest()
 
 
-async def fetch_catalog(etag: str | None) -> Response:
-    """Request the fixed source without credentials, redirects or compression."""
+async def _fetch_json(url: str, *, etag: str | None = None) -> Response:
+    """GET one JSON document without credentials, redirects or compression."""
     headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
     if etag is not None:
         headers["If-None-Match"] = etag
-
-    # An independent cookie jar prevents any unrelated HA request state from leaking.
     async with ClientSession(
         timeout=ClientTimeout(total=HTTP_TIMEOUT), trust_env=False,
         cookie_jar=DummyCookieJar(), auto_decompress=False,
-    ) as session, session.get(SOURCE, headers=headers, allow_redirects=False) as response:
+    ) as session, session.get(url, headers=headers, allow_redirects=False) as response:
         if response.status != 200:
             return Response(response.status, response.headers.get("ETag"))
         if response.headers.get("Content-Encoding", "identity").lower() != "identity":
@@ -81,18 +80,30 @@ async def fetch_catalog(etag: str | None) -> Response:
         return Response(response.status, response.headers.get("ETag"), bytes(body))
 
 
+def bind_catalog_fetch(source: ExtensionsSource) -> Callable[[str | None], Awaitable[Response]]:
+    """Build a catalog index GET bound to the configured repository/ref."""
+    catalog_url = source.catalog_url
+
+    async def fetch_catalog(etag: str | None) -> Response:
+        return await _fetch_json(catalog_url, etag=etag)
+
+    return fetch_catalog
+
+
 class Registry:
     """Own refresh, revision checks and lifecycle of one active HA config entry."""
 
     def __init__(
         self, hass: HomeAssistant, cache_path: Path, events: EventLog,
         fetch: Callable[[str | None], Awaitable[Response]] | None = None,
+        source: ExtensionsSource | None = None,
     ) -> None:
-        """Create an unloaded cache and bind the fixed or test transport."""
+        """Create an unloaded cache and bind the configured or test transport."""
         self.hass = hass
         self.path = cache_path
         self.events = events
-        self.fetch = fetch if fetch is not None else fetch_catalog
+        self.source = source or ExtensionsSource.from_entry(None)
+        self.fetch = fetch if fetch is not None else bind_catalog_fetch(self.source)
         self.catalog: CachedCatalog | None = None
         self.outcome = "idle"
         self.error: str | None = None
@@ -104,6 +115,7 @@ class Registry:
     async def async_load(self) -> None:
         """Load the schema and cache on a worker before serving requests."""
         self._validator = await self.hass.async_add_executor_job(load_validator)
+        self._index_validator = await self.hass.async_add_executor_job(load_index_validator)
         try:
             self.catalog = await self.hass.async_add_executor_job(self._read_cache)
         except (OSError, CatalogError):
@@ -139,11 +151,10 @@ class Registry:
                 or (etag is not None and (not isinstance(etag, str) or not _ETAG.fullmatch(etag)))
                 or not isinstance(history, dict)
                 or len(history) > MAX_HISTORY
-                or any(len(key) > 159 or not RELEASE_ID.fullmatch(key)
-                       or not isinstance(digest, str) or not SHA256.fullmatch(digest)
-                       for key, digest in history.items())
-                or any(history.get(release_identity(release)) != release["artifact"]["sha256"]
-                       for release in data["releases"])
+                or any(
+                    not isinstance(key, str) or not isinstance(digest, str) or not SHA256.fullmatch(digest)
+                    for key, digest in history.items()
+                )
             ):
                 raise ValueError
         except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
@@ -183,12 +194,12 @@ class Registry:
             age = datetime.now(UTC) - current.checked
             freshness = "fresh" if self.error is None and timedelta() <= age < FRESH_FOR else "stale"
         return {
-            "schema_version": current.data["schema_version"] if current else None,
+            "schema_version": None,
             "revision": current.data["revision"] if current else None,
             "freshness": freshness,
             "outcome": self.outcome,
             "last_checked_at": current.checked.isoformat().replace("+00:00", "Z") if current else None,
-            "generated_at": current.data["generated_at"] if current else None,
+            "generated_at": None,
             "safe_error": self.error,
         }
 
@@ -218,9 +229,10 @@ class Registry:
             except asyncio.CancelledError:
                 pass
 
-    def _accept(self, raw: bytes, etag: str | None, checked: datetime) -> CachedCatalog:
-        """Enforce monotonic snapshot and immutable release history off the loop."""
-        data = validate_snapshot(raw, self._validator)
+    def _accept_resolved(self, data: dict, etag: str | None, checked: datetime) -> CachedCatalog:
+        """Enforce monotonic resolved snapshots and persist assembled bytes."""
+        data = validate_resolved(data, self._validator)
+        raw = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         previous = self.catalog
         if self._untrusted_cache:
             raise CatalogError("cache_invalid")
@@ -232,17 +244,27 @@ class Registry:
                 raise CatalogError("same_revision")
 
         history = dict(previous.history) if previous else {}
-        for release in data["releases"]:
-            identity = release_identity(release)
-            digest = release["artifact"]["sha256"]
-            if history.setdefault(identity, digest) != digest:
-                raise CatalogError("digest_mutation")
         if len(history) > MAX_HISTORY:
             raise CatalogError("history_limit")
         return CachedCatalog(raw, data, etag, checked, history)
 
+    async def _async_resolve_index(self, index_body: bytes) -> dict:
+        """Expand slim index device ids into full devices/<id>.json records."""
+        index = validate_index(index_body, self._index_validator)
+        devices = []
+        for device_id in index["devices"]:
+            try:
+                url = self.source.device_url(device_id)
+            except SourceError as error:
+                raise CatalogError(str(error) or "invalid_schema") from error
+            response = await _fetch_json(url)
+            if response.status != 200:
+                raise CatalogError("artifact_unavailable")
+            devices.append(validate_device(response.body, device_id))
+        return {"revision": index["revision"], "devices": devices}
+
     async def _refresh(self) -> dict:
-        """Validate, persist, then expose the result of a single refresh."""
+        """Validate, expand devices, persist, then expose the result of one refresh."""
         correlation = uuid4()
         start = monotonic()
         previous = self.catalog
@@ -250,7 +272,7 @@ class Registry:
         self.events.record("refresh_start", correlation=correlation)
         stage = "refresh_failure"
         try:
-            async with asyncio.timeout(HTTP_TIMEOUT):
+            async with asyncio.timeout(HTTP_TIMEOUT * 3):
                 response = await self.fetch(previous.etag if previous else None)
                 if response.status == 304 and previous is None:
                     response = await self.fetch(None)
@@ -263,8 +285,9 @@ class Registry:
                 candidate = replace(previous, etag=etag or previous.etag, checked=checked)
             elif response.status == 200:
                 stage = "validation_rejected"
+                resolved = await self._async_resolve_index(response.body)
                 candidate = await self.hass.async_add_executor_job(
-                    self._accept, response.body, etag, checked,
+                    self._accept_resolved, resolved, etag, checked,
                 )
             else:
                 raise CatalogError("http_status")
@@ -274,15 +297,16 @@ class Registry:
             try:
                 await asyncio.shield(write)
             except asyncio.CancelledError:
-                # A reload must wait for the final atomic rename before loading.
                 try:
                     await write
                 except (OSError, CatalogError):
                     pass
                 raise
-        except (CatalogError, TimeoutError, ClientError, OSError) as error:
+        except (CatalogError, TimeoutError, ClientError, OSError, SourceError) as error:
             if isinstance(error, CatalogError):
                 code = str(error)
+            elif isinstance(error, SourceError):
+                code = str(error) if str(error) in SAFE_ERRORS else "invalid_schema"
             elif stage == "cache_save_failure":
                 code = "cache_write"
             elif isinstance(error, TimeoutError):
