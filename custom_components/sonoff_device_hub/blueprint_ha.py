@@ -53,9 +53,12 @@ class BlueprintHA:
         return True
 
     async def async_import(self, url: str, *, allow_override: bool = True) -> dict:
-        """Import via native fetch + ``async_add_blueprint``, preserving ``source_url``."""
+        """Import like Settings: fetch URL, then save as ``<suggested>.yaml``."""
         imported = await self.async_fetch(url)
+        # Match ``blueprint/save``: always persist with a ``.yaml`` suffix.
         path = imported.suggested_filename
+        if not path.endswith(".yaml"):
+            path = f"{path}.yaml"
         exists = await self.async_exists(path)
         if exists:
             await self.async_validate_references(path, imported.blueprint)

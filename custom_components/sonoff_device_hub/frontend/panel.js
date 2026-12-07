@@ -29,11 +29,11 @@ var e = globalThis, t = e.ShadowRoot && (e.ShadyCSS === void 0 || e.ShadyCSS.nat
 	let t = "";
 	for (let n of e.cssRules) t += n.cssText;
 	return a(t);
-})(e) : e, { is: l, defineProperty: u, getOwnPropertyDescriptor: d, getOwnPropertyNames: ee, getOwnPropertySymbols: te, getPrototypeOf: ne } = Object, f = globalThis, re = f.trustedTypes, ie = re ? re.emptyScript : "", ae = f.reactiveElementPolyfillSupport, p = (e, t) => e, m = {
+})(e) : e, { is: l, defineProperty: u, getOwnPropertyDescriptor: d, getOwnPropertyNames: ee, getOwnPropertySymbols: te, getPrototypeOf: ne } = Object, f = globalThis, p = f.trustedTypes, re = p ? p.emptyScript : "", ie = f.reactiveElementPolyfillSupport, m = (e, t) => e, h = {
 	toAttribute(e, t) {
 		switch (t) {
 			case Boolean:
-				e = e ? ie : null;
+				e = e ? re : null;
 				break;
 			case Object:
 			case Array: e = e == null ? e : JSON.stringify(e);
@@ -58,23 +58,23 @@ var e = globalThis, t = e.ShadowRoot && (e.ShadyCSS === void 0 || e.ShadyCSS.nat
 		}
 		return n;
 	}
-}, h = (e, t) => !l(e, t), g = {
+}, g = (e, t) => !l(e, t), _ = {
 	attribute: !0,
 	type: String,
-	converter: m,
+	converter: h,
 	reflect: !1,
 	useDefault: !1,
-	hasChanged: h
+	hasChanged: g
 };
 Symbol.metadata ??= Symbol("metadata"), f.litPropertyMetadata ??= /* @__PURE__ */ new WeakMap();
-var _ = class extends HTMLElement {
+var v = class extends HTMLElement {
 	static addInitializer(e) {
 		this._$Ei(), (this.l ??= []).push(e);
 	}
 	static get observedAttributes() {
 		return this.finalize(), this._$Eh && [...this._$Eh.keys()];
 	}
-	static createProperty(e, t = g) {
+	static createProperty(e, t = _) {
 		if (t.state && (t.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(e) && ((t = Object.create(t)).wrapped = !0), this.elementProperties.set(e, t), !t.noAccessor) {
 			let n = Symbol(), r = this.getPropertyDescriptor(e, n, t);
 			r !== void 0 && u(this.prototype, e, r);
@@ -100,16 +100,16 @@ var _ = class extends HTMLElement {
 		};
 	}
 	static getPropertyOptions(e) {
-		return this.elementProperties.get(e) ?? g;
+		return this.elementProperties.get(e) ?? _;
 	}
 	static _$Ei() {
-		if (this.hasOwnProperty(p("elementProperties"))) return;
+		if (this.hasOwnProperty(m("elementProperties"))) return;
 		let e = ne(this);
 		e.finalize(), e.l !== void 0 && (this.l = [...e.l]), this.elementProperties = new Map(e.elementProperties);
 	}
 	static finalize() {
-		if (this.hasOwnProperty(p("finalized"))) return;
-		if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(p("properties"))) {
+		if (this.hasOwnProperty(m("finalized"))) return;
+		if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(m("properties"))) {
 			let e = this.properties, t = [...ee(e), ...te(e)];
 			for (let n of t) this.createProperty(n, e[n]);
 		}
@@ -171,14 +171,14 @@ var _ = class extends HTMLElement {
 	_$ET(e, t) {
 		let n = this.constructor.elementProperties.get(e), r = this.constructor._$Eu(e, n);
 		if (r !== void 0 && !0 === n.reflect) {
-			let i = (n.converter?.toAttribute === void 0 ? m : n.converter).toAttribute(t, n.type);
+			let i = (n.converter?.toAttribute === void 0 ? h : n.converter).toAttribute(t, n.type);
 			this._$Em = e, i == null ? this.removeAttribute(r) : this.setAttribute(r, i), this._$Em = null;
 		}
 	}
 	_$AK(e, t) {
 		let n = this.constructor, r = n._$Eh.get(e);
 		if (r !== void 0 && this._$Em !== r) {
-			let e = n.getPropertyOptions(r), i = typeof e.converter == "function" ? { fromAttribute: e.converter } : e.converter?.fromAttribute === void 0 ? m : e.converter;
+			let e = n.getPropertyOptions(r), i = typeof e.converter == "function" ? { fromAttribute: e.converter } : e.converter?.fromAttribute === void 0 ? h : e.converter;
 			this._$Em = r;
 			let a = i.fromAttribute(t, e.type);
 			this[r] = a ?? this._$Ej?.get(r) ?? a, this._$Em = null;
@@ -187,7 +187,7 @@ var _ = class extends HTMLElement {
 	requestUpdate(e, t, n, r = !1, i) {
 		if (e !== void 0) {
 			let a = this.constructor;
-			if (!1 === r && (i = this[e]), n ??= a.getPropertyOptions(e), !((n.hasChanged ?? h)(i, t) || n.useDefault && n.reflect && i === this._$Ej?.get(e) && !this.hasAttribute(a._$Eu(e, n)))) return;
+			if (!1 === r && (i = this[e]), n ??= a.getPropertyOptions(e), !((n.hasChanged ?? g)(i, t) || n.useDefault && n.reflect && i === this._$Ej?.get(e) && !this.hasAttribute(a._$Eu(e, n)))) return;
 			this.C(e, t, n);
 		}
 		!1 === this.isUpdatePending && (this._$ES = this._$EP());
@@ -251,39 +251,39 @@ var _ = class extends HTMLElement {
 	updated(e) {}
 	firstUpdated(e) {}
 };
-_.elementStyles = [], _.shadowRootOptions = { mode: "open" }, _[p("elementProperties")] = /* @__PURE__ */ new Map(), _[p("finalized")] = /* @__PURE__ */ new Map(), ae?.({ ReactiveElement: _ }), (f.reactiveElementVersions ??= []).push("2.1.2");
+v.elementStyles = [], v.shadowRootOptions = { mode: "open" }, v[m("elementProperties")] = /* @__PURE__ */ new Map(), v[m("finalized")] = /* @__PURE__ */ new Map(), ie?.({ ReactiveElement: v }), (f.reactiveElementVersions ??= []).push("2.1.2");
 // node_modules/lit-html/lit-html.js
-var v = globalThis, oe = (e) => e, y = v.trustedTypes, se = y ? y.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, ce = "$lit$", b = `lit$${Math.random().toFixed(9).slice(2)}$`, le = "?" + b, ue = `<${le}>`, x = document, S = () => x.createComment(""), C = (e) => e === null || typeof e != "object" && typeof e != "function", w = Array.isArray, de = (e) => w(e) || typeof e?.[Symbol.iterator] == "function", T = "[ 	\n\f\r]", E = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, D = /-->/g, O = />/g, k = RegExp(`>|${T}(?:([^\\s"'>=/]+)(${T}*=${T}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), A = /'/g, j = /"/g, M = /^(?:script|style|textarea|title)$/i, N = ((e) => (t, ...n) => ({
+var y = globalThis, ae = (e) => e, b = y.trustedTypes, x = b ? b.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, S = "$lit$", C = `lit$${Math.random().toFixed(9).slice(2)}$`, w = "?" + C, oe = `<${w}>`, T = document, E = () => T.createComment(""), D = (e) => e === null || typeof e != "object" && typeof e != "function", O = Array.isArray, se = (e) => O(e) || typeof e?.[Symbol.iterator] == "function", k = "[ 	\n\f\r]", A = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, ce = /-->/g, le = />/g, j = RegExp(`>|${k}(?:([^\\s"'>=/]+)(${k}*=${k}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), ue = /'/g, de = /"/g, fe = /^(?:script|style|textarea|title)$/i, M = ((e) => (t, ...n) => ({
 	_$litType$: e,
 	strings: t,
 	values: n
-}))(1), P = Symbol.for("lit-noChange"), F = Symbol.for("lit-nothing"), I = /* @__PURE__ */ new WeakMap(), L = x.createTreeWalker(x, 129);
-function fe(e, t) {
-	if (!w(e) || !e.hasOwnProperty("raw")) throw Error("invalid template strings array");
-	return se === void 0 ? t : se.createHTML(t);
+}))(1), N = Symbol.for("lit-noChange"), P = Symbol.for("lit-nothing"), F = /* @__PURE__ */ new WeakMap(), I = T.createTreeWalker(T, 129);
+function L(e, t) {
+	if (!O(e) || !e.hasOwnProperty("raw")) throw Error("invalid template strings array");
+	return x === void 0 ? t : x.createHTML(t);
 }
 var pe = (e, t) => {
-	let n = e.length - 1, r = [], i, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = E;
+	let n = e.length - 1, r = [], i, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = A;
 	for (let t = 0; t < n; t++) {
 		let n = e[t], s, c, l = -1, u = 0;
-		for (; u < n.length && (o.lastIndex = u, c = o.exec(n), c !== null);) u = o.lastIndex, o === E ? c[1] === "!--" ? o = D : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = k) : (M.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = k) : o = O : o === k ? c[0] === ">" ? (o = i ?? E, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? k : c[3] === "\"" ? j : A) : o === j || o === A ? o = k : o === D || o === O ? o = E : (o = k, i = void 0);
-		let d = o === k && e[t + 1].startsWith("/>") ? " " : "";
-		a += o === E ? n + ue : l >= 0 ? (r.push(s), n.slice(0, l) + ce + n.slice(l) + b + d) : n + b + (l === -2 ? t : d);
+		for (; u < n.length && (o.lastIndex = u, c = o.exec(n), c !== null);) u = o.lastIndex, o === A ? c[1] === "!--" ? o = ce : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = j) : (fe.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = j) : o = le : o === j ? c[0] === ">" ? (o = i ?? A, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? j : c[3] === "\"" ? de : ue) : o === de || o === ue ? o = j : o === ce || o === le ? o = A : (o = j, i = void 0);
+		let d = o === j && e[t + 1].startsWith("/>") ? " " : "";
+		a += o === A ? n + oe : l >= 0 ? (r.push(s), n.slice(0, l) + S + n.slice(l) + C + d) : n + C + (l === -2 ? t : d);
 	}
-	return [fe(e, a + (e[n] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
+	return [L(e, a + (e[n] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
 }, R = class e {
 	constructor({ strings: t, _$litType$: n }, r) {
 		let i;
 		this.parts = [];
 		let a = 0, o = 0, s = t.length - 1, c = this.parts, [l, u] = pe(t, n);
-		if (this.el = e.createElement(l, r), L.currentNode = this.el.content, n === 2 || n === 3) {
+		if (this.el = e.createElement(l, r), I.currentNode = this.el.content, n === 2 || n === 3) {
 			let e = this.el.content.firstChild;
 			e.replaceWith(...e.childNodes);
 		}
-		for (; (i = L.nextNode()) !== null && c.length < s;) {
+		for (; (i = I.nextNode()) !== null && c.length < s;) {
 			if (i.nodeType === 1) {
-				if (i.hasAttributes()) for (let e of i.getAttributeNames()) if (e.endsWith(ce)) {
-					let t = u[o++], n = i.getAttribute(e).split(b), r = /([.?@])?(.*)/.exec(t);
+				if (i.hasAttributes()) for (let e of i.getAttributeNames()) if (e.endsWith(S)) {
+					let t = u[o++], n = i.getAttribute(e).split(C), r = /([.?@])?(.*)/.exec(t);
 					c.push({
 						type: 1,
 						index: a,
@@ -291,45 +291,45 @@ var pe = (e, t) => {
 						strings: n,
 						ctor: r[1] === "." ? he : r[1] === "?" ? ge : r[1] === "@" ? _e : V
 					}), i.removeAttribute(e);
-				} else e.startsWith(b) && (c.push({
+				} else e.startsWith(C) && (c.push({
 					type: 6,
 					index: a
 				}), i.removeAttribute(e));
-				if (M.test(i.tagName)) {
-					let e = i.textContent.split(b), t = e.length - 1;
+				if (fe.test(i.tagName)) {
+					let e = i.textContent.split(C), t = e.length - 1;
 					if (t > 0) {
-						i.textContent = y ? y.emptyScript : "";
-						for (let n = 0; n < t; n++) i.append(e[n], S()), L.nextNode(), c.push({
+						i.textContent = b ? b.emptyScript : "";
+						for (let n = 0; n < t; n++) i.append(e[n], E()), I.nextNode(), c.push({
 							type: 2,
 							index: ++a
 						});
-						i.append(e[t], S());
+						i.append(e[t], E());
 					}
 				}
 			} else if (i.nodeType === 8) {
-				if (i.data === le) c.push({
+				if (i.data === w) c.push({
 					type: 2,
 					index: a
 				});
 				else {
 					let e = -1;
-					for (; (e = i.data.indexOf(b, e + 1)) !== -1;) c.push({
+					for (; (e = i.data.indexOf(C, e + 1)) !== -1;) c.push({
 						type: 7,
 						index: a
-					}), e += b.length - 1;
+					}), e += C.length - 1;
 				}
 			}
 			a++;
 		}
 	}
 	static createElement(e, t) {
-		let n = x.createElement("template");
+		let n = T.createElement("template");
 		return n.innerHTML = e, n;
 	}
 };
 function z(e, t, n = e, r) {
-	if (t === P) return t;
-	let i = r === void 0 ? n._$Cl : n._$Co?.[r], a = C(t) ? void 0 : t._$litDirective$;
+	if (t === N) return t;
+	let i = r === void 0 ? n._$Cl : n._$Co?.[r], a = D(t) ? void 0 : t._$litDirective$;
 	return i?.constructor !== a && (i?._$AO?.(!1), a === void 0 ? i = void 0 : (i = new a(e), i._$AT(e, n, r)), r === void 0 ? n._$Cl = i : (n._$Co ??= [])[r] = i), i !== void 0 && (t = z(e, i._$AS(e, t.values), i, r)), t;
 }
 var me = class {
@@ -343,17 +343,17 @@ var me = class {
 		return this._$AM._$AU;
 	}
 	u(e) {
-		let { el: { content: t }, parts: n } = this._$AD, r = (e?.creationScope ?? x).importNode(t, !0);
-		L.currentNode = r;
-		let i = L.nextNode(), a = 0, o = 0, s = n[0];
+		let { el: { content: t }, parts: n } = this._$AD, r = (e?.creationScope ?? T).importNode(t, !0);
+		I.currentNode = r;
+		let i = I.nextNode(), a = 0, o = 0, s = n[0];
 		for (; s !== void 0;) {
 			if (a === s.index) {
 				let t;
 				s.type === 2 ? t = new B(i, i.nextSibling, this, e) : s.type === 1 ? t = new s.ctor(i, s.name, s.strings, this, e) : s.type === 6 && (t = new ve(i, this, e)), this._$AV.push(t), s = n[++o];
 			}
-			a !== s?.index && (i = L.nextNode(), a++);
+			a !== s?.index && (i = I.nextNode(), a++);
 		}
-		return L.currentNode = x, r;
+		return I.currentNode = T, r;
 	}
 	p(e) {
 		let t = 0;
@@ -364,7 +364,7 @@ var me = class {
 		return this._$AM?._$AU ?? this._$Cv;
 	}
 	constructor(e, t, n, r) {
-		this.type = 2, this._$AH = F, this._$AN = void 0, this._$AA = e, this._$AB = t, this._$AM = n, this.options = r, this._$Cv = r?.isConnected ?? !0;
+		this.type = 2, this._$AH = P, this._$AN = void 0, this._$AA = e, this._$AB = t, this._$AM = n, this.options = r, this._$Cv = r?.isConnected ?? !0;
 	}
 	get parentNode() {
 		let e = this._$AA.parentNode, t = this._$AM;
@@ -377,7 +377,7 @@ var me = class {
 		return this._$AB;
 	}
 	_$AI(e, t = this) {
-		e = z(this, e, t), C(e) ? e === F || e == null || e === "" ? (this._$AH !== F && this._$AR(), this._$AH = F) : e !== this._$AH && e !== P && this._(e) : e._$litType$ === void 0 ? e.nodeType === void 0 ? de(e) ? this.k(e) : this._(e) : this.T(e) : this.$(e);
+		e = z(this, e, t), D(e) ? e === P || e == null || e === "" ? (this._$AH !== P && this._$AR(), this._$AH = P) : e !== this._$AH && e !== N && this._(e) : e._$litType$ === void 0 ? e.nodeType === void 0 ? se(e) ? this.k(e) : this._(e) : this.T(e) : this.$(e);
 	}
 	O(e) {
 		return this._$AA.parentNode.insertBefore(e, this._$AB);
@@ -386,10 +386,10 @@ var me = class {
 		this._$AH !== e && (this._$AR(), this._$AH = this.O(e));
 	}
 	_(e) {
-		this._$AH !== F && C(this._$AH) ? this._$AA.nextSibling.data = e : this.T(x.createTextNode(e)), this._$AH = e;
+		this._$AH !== P && D(this._$AH) ? this._$AA.nextSibling.data = e : this.T(T.createTextNode(e)), this._$AH = e;
 	}
 	$(e) {
-		let { values: t, _$litType$: n } = e, r = typeof n == "number" ? this._$AC(e) : (n.el === void 0 && (n.el = R.createElement(fe(n.h, n.h[0]), this.options)), n);
+		let { values: t, _$litType$: n } = e, r = typeof n == "number" ? this._$AC(e) : (n.el === void 0 && (n.el = R.createElement(L(n.h, n.h[0]), this.options)), n);
 		if (this._$AH?._$AD === r) this._$AH.p(t);
 		else {
 			let e = new me(r, this), n = e.u(this.options);
@@ -397,19 +397,19 @@ var me = class {
 		}
 	}
 	_$AC(e) {
-		let t = I.get(e.strings);
-		return t === void 0 && I.set(e.strings, t = new R(e)), t;
+		let t = F.get(e.strings);
+		return t === void 0 && F.set(e.strings, t = new R(e)), t;
 	}
 	k(t) {
-		w(this._$AH) || (this._$AH = [], this._$AR());
+		O(this._$AH) || (this._$AH = [], this._$AR());
 		let n = this._$AH, r, i = 0;
-		for (let a of t) i === n.length ? n.push(r = new e(this.O(S()), this.O(S()), this, this.options)) : r = n[i], r._$AI(a), i++;
+		for (let a of t) i === n.length ? n.push(r = new e(this.O(E()), this.O(E()), this, this.options)) : r = n[i], r._$AI(a), i++;
 		i < n.length && (this._$AR(r && r._$AB.nextSibling, i), n.length = i);
 	}
 	_$AR(e = this._$AA.nextSibling, t) {
 		for (this._$AP?.(!1, !0, t); e !== this._$AB;) {
-			let t = oe(e).nextSibling;
-			oe(e).remove(), e = t;
+			let t = ae(e).nextSibling;
+			ae(e).remove(), e = t;
 		}
 	}
 	setConnected(e) {
@@ -423,41 +423,41 @@ var me = class {
 		return this._$AM._$AU;
 	}
 	constructor(e, t, n, r, i) {
-		this.type = 1, this._$AH = F, this._$AN = void 0, this.element = e, this.name = t, this._$AM = r, this.options = i, n.length > 2 || n[0] !== "" || n[1] !== "" ? (this._$AH = Array(n.length - 1).fill(/* @__PURE__ */ new String()), this.strings = n) : this._$AH = F;
+		this.type = 1, this._$AH = P, this._$AN = void 0, this.element = e, this.name = t, this._$AM = r, this.options = i, n.length > 2 || n[0] !== "" || n[1] !== "" ? (this._$AH = Array(n.length - 1).fill(/* @__PURE__ */ new String()), this.strings = n) : this._$AH = P;
 	}
 	_$AI(e, t = this, n, r) {
 		let i = this.strings, a = !1;
-		if (i === void 0) e = z(this, e, t, 0), a = !C(e) || e !== this._$AH && e !== P, a && (this._$AH = e);
+		if (i === void 0) e = z(this, e, t, 0), a = !D(e) || e !== this._$AH && e !== N, a && (this._$AH = e);
 		else {
 			let r = e, o, s;
-			for (e = i[0], o = 0; o < i.length - 1; o++) s = z(this, r[n + o], t, o), s === P && (s = this._$AH[o]), a ||= !C(s) || s !== this._$AH[o], s === F ? e = F : e !== F && (e += (s ?? "") + i[o + 1]), this._$AH[o] = s;
+			for (e = i[0], o = 0; o < i.length - 1; o++) s = z(this, r[n + o], t, o), s === N && (s = this._$AH[o]), a ||= !D(s) || s !== this._$AH[o], s === P ? e = P : e !== P && (e += (s ?? "") + i[o + 1]), this._$AH[o] = s;
 		}
 		a && !r && this.j(e);
 	}
 	j(e) {
-		e === F ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
+		e === P ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
 	}
 }, he = class extends V {
 	constructor() {
 		super(...arguments), this.type = 3;
 	}
 	j(e) {
-		this.element[this.name] = e === F ? void 0 : e;
+		this.element[this.name] = e === P ? void 0 : e;
 	}
 }, ge = class extends V {
 	constructor() {
 		super(...arguments), this.type = 4;
 	}
 	j(e) {
-		this.element.toggleAttribute(this.name, !!e && e !== F);
+		this.element.toggleAttribute(this.name, !!e && e !== P);
 	}
 }, _e = class extends V {
 	constructor(e, t, n, r, i) {
 		super(e, t, n, r, i), this.type = 5;
 	}
 	_$AI(e, t = this) {
-		if ((e = z(this, e, t, 0) ?? F) === P) return;
-		let n = this._$AH, r = e === F && n !== F || e.capture !== n.capture || e.once !== n.once || e.passive !== n.passive, i = e !== F && (n === F || r);
+		if ((e = z(this, e, t, 0) ?? P) === N) return;
+		let n = this._$AH, r = e === P && n !== P || e.capture !== n.capture || e.once !== n.once || e.passive !== n.passive, i = e !== P && (n === P || r);
 		r && this.element.removeEventListener(this.name, this, n), i && this.element.addEventListener(this.name, this, e), this._$AH = e;
 	}
 	handleEvent(e) {
@@ -474,15 +474,15 @@ var me = class {
 		z(this, e);
 	}
 };
-(0, v.litHtmlPolyfillSupport)?.(R, B), (v.litHtmlVersions ??= []).push("3.3.3");
+(0, y.litHtmlPolyfillSupport)?.(R, B), (y.litHtmlVersions ??= []).push("3.3.3");
 var ye = (e, t, n) => {
 	let r = n?.renderBefore ?? t, i = r._$litPart$;
 	if (i === void 0) {
 		let e = n?.renderBefore ?? null;
-		r._$litPart$ = i = new B(t.insertBefore(S(), e), e, void 0, n ?? {});
+		r._$litPart$ = i = new B(t.insertBefore(E(), e), e, void 0, n ?? {});
 	}
 	return i._$AI(e), i;
-}, H = globalThis, U = class extends _ {
+}, H = globalThis, U = class extends v {
 	constructor() {
 		super(...arguments), this.renderOptions = { host: this }, this._$Do = void 0;
 	}
@@ -501,7 +501,7 @@ var ye = (e, t, n) => {
 		super.disconnectedCallback(), this._$Do?.setConnected(!1);
 	}
 	render() {
-		return P;
+		return N;
 	}
 };
 U._$litElement$ = !0, U.finalized = !0, H.litElementHydrateSupport?.({ LitElement: U }), (0, H.litElementPolyfillSupport)?.({ LitElement: U }), (H.litElementVersions ??= []).push("4.2.2");
@@ -527,21 +527,25 @@ function xe(e) {
 }
 function K(e) {
 	if (!W(e)) return !1;
-	let t = e.quirk;
-	return t === null || W(t) && typeof t.extension_id == "string" && typeof t.available_version == "string" && /^[a-f0-9]{40}$/.test(t.available_version) && typeof t.legacy_installed == "boolean" && typeof t.update_available == "boolean" && typeof t.device_id == "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(t.device_id) && typeof t.device_model == "string" && t.device_model.length > 0 && (t.installed_version === null || typeof t.installed_version == "string") && [
+	let t = e.quirk, n = /^[a-f0-9]{40}([a-f0-9]{24})?$/;
+	return t === null || W(t) && typeof t.extension_id == "string" && typeof t.available_version == "string" && n.test(t.available_version) && typeof t.legacy_installed == "boolean" && typeof t.update_available == "boolean" && typeof t.device_id == "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(t.device_id) && typeof t.device_model == "string" && t.device_model.length > 0 && (t.installed_version === null || typeof t.installed_version == "string" && n.test(t.installed_version)) && [
 		"idle",
 		"restart_required",
 		"rollback_restart_required",
 		"recovery_required",
 		"busy"
-	].includes(String(t.state)) && (t.operation_id === null || typeof t.operation_id == "string" && /^[a-f0-9]{32}$/.test(t.operation_id));
+	].includes(String(t.state)) && (t.operation_id === null || typeof t.operation_id == "string" && /^[a-f0-9]{32}$/.test(t.operation_id)) && (t.pending_action === null || [
+		"install",
+		"update",
+		"remove"
+	].includes(String(t.pending_action)));
 }
 function Se(e) {
 	return W(e) && typeof e.plan_id == "string" && /^[a-f0-9]{32}$/.test(e.plan_id) && [
 		"install",
 		"update",
 		"remove"
-	].includes(String(e.action)) && typeof e.version == "string" && typeof e.sha256 == "string" && /^[a-f0-9]{64}$/.test(e.sha256) && e.restart_required === !0;
+	].includes(String(e.action)) && typeof e.version == "string" && /^[a-f0-9]{40}([a-f0-9]{24})?$/.test(e.version) && typeof e.sha256 == "string" && /^[a-f0-9]{64}$/.test(e.sha256) && e.restart_required === !0;
 }
 function q(e) {
 	return W(e) && (e.revision === null || Number.isSafeInteger(e.revision)) && [
@@ -585,19 +589,16 @@ function Y(e) {
 function Te(e) {
 	return W(e) && Array.isArray(e.items) && e.items.length <= 33 && e.items.every((e) => W(e) && typeof e.extension_id == "string" && (e.imported === void 0 || typeof e.imported == "boolean"));
 }
-function Ee(e) {
-	return W(e) && typeof e.plan_id == "string" && /^[a-f0-9]{32}$/.test(e.plan_id) && e.action === "import" && typeof e.extension_id == "string" && typeof e.target == "string" && typeof e.source_url == "string" && typeof e.exists == "boolean" && typeof e.sha256 == "string" && /^[a-f0-9]{64}$/.test(e.sha256) && Number.isSafeInteger(e.references) && typeof e.reload_automations == "boolean";
-}
-function De(e) {
-	return W(e) && typeof e.operation_id == "string" && typeof e.state == "string" && [
-		"succeeded",
-		"failed",
-		"rolled_back",
-		"recovery_required"
-	].includes(e.state);
-}
 function X(e) {
 	return W(e) && typeof e.code == "string" ? e.code : void 0;
+}
+function Ee(e) {
+	let t = `/config/blueprint/dashboard/import?blueprint_url=${encodeURIComponent(e)}`;
+	window.history.pushState(null, "", t), window.dispatchEvent(new CustomEvent("location-changed", {
+		detail: { replace: !1 },
+		bubbles: !0,
+		composed: !0
+	}));
 }
 async function Z(e, t, n, r = {}) {
 	let i = await e.callWS({
@@ -632,7 +633,7 @@ async function Q(e, t, n, r = {}) {
 	throw Error("format");
 }
 // src/strings.ts
-var Oe = {
+var De = {
 	devices: "My Devices",
 	blueprints: "Blueprints",
 	title: "SONOFF Device Hub",
@@ -640,20 +641,16 @@ var Oe = {
 	panelLoading: "Loading device panel…",
 	panelError: "Unable to open this device panel.",
 	quirks: "ZHA Quirks",
-	quirkInstall: "Install Quirk",
-	quirkUpdate: "Update Quirk",
-	quirkRemove: "Remove Quirk",
-	quirkReview: "Review Quirk change",
-	quirkRollback: "Restore previous Quirk",
-	quirkVerify: "Verify after restart",
-	quirkRestart: "Restart Home Assistant to apply this change, then verify it here.",
-	quirkRecovery: "An interrupted Quirk change requires recovery.",
+	quirkInstall: "Install",
+	quirkUpdate: "Update",
+	quirkRemove: "Uninstall",
+	quirkRecovery: "An interrupted Quirk change could not finish. Retry Install or Uninstall.",
 	quirkBusy: "A different administrator or Quirk has a pending change.",
 	quirkFailed: "The Quirk operation could not be completed.",
-	quirkPending: "ZHA has not applied the expected Quirk state yet.",
-	quirkRestoring: "Restore the Quirk state from before this change?",
+	quirkConflict: "A custom ZHA quirk already matches this device. Remove it from the custom quirks folder, then retry.",
 	quirkNotInstalled: "Not installed",
-	quirkLegacy: "This older installation has no verified commit. It can be uninstalled, but cannot be updated in place.",
+	quirkInstalledVersion: "Status",
+	quirkLegacy: "This older installation can be uninstalled.",
 	quirkDevice: "Target device",
 	loading: "Loading Device Hub…",
 	reconnecting: "Reconnecting to Home Assistant…",
@@ -710,30 +707,22 @@ var Oe = {
 	installed: "Imported",
 	installedVersion: "Imported path",
 	blueprintTarget: "Blueprint path",
-	approval: "Review blueprint import",
-	approve: "Confirm import",
+	approve: "Confirm",
 	cancel: "Cancel",
 	digest: "SHA-256",
-	references: "Existing automation references",
 	sourceUrl: "Source URL",
-	reloadWarning: "Home Assistant will reload automations that already use this blueprint.",
 	import: "Import",
-	reimport: "Re-import",
-	removeHint: "Remove in Settings → Automations & Scenes → Blueprints.",
+	updateInSettings: "Already imported. Update or remove it in Settings → Automations & Scenes → Blueprints.",
 	removeInSettings: "Remove this blueprint in Home Assistant Blueprint settings.",
-	blueprintSucceeded: "Home Assistant imported the blueprint.",
-	blueprintFailed: "The blueprint import could not be completed.",
-	blueprintRolledBack: "The blueprint was restored to its previous state.",
-	blueprintInUse: "An existing automation references this blueprint.",
-	blueprintPlanChanged: "The catalog or remote blueprint changed. Review a new plan.",
+	blueprintFailed: "The blueprint could not be opened for import.",
 	blueprintStale: "The catalog must be verified online before importing."
-}, $ = /* @__PURE__ */ new Map([["en", Oe]]);
-function ke(e) {
+}, $ = /* @__PURE__ */ new Map([["en", De]]);
+function Oe(e) {
 	let t = e?.toLowerCase().replaceAll("_", "-");
-	return t && ($.get(t) ?? $.get(t.split("-")[0])) || Oe;
+	return t && ($.get(t) ?? $.get(t.split("-")[0])) || De;
 }
 // src/panel.ts
-var Ae = class extends U {
+var ke = class extends U {
 	static properties = {
 		hass: { attribute: !1 },
 		show: { state: !0 },
@@ -751,7 +740,6 @@ var Ae = class extends U {
 		announcement: { state: !0 },
 		refreshing: { state: !0 },
 		lifecycle: { state: !0 },
-		blueprintPlan: { state: !0 },
 		blueprintBusy: { state: !0 },
 		installed: { state: !0 },
 		managedOnly: { state: !0 },
@@ -843,6 +831,13 @@ var Ae = class extends U {
     .entry span, aside, dd { min-width: 0; overflow-wrap: anywhere; }
     aside { padding: 1rem; border: 1px solid var(--hub-edge); border-radius: 0.6rem; background: var(--hub-surface); }
     aside p { margin-block: 0.65rem; }
+    aside h2 { margin-bottom: 0.35rem; }
+    aside .description {
+      margin-block: 0.85rem 1rem;
+      font-size: 1.05rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
     .facts div { padding-block: 0.35rem; border-bottom: 1px solid var(--hub-edge); }
     dd { margin: 0; }
     dt { font-size: 0.85rem; }
@@ -871,7 +866,7 @@ var Ae = class extends U {
 		e.has("hass") && this.syncConnection();
 	}
 	get text() {
-		return ke(this.hass?.locale?.language || this.hass?.language);
+		return Oe(this.hass?.locale?.language || this.hass?.language);
 	}
 	syncConnection() {
 		let e = this.isConnected ? this.hass?.connection : void 0;
@@ -905,7 +900,7 @@ var Ae = class extends U {
 				Z(e, "get_quirk", K).catch(() => ({ quirk: null }))
 			]);
 			if (t !== this.sequence) return;
-			this.hub = n, this.catalog = r, this.devices = i, this.blueprints = a, this.installed = o.items, this.quirk = s.quirk ?? void 0, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0, this.page === "quirks" && !this.quirk && this.setPage("devices"), this.device = void 0, this.blueprintDevice = void 0, this.requestedBlueprint = void 0, this.details = void 0, this.managedOnly = !1, this.lifecycle = void 0, this.blueprintPlan = void 0, this.deviceMatches = [], this.show = "ready", this.loadDevicePanel();
+			this.hub = n, this.catalog = r, this.devices = i, this.blueprints = a, this.installed = o.items, this.quirk = s.quirk ?? void 0, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0, this.page === "quirks" && !this.quirk && this.setPage("devices"), this.device = void 0, this.blueprintDevice = void 0, this.requestedBlueprint = void 0, this.details = void 0, this.managedOnly = !1, this.lifecycle = void 0, this.deviceMatches = [], this.show = "ready", this.loadDevicePanel();
 		} catch {
 			t === this.sequence && (this.show = "error");
 		}
@@ -985,12 +980,12 @@ var Ae = class extends U {
 		}
 	};
 	setPage(e) {
-		this.selection += 1, this.panelOpen += 1, this.embeddedPanel = void 0, this.panelError = !1, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0, this.page = e, this.query = "", this.requestedBlueprint = void 0, this.blueprintDevice = void 0, this.details = void 0, this.lifecycle = void 0, this.blueprintPlan = void 0, this.managedOnly = !1, this.device = void 0, this.deviceMatches = [], e === "panel" && this.devicePanel && this.openDevicePanel(this.devicePanel);
+		this.selection += 1, this.panelOpen += 1, this.embeddedPanel = void 0, this.panelError = !1, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0, this.page = e, this.query = "", this.requestedBlueprint = void 0, this.blueprintDevice = void 0, this.details = void 0, this.lifecycle = void 0, this.managedOnly = !1, this.device = void 0, this.deviceMatches = [], e === "panel" && this.devicePanel && this.openDevicePanel(this.devicePanel);
 	}
 	async changeQuirk(e) {
 		if (!this.hass || !this.quirk || this.quirkWorking) return;
-		let t = this.selection, n = this.quirkPlan, r = this.quirk.operation_id;
-		if ((e !== "confirm" || n) && (e !== "verify" && n !== "rollback" || r)) {
+		let t = this.selection, n = this.quirkPlan;
+		if (e !== "confirm" || n) {
 			this.quirkWorking = !0, this.quirkError = void 0;
 			try {
 				if (e === "install" || e === "update" || e === "remove") {
@@ -998,11 +993,15 @@ var Ae = class extends U {
 					t === this.selection && (this.quirkPlan = n);
 					return;
 				}
-				let i = e === "confirm" && n && n !== "rollback" ? await Z(this.hass, "approve_quirk", K, { plan_id: n.plan_id }) : await Z(this.hass, e === "verify" ? "verify_quirk" : "rollback_quirk", K, { operation_id: r });
+				let r = await Z(this.hass, "approve_quirk", K, { plan_id: n.plan_id });
 				if (t !== this.selection) return;
-				this.quirk = i.quirk ?? void 0, this.quirkPlan = void 0, this.quirk || this.setPage("devices");
+				this.quirk = r.quirk ?? void 0, this.quirkPlan = void 0, this.quirk || this.setPage("devices");
 			} catch (e) {
-				t === this.selection && (this.quirkPlan = void 0, this.quirkError = X(e) === "verification_pending" ? "quirkPending" : "quirkFailed");
+				if (t === this.selection) {
+					this.quirkPlan = void 0;
+					let t = X(e);
+					this.quirkError = t === "custom_quirk_conflict" || t === "built_in_quirk_conflict" ? "quirkConflict" : "quirkFailed";
+				}
 			} finally {
 				t === this.selection && (this.quirkWorking = !1);
 			}
@@ -1011,39 +1010,27 @@ var Ae = class extends U {
 	renderQuirk() {
 		let e = this.quirk;
 		if (!e) return null;
-		let t = this.text, n = this.quirkPlan, r = e.state === "idle" && !n, i = e.state === "restart_required" || e.state === "rollback_restart_required", a = {
+		let t = this.text, n = this.quirkPlan, r = e.state === "idle" && !n, i = {
 			install: t.quirkInstall,
 			update: t.quirkUpdate,
 			remove: t.quirkRemove
-		};
-		return N`
+		}, a = !!e.installed_version;
+		return M`
       <section aria-label=${t.quirks}>
         <h2>${e.extension_id}</h2>
         <dl class="facts">
           <div><dt>${t.quirkDevice}</dt><dd>${e.device_model} · ${e.device_id}</dd></div>
-          <div><dt>${t.installedVersion}</dt><dd>${e.installed_version ?? t.quirkNotInstalled}</dd></div>
-          <div><dt>${t.version}</dt><dd>${e.available_version}</dd></div>
+          <div><dt>${t.quirkInstalledVersion}</dt><dd>${a ? t.installed : t.quirkNotInstalled}</dd></div>
         </dl>
-        <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : i ? t.quirkRestart : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : ""}</p>
+        <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : ""}</p>
         <div class="actions">
-          ${r && !e.installed_version ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
-          ${r && e.update_available ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
-          ${r && e.installed_version ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
-          ${!n && i ? N`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("verify")}>${t.quirkVerify}</button>` : null}
-          ${!n && (e.state === "restart_required" || e.state === "recovery_required") ? N`
-            <button ?disabled=${this.quirkWorking} @click=${() => {
-			this.quirkPlan = "rollback";
-		}}>${t.quirkRollback}</button>
-          ` : null}
+          ${r && !a ? M`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
+          ${r && a && e.update_available ? M`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
+          ${r && a ? M`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
         </div>
-        ${n ? N`
+        ${n ? M`
           <aside>
-            <h3>${t.quirkReview}</h3>
-            ${n === "rollback" ? N`<p>${t.quirkRestoring}</p>` : N`
-              <p>${a[n.action]} · ${n.version}</p>
-              <dl class="facts"><div><dt>${t.digest}</dt><dd>${n.sha256}</dd></div></dl>
-            `}
-            <p>${t.quirkRestart}</p>
+            <h3>${i[n.action]}</h3>
             <button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("confirm")}>${t.approve}</button>
             <button ?disabled=${this.quirkWorking} @click=${() => {
 			this.quirkPlan = void 0;
@@ -1067,7 +1054,7 @@ var Ae = class extends U {
 	async openBlueprint(e, t) {
 		if (!this.hass) return;
 		let n = ++this.selection;
-		this.page = "blueprints", this.requestedBlueprint = e.id, this.blueprintDevice = t, this.details = void 0, this.lifecycle = void 0, this.blueprintPlan = void 0, this.managedOnly = !1, this.announcement = void 0;
+		this.page = "blueprints", this.requestedBlueprint = e.id, this.blueprintDevice = t, this.details = void 0, this.lifecycle = void 0, this.managedOnly = !1, this.announcement = void 0;
 		try {
 			let r = await Z(this.hass, "get_extension", we, {
 				extension_id: e.id,
@@ -1090,7 +1077,7 @@ var Ae = class extends U {
 		}
 		if (!this.hass) return;
 		let n = ++this.selection;
-		this.requestedBlueprint = e, this.details = void 0, this.blueprintPlan = void 0, this.lifecycle = void 0, this.managedOnly = !0;
+		this.requestedBlueprint = e, this.details = void 0, this.lifecycle = void 0, this.managedOnly = !0;
 		try {
 			let t = await Z(this.hass, "get_blueprint_lifecycle", Y, { extension_id: e });
 			n === this.selection && (this.lifecycle = t);
@@ -1098,86 +1085,40 @@ var Ae = class extends U {
 			n === this.selection && this.showBlueprintError(e);
 		}
 	}
-	async prepareBlueprint(e) {
-		if (!this.hass || !this.requestedBlueprint || this.blueprintBusy) return;
-		let t = this.selection;
-		this.blueprintBusy = !0, this.announcement = void 0;
-		try {
-			let n = await Z(this.hass, "prepare_blueprint", Ee, {
-				extension_id: this.requestedBlueprint,
-				action: e
-			});
-			t === this.selection && (this.blueprintPlan = n);
-		} catch (e) {
-			t === this.selection && this.showBlueprintError(e);
-		} finally {
-			this.blueprintBusy = !1;
-		}
-	}
-	async approveBlueprint() {
-		let e = this.hass, t = this.blueprintPlan, n = this.requestedBlueprint;
-		if (!e || !n || this.blueprintBusy || !t) return;
-		let r = this.selection;
-		this.blueprintBusy = !0, this.announcement = void 0;
-		try {
-			let i = await Z(e, "approve_blueprint", De, {
-				plan_id: t.plan_id,
-				idempotency_key: Array.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(16)), (e) => e.toString(16).padStart(2, "0")).join("")
-			});
-			if (r !== this.selection) return;
-			this.blueprintPlan = void 0, this.announcement = {
-				succeeded: "blueprintSucceeded",
-				failed: "blueprintFailed",
-				rolled_back: "blueprintRolledBack",
-				recovery_required: "blueprintFailed"
-			}[i.state];
-			let [a, o] = await Promise.all([Z(e, "get_blueprint_lifecycle", Y, { extension_id: n }), Z(e, "list_blueprint_installations", Te)]);
-			r === this.selection && (this.lifecycle = a, this.installed = o.items);
-		} catch (e) {
-			r === this.selection && (this.blueprintPlan = void 0, this.showBlueprintError(e));
-		} finally {
-			this.blueprintBusy = !1;
+	openOfficialImport() {
+		let e = this.lifecycle?.source_url;
+		if (e && !this.blueprintBusy) {
+			this.announcement = void 0;
+			try {
+				Ee(e);
+			} catch {
+				this.announcement = "blueprintFailed";
+			}
 		}
 	}
 	showBlueprintError(e) {
 		let t = X(e);
-		this.announcement = t === "blueprint_in_use" ? "blueprintInUse" : t === "stale_catalog" ? "blueprintStale" : t === "plan_changed" || t === "plan_expired" ? "blueprintPlanChanged" : t === "remove_in_settings" ? "removeInSettings" : "blueprintFailed";
+		this.announcement = t === "stale_catalog" ? "blueprintStale" : t === "remove_in_settings" ? "removeInSettings" : "blueprintFailed";
 	}
 	blueprintActions(e) {
-		let t = this.lifecycle, n = this.blueprintPlan, r = this.text;
-		if (!t) return null;
-		if (n) return N`
-      <h3>${r.approval}</h3>
-      <p class="muted">${n.target}</p>
-      ${n.reload_automations ? N`<p>${r.reloadWarning}</p>` : null}
+		let t = this.lifecycle, n = this.text;
+		return t ? t.imported ? M`<p class="muted">${n.updateInSettings}</p>` : this.catalog?.freshness === "fresh" && !e?.test_only && t.source_url ? M`
       <p class="actions">
-        <button ?disabled=${this.blueprintBusy} @click=${() => this.approveBlueprint()}>${r.approve}</button>
-        <button ?disabled=${this.blueprintBusy} @click=${() => {
-			this.blueprintPlan = void 0;
-		}}>${r.cancel}</button>
-      </p>`;
-		let i = this.catalog?.freshness === "fresh" && !e?.test_only;
-		return N`
-      ${t.imported ? N`<p class="muted">${r.removeHint}</p>` : null}
-      <p class="actions">
-        ${i ? N`
-          <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint("import")}>
-            ${t.imported ? r.reimport : r.import}
-          </button>` : null}
-      </p>`;
+        <button ?disabled=${this.blueprintBusy} @click=${() => this.openOfficialImport()}>${n.import}</button>
+      </p>` : null : null;
 	}
 	date(e) {
 		return e ? new Date(e).toLocaleString("en") : this.text.notAvailable;
 	}
 	reasons(e) {
 		let t = this.text;
-		return N`<ul class="reasons">${e.map((e) => N`<li>${Object.hasOwn(t, e) ? t[e] : t.unknown}</li>`)}</ul>`;
+		return M`<ul class="reasons">${e.map((e) => M`<li>${Object.hasOwn(t, e) ? t[e] : t.unknown}</li>`)}</ul>`;
 	}
 	deviceDetail() {
 		let e = this.text;
-		if (!this.device) return N`<p class="muted">${e.selectDevice}</p>`;
+		if (!this.device) return M`<p class="muted">${e.selectDevice}</p>`;
 		let t = this.device;
-		return N`
+		return M`
       <h2>${t.name}</h2>
       <dl class="facts">
         <div><dt>${e.model}</dt><dd>${t.model ?? e.unknown}</dd></div>
@@ -1185,8 +1126,8 @@ var Ae = class extends U {
         <div><dt>${e.blueprintCount}</dt><dd>${t.compatible_count}</dd></div>
       </dl>
       <h3>${e.reasons}</h3>${this.reasons(t.reasons)}
-      ${this.deviceMatches.length ? N`<h3>${e.deviceBlueprints}</h3>
-        <ul class="entries">${this.deviceMatches.map((e) => N`
+      ${this.deviceMatches.length ? M`<h3>${e.deviceBlueprints}</h3>
+        <ul class="entries">${this.deviceMatches.map((e) => M`
           <li><button class="entry" @click=${() => this.openBlueprint(e, t.id)}>
             ${e.name}
           </button></li>`)}</ul>` : null}
@@ -1194,26 +1135,25 @@ var Ae = class extends U {
 	}
 	blueprintDetail() {
 		let e = this.text;
-		if (this.managedOnly) return N`<h2>${this.requestedBlueprint}</h2>${this.blueprintActions()}`;
-		if (!this.details) return N`<p class="muted">${this.requestedBlueprint && !this.announcement ? e.loading : e.selectBlueprint}</p>`;
+		if (this.managedOnly) return M`<h2>${this.requestedBlueprint}</h2>${this.blueprintActions()}`;
+		if (!this.details) return M`<p class="muted">${this.requestedBlueprint && !this.announcement ? e.loading : e.selectBlueprint}</p>`;
 		let t = this.details;
-		return N`
+		return M`
       <h2>${t.name}</h2>
-      ${t.test_only ? N`<div class="fixture">${e.synthetic}</div>` : null}
-      <p>${t.description}</p>
+      ${t.test_only ? M`<div class="fixture">${e.synthetic}</div>` : null}
       <p class="muted">${t.models.join(", ")}</p>
-      ${t.match ? N`<h3>${e[t.match.state]}</h3>${this.reasons(t.match.reasons)}
+      ${t.match ? M`<h3>${e[t.match.state]}</h3>${this.reasons(t.match.reasons)}
         <button @click=${() => this.setPage("blueprints")}>${e.browseAll}</button>` : null}
       ${this.blueprintActions(t)}
     `;
 	}
 	render() {
 		let e = this.text, t = this.catalog, n = this.query.trim().toLowerCase(), r = this.devices.filter((e) => [e.name, e.model ?? ""].some((e) => e.toLowerCase().includes(n))), i = new Set(this.installed.map((e) => e.extension_id)), a = this.blueprints.filter((e) => [e.name, ...e.models].some((e) => e.toLowerCase().includes(n))), o = this.installed.filter((e) => !this.blueprints.some((t) => t.id === e.extension_id) && e.extension_id.toLowerCase().includes(n));
-		return N`
+		return M`
       <main>
         <header>
-          <div><h1>${e.title}</h1>${this.hub && this.show === "ready" ? N`<span class="version">${this.hub.app_version}</span>` : null}</div>
-          ${this.show === "ready" ? N`<div class="actions">
+          <div><h1>${e.title}</h1>${this.hub && this.show === "ready" ? M`<span class="version">${this.hub.app_version}</span>` : null}</div>
+          ${this.show === "ready" ? M`<div class="actions">
             <button ?disabled=${this.refreshing} @click=${this.refresh}>${e.refresh}</button>
             <button @click=${this.download}>${e.download}</button>
           </div>` : null}
@@ -1221,32 +1161,32 @@ var Ae = class extends U {
         <div role="status" class="notice">
           ${this.show === "ready" ? this.refreshing ? e.refreshing : this.announcement ? e[this.announcement] : "" : e[this.show]}
         </div>
-        ${this.show === "error" ? N`<button @click=${this.load}>${e.retry}</button>` : null}
-        ${this.show === "ready" && t ? N`
+        ${this.show === "error" ? M`<button @click=${this.load}>${e.retry}</button>` : null}
+        ${this.show === "ready" && t ? M`
           <section class="catalog" data-state=${t.freshness} aria-live="polite">
             <strong>${e[t.freshness]}</strong>
-            ${t.safe_error ? N`<p>${e.freshnessError}</p>` : null}
+            ${t.safe_error ? M`<p>${e.freshnessError}</p>` : null}
             <div class="catalog-meta">
               <span>${e.lastChecked} ${this.date(t.last_checked_at)}</span>
-              ${t.revision === null ? null : N`<span>${e.revision} ${t.revision}</span>`}
+              ${t.revision === null ? null : M`<span>${e.revision} ${t.revision}</span>`}
             </div>
-            ${this.blueprints.some((e) => e.test_only) ? N`<div class="fixture">${e.synthetic}</div>` : null}
+            ${this.blueprints.some((e) => e.test_only) ? M`<div class="fixture">${e.synthetic}</div>` : null}
           </section>
           <nav aria-label=${e.title}>
             <button aria-pressed=${this.page === "devices"} @click=${() => this.setPage("devices")}>${e.devices}</button>
             <button aria-pressed=${this.page === "blueprints"} @click=${() => this.setPage("blueprints")}>${e.blueprints}</button>
-            ${this.quirk ? N`
+            ${this.quirk ? M`
               <button aria-pressed=${this.page === "quirks"} @click=${() => this.setPage("quirks")}>${e.quirks}</button>
             ` : null}
-            ${this.devicePanel ? N`
+            ${this.devicePanel ? M`
               <button aria-pressed=${this.page === "panel"} @click=${() => this.setPage("panel")}>${e.panel}</button>
             ` : null}
           </nav>
-          ${this.page === "quirks" ? this.renderQuirk() : this.page === "panel" ? N`
+          ${this.page === "quirks" ? this.renderQuirk() : this.page === "panel" ? M`
             <section aria-label=${e.panel}>
-              ${this.embeddedPanel ?? N`<p role="status">${this.panelError ? e.panelError : e.panelLoading}</p>`}
+              ${this.embeddedPanel ?? M`<p role="status">${this.panelError ? e.panelError : e.panelLoading}</p>`}
             </section>
-          ` : N`
+          ` : M`
           <div class="search">
             <label for="query">${this.page === "devices" ? e.deviceSearch : e.blueprintSearch}</label>
             <input id="query" type="search" .value=${this.query}
@@ -1256,23 +1196,23 @@ var Ae = class extends U {
           </div>
           <div class="content">
             <section aria-label=${e[this.page]}>
-              ${this.page === "devices" ? N`
-                ${r.length ? N`<ul class="entries">${r.map((t) => N`
+              ${this.page === "devices" ? M`
+                ${r.length ? M`<ul class="entries">${r.map((t) => M`
                   <li><button class="entry" aria-pressed=${t.id === this.device?.id}
                       @click=${() => this.openDevice(t)}>
                     <span><b>${t.name}</b><span class="muted">${t.model ?? e.unknown} · ${t.integration.toUpperCase()}</span></span>
-                    <span>${t.compatible_count} ${e.extensionCount}${t.update_available ? N` · <em>${e.updateAvailable}</em>` : null}</span>
-                  </button></li>`)}</ul>` : N`<p>${n ? e.noSearch : e.noDevices}</p>`}
-              ` : N`
-                ${a.length ? N`<ul class="entries">${a.map((t) => N`
+                    <span>${t.compatible_count} ${e.extensionCount}${t.update_available ? M` · <em>${e.updateAvailable}</em>` : null}</span>
+                  </button></li>`)}</ul>` : M`<p>${n ? e.noSearch : e.noDevices}</p>`}
+              ` : M`
+                ${a.length ? M`<ul class="entries">${a.map((t) => M`
                   <li><button class="entry" aria-pressed=${t.id === this.requestedBlueprint}
                       @click=${() => this.openBlueprint(t, t.id === this.requestedBlueprint ? this.blueprintDevice : void 0)}>
                     <span><b>${t.name}</b><span class="muted">${t.models.join(", ")}</span></span>
                     <span>${i.has(t.id) ? e.installed : e.available}</span>
-                  </button></li>`)}</ul>` : N`<p>${n ? e.noSearch : e.noBlueprints}</p>`}
-                ${o.length ? N`
+                  </button></li>`)}</ul>` : M`<p>${n ? e.noSearch : e.noBlueprints}</p>`}
+                ${o.length ? M`
                   <h3>${e.installed}</h3>
-                  <ul class="entries">${o.map((t) => N`
+                  <ul class="entries">${o.map((t) => M`
                     <li><button class="entry" aria-pressed=${t.extension_id === this.requestedBlueprint}
                         @click=${() => this.openInstalled(t.extension_id)}>
                       <b>${t.extension_id}</b>
@@ -1288,4 +1228,4 @@ var Ae = class extends U {
     `;
 	}
 };
-customElements.get("sonoff-device-hub") || customElements.define("sonoff-device-hub", Ae);
+customElements.get("sonoff-device-hub") || customElements.define("sonoff-device-hub", ke);

@@ -155,6 +155,9 @@ class Runtime:
         )
         self.events.record("quirk_bound")
         _LOGGER.debug("Bound reviewed quirk %s to device %s", extension_id, device_id)
+        # HA restart reloads Hub; settle staged install/update/remove without a Verify click.
+        if await self.quirks.async_settle_after_restart():
+            self.events.record("quirk_transition")
 
     def attach_device_panel(self, mount: DevicePanelMount) -> None:
         """Expose a reviewed local mount to this Hub entry and notify open panels."""

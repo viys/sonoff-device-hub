@@ -212,7 +212,8 @@ def build_view(
         extensions.append(summary)
         details[identity] = {
             **summary,
-            "description": f"Curated SONOFF blueprint: {relative}",
+            # Filled on get_extension via HA-style URL preview (not stored in catalog).
+            "description": "",
             "device_ids": device_ids,
         }
 

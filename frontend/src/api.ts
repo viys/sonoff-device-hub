@@ -38,6 +38,7 @@ export interface QuirkStatus {
   device_model: string;
   state: "idle" | "restart_required" | "rollback_restart_required" | "recovery_required" | "busy";
   operation_id: string | null;
+  pending_action: QuirkAction | null;
 }
 export interface QuirkPlan {
   plan_id: string;
@@ -79,7 +80,6 @@ export interface BlueprintDetail extends Blueprint {
   description: string;
   match?: { state: MatchState; reasons: string[] };
 }
-export type BlueprintAction = "import";
 export interface BlueprintLifecycleStatus {
   imported: boolean;
   path: string | null;
@@ -89,21 +89,6 @@ export interface BlueprintLifecycleStatus {
 export interface InstalledBlueprint {
   extension_id: string;
   imported?: boolean;
-}
-export interface BlueprintPlan {
-  plan_id: string;
-  action: BlueprintAction;
-  extension_id: string;
-  target: string;
-  source_url: string;
-  exists: boolean;
-  sha256: string;
-  references: number;
-  reload_automations: boolean;
-}
-export interface BlueprintResult {
-  operation_id: string;
-  state: "succeeded" | "failed" | "rolled_back" | "recovery_required";
 }
 interface Page<T> {
   items: T[];
@@ -144,20 +129,25 @@ export function isDevicePanel(value: unknown): value is { panel: DevicePanel | n
 export function isQuirkStatus(value: unknown): value is { quirk: QuirkStatus | null } {
   if (!record(value)) return false;
   const item = value.quirk;
+  // Version identity is a git commit (40) or quirk content SHA-256 (64).
+  const version = /^[a-f0-9]{40}([a-f0-9]{24})?$/;
   return item === null || (record(item) && typeof item.extension_id === "string" &&
-    typeof item.available_version === "string" && /^[a-f0-9]{40}$/.test(item.available_version) &&
+    typeof item.available_version === "string" && version.test(item.available_version) &&
     typeof item.legacy_installed === "boolean" && typeof item.update_available === "boolean" &&
     typeof item.device_id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(item.device_id) &&
     typeof item.device_model === "string" && item.device_model.length > 0 &&
-    (item.installed_version === null || typeof item.installed_version === "string") &&
+    (item.installed_version === null || (typeof item.installed_version === "string" &&
+      version.test(item.installed_version))) &&
     ["idle", "restart_required", "rollback_restart_required", "recovery_required", "busy"].includes(String(item.state)) &&
-    (item.operation_id === null || (typeof item.operation_id === "string" && /^[a-f0-9]{32}$/.test(item.operation_id))));
+    (item.operation_id === null || (typeof item.operation_id === "string" && /^[a-f0-9]{32}$/.test(item.operation_id))) &&
+    (item.pending_action === null || ["install", "update", "remove"].includes(String(item.pending_action))));
 }
 
 /** Accept only a known action and the exact artifact displayed for approval. */
 export function isQuirkPlan(value: unknown): value is QuirkPlan {
   return record(value) && typeof value.plan_id === "string" && /^[a-f0-9]{32}$/.test(value.plan_id) &&
-    ["install", "update", "remove"].includes(String(value.action)) && typeof value.version === "string" &&
+    ["install", "update", "remove"].includes(String(value.action)) &&
+    typeof value.version === "string" && /^[a-f0-9]{40}([a-f0-9]{24})?$/.test(value.version) &&
     typeof value.sha256 === "string" && /^[a-f0-9]{64}$/.test(value.sha256) && value.restart_required === true;
 }
 
@@ -216,25 +206,20 @@ export function isInstalledBlueprints(value: unknown): value is { items: Install
       (item.imported === undefined || typeof item.imported === "boolean"));
 }
 
-/** Require a concrete target and digest for the explicit approval view. */
-export function isBlueprintPlan(value: unknown): value is BlueprintPlan {
-  return record(value) && typeof value.plan_id === "string" && /^[a-f0-9]{32}$/.test(value.plan_id) &&
-    value.action === "import" &&
-    typeof value.extension_id === "string" && typeof value.target === "string" &&
-    typeof value.source_url === "string" && typeof value.exists === "boolean" &&
-    typeof value.sha256 === "string" && /^[a-f0-9]{64}$/.test(value.sha256) &&
-    Number.isSafeInteger(value.references) && typeof value.reload_automations === "boolean";
-}
-
-/** Reject responses with an indeterminate operation outcome. */
-export function isBlueprintResult(value: unknown): value is BlueprintResult {
-  return record(value) && typeof value.operation_id === "string" && typeof value.state === "string" &&
-    ["succeeded", "failed", "rolled_back", "recovery_required"].includes(value.state);
-}
-
 /** Read a machine-safe HA error code without displaying native error text. */
 export function errorCode(value: unknown): string | undefined {
   return record(value) && typeof value.code === "string" ? value.code : undefined;
+}
+
+/** Open Settings → Blueprints import dialog with the catalog URL already filled. */
+export function openHaBlueprintImport(url: string): void {
+  const path = `/config/blueprint/dashboard/import?blueprint_url=${encodeURIComponent(url)}`;
+  window.history.pushState(null, "", path);
+  window.dispatchEvent(new CustomEvent("location-changed", {
+    detail: { replace: false },
+    bubbles: true,
+    composed: true,
+  }));
 }
 
 /** Request one operation and use only its validated response. */

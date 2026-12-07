@@ -215,15 +215,23 @@ class QuirkLifecycle:
                 operation_id = pending["id"]
             else:
                 state = "busy"
+        pending_action = None
+        if operation_id is not None and pending is not None and pending.get("extension_id") == candidate.extension_id:
+            pending_action = pending.get("action")
         return {
             "extension_id": candidate.extension_id, "available_version": candidate.commit,
-            "installed_version": (installed.get("commit") or installed["version"]) if installed else None,
-            "legacy_installed": installed is not None and "commit" not in installed,
-            "update_available": installed is not None and quirk_update_available(
-                installed.get("publication_sequence"), installed["digest"], candidate.publication_sequence,
-                candidate.artifact_digest,
+            "installed_version": (
+                (installed.get("commit") or installed["version"]) if installed else None
             ),
-            "state": state, "operation_id": operation_id,
+            "legacy_installed": installed is not None and "commit" not in installed,
+            "update_available": (
+                installed is not None
+                and quirk_update_available(
+                    installed.get("publication_sequence"), installed["digest"],
+                    candidate.publication_sequence, candidate.artifact_digest,
+                )
+            ),
+            "state": state, "operation_id": operation_id, "pending_action": pending_action,
             "device_id": binding.device_id, "device_model": candidate.target.model,
         }
 
@@ -330,7 +338,12 @@ class QuirkLifecycle:
                 pending["state"] = "recovery_required"
                 await self._save(state)
                 raise QuirkPreflightError("recovery_required") from None
-            pending["state"] = "restart_required"
+            # Hub tracks the quirk file immediately. Do not gate UI on HA/ZHA reload.
+            if after is None:
+                state["installed"].pop(plan.extension_id, None)
+            else:
+                state["installed"][plan.extension_id] = after
+            state["pending"] = None
             await self._save(state)
             return self.status()
 
@@ -368,15 +381,46 @@ class QuirkLifecycle:
             await self._save(state)
             return {"state": "verified"}
 
+    async def async_settle_after_restart(self) -> bool:
+        """Clear leftover restart_required journals from older Hub builds without waiting on ZHA."""
+        return await self._async_finalize_restart_pending()
+
+    async def async_auto_verify(self, owner: str, binding: ReviewedQuirkBinding) -> dict:
+        """Drop legacy restart gates, then describe from the install journal."""
+        await self._async_finalize_restart_pending()
+        return self.describe(owner, binding)
+
+    async def _async_finalize_restart_pending(self) -> bool:
+        """Apply the journaled file result and clear restart_required / rollback_restart_required."""
+        async with self._lock:
+            state = self._current()
+            pending = state["pending"]
+            if pending is None or pending["state"] not in {"restart_required", "rollback_restart_required"}:
+                return False
+            before, after = pending["before"], pending["after"]
+            desired = before if pending["state"] == "rollback_restart_required" else after
+            if desired is None:
+                state["installed"].pop(pending["extension_id"], None)
+            else:
+                state["installed"][pending["extension_id"]] = desired
+            state["pending"] = None
+            await self._save(state)
+            return True
+
     @staticmethod
     def _verify(extension_id: str, desired: dict | None, displaced: dict | None, observation: QuirkObservation) -> None:
-        """Check both the selected files and the adapter's live activation evidence."""
+        """Check Hub-owned files and that ZHA is not still applying the displaced Hub quirk."""
+        displaced_path = None
         if displaced is not None:
             old = QuirkFile(Path(displaced["directory"]), extension_id, displaced["digest"])
             if old.read() is not None:
                 raise QuirkPreflightError("verification_pending")
+            displaced_path = str(old.path)
         if desired is None:
-            if observation.selected_source is not None or observation.active_source is not None:
+            # Removal only needs the Hub file gone and unloaded — another quirk may still match.
+            if displaced_path is not None and (
+                observation.selected_source == displaced_path or observation.active_source == displaced_path
+            ):
                 raise QuirkPreflightError("verification_pending")
             return
         file = QuirkFile(Path(desired["directory"]), extension_id, desired["digest"])

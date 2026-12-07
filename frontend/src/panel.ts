@@ -1,11 +1,12 @@
 import { LitElement, css, html, type PropertyValues } from "lit";
 
 import {
-  call, errorCode, isBlueprint, isBlueprintDetail, isBlueprintLifecycle, isBlueprintPlan, isBlueprintResult,
+  call, errorCode, isBlueprint, isBlueprintDetail, isBlueprintLifecycle,
   isCatalog, isDevice, isDevicePanel, isHubStatus, isInstalledBlueprints, isQuirkPlan, isQuirkStatus, list,
-  type Blueprint, type BlueprintAction, type BlueprintDetail, type BlueprintLifecycleStatus, type BlueprintPlan,
-  type Catalog, type Connection, type Device, type DevicePanel,
-  type HomeAssistant, type HubStatus, type InstalledBlueprint, type QuirkAction, type QuirkPlan, type QuirkStatus,
+  openHaBlueprintImport,
+  type Blueprint, type BlueprintDetail, type BlueprintLifecycleStatus, type Catalog, type Connection,
+  type Device, type DevicePanel, type HomeAssistant, type HubStatus,
+  type InstalledBlueprint, type QuirkPlan, type QuirkStatus,
 } from "./api";
 import { labelsFor, type Label } from "./strings";
 
@@ -29,7 +30,7 @@ class DeviceHubPanel extends LitElement {
     device: { state: true }, details: { state: true }, deviceMatches: { state: true },
     requestedBlueprint: { state: true }, blueprintDevice: { state: true },
     announcement: { state: true }, refreshing: { state: true },
-    lifecycle: { state: true }, blueprintPlan: { state: true }, blueprintBusy: { state: true },
+    lifecycle: { state: true }, blueprintBusy: { state: true },
     installed: { state: true }, managedOnly: { state: true },
     devicePanel: { state: true }, embeddedPanel: { state: true }, panelError: { state: true },
     quirk: { state: true }, quirkPlan: { state: true }, quirkWorking: { state: true }, quirkError: { state: true },
@@ -115,6 +116,13 @@ class DeviceHubPanel extends LitElement {
     .entry span, aside, dd { min-width: 0; overflow-wrap: anywhere; }
     aside { padding: 1rem; border: 1px solid var(--hub-edge); border-radius: 0.6rem; background: var(--hub-surface); }
     aside p { margin-block: 0.65rem; }
+    aside h2 { margin-bottom: 0.35rem; }
+    aside .description {
+      margin-block: 0.85rem 1rem;
+      font-size: 1.05rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+    }
     .facts div { padding-block: 0.35rem; border-bottom: 1px solid var(--hub-edge); }
     dd { margin: 0; }
     dt { font-size: 0.85rem; }
@@ -140,7 +148,6 @@ class DeviceHubPanel extends LitElement {
   declare private announcement?: Label;
   declare private refreshing: boolean;
   declare private lifecycle?: BlueprintLifecycleStatus;
-  declare private blueprintPlan?: BlueprintPlan;
   declare private blueprintBusy: boolean;
   declare private installed: InstalledBlueprint[];
   declare private managedOnly: boolean;
@@ -148,7 +155,7 @@ class DeviceHubPanel extends LitElement {
   declare private embeddedPanel?: EmbeddedPanel;
   declare private panelError: boolean;
   declare private quirk?: QuirkStatus;
-  declare private quirkPlan?: QuirkPlan | "rollback";
+  declare private quirkPlan?: QuirkPlan;
   declare private quirkWorking: boolean;
   declare private quirkError?: Label;
   private connection?: Connection;
@@ -281,7 +288,6 @@ class DeviceHubPanel extends LitElement {
       this.details = undefined;
       this.managedOnly = false;
       this.lifecycle = undefined;
-      this.blueprintPlan = undefined;
       this.deviceMatches = [];
       this.show = "ready";
       void this.loadDevicePanel();
@@ -403,20 +409,18 @@ class DeviceHubPanel extends LitElement {
     this.blueprintDevice = undefined;
     this.details = undefined;
     this.lifecycle = undefined;
-    this.blueprintPlan = undefined;
     this.managedOnly = false;
     this.device = undefined;
     this.deviceMatches = [];
     if (page === "panel" && this.devicePanel) void this.openDevicePanel(this.devicePanel);
   }
 
-  /** Review exact bytes before approving, or verify and recover a durable pending change. */
-  private async changeQuirk(action: QuirkAction | "confirm" | "verify") {
+  /** Install / Update / Uninstall from file presence — no backup, no restart gate for Hub UI. */
+  private async changeQuirk(action: "install" | "update" | "remove" | "confirm") {
     if (!this.hass || !this.quirk || this.quirkWorking) return;
     const selection = this.selection;
     const plan = this.quirkPlan;
-    const operation = this.quirk.operation_id;
-    if ((action === "confirm" && !plan) || ((action === "verify" || plan === "rollback") && !operation)) return;
+    if (action === "confirm" && !plan) return;
     this.quirkWorking = true;
     this.quirkError = undefined;
     try {
@@ -425,10 +429,7 @@ class DeviceHubPanel extends LitElement {
         if (selection === this.selection) this.quirkPlan = response;
         return;
       }
-      const response = action === "confirm" && plan && plan !== "rollback" ?
-        await call(this.hass, "approve_quirk", isQuirkStatus, { plan_id: plan.plan_id }) :
-        await call(this.hass, action === "verify" ? "verify_quirk" : "rollback_quirk",
-          isQuirkStatus, { operation_id: operation });
+      const response = await call(this.hass, "approve_quirk", isQuirkStatus, { plan_id: plan!.plan_id });
       if (selection !== this.selection) return;
       this.quirk = response.quirk ?? undefined;
       this.quirkPlan = undefined;
@@ -436,54 +437,45 @@ class DeviceHubPanel extends LitElement {
     } catch (error) {
       if (selection === this.selection) {
         this.quirkPlan = undefined;
-        this.quirkError = errorCode(error) === "verification_pending" ? "quirkPending" : "quirkFailed";
+        const code = errorCode(error);
+        this.quirkError = code === "custom_quirk_conflict" || code === "built_in_quirk_conflict" ? "quirkConflict" :
+          "quirkFailed";
       }
     } finally {
       if (selection === this.selection) this.quirkWorking = false;
     }
   }
 
-  /** Present the selected reviewed Quirk, native restart requirement and explicit approvals. */
+  /** Buttons follow Hub install journal: missing → Install; present → Uninstall (+ Update). */
   private renderQuirk() {
     const item = this.quirk;
     if (!item) return null;
     const t = this.text;
     const plan = this.quirkPlan;
     const canStage = item.state === "idle" && !plan;
-    const verify = item.state === "restart_required" || item.state === "rollback_restart_required";
-    const labels = { install: t.quirkInstall, update: t.quirkUpdate, remove: t.quirkRemove };
+    const titles = { install: t.quirkInstall, update: t.quirkUpdate, remove: t.quirkRemove };
+    const present = !!item.installed_version;
     return html`
       <section aria-label=${t.quirks}>
         <h2>${item.extension_id}</h2>
         <dl class="facts">
           <div><dt>${t.quirkDevice}</dt><dd>${item.device_model} · ${item.device_id}</dd></div>
-          <div><dt>${t.installedVersion}</dt><dd>${item.installed_version ?? t.quirkNotInstalled}</dd></div>
-          <div><dt>${t.version}</dt><dd>${item.available_version}</dd></div>
+          <div><dt>${t.quirkInstalledVersion}</dt><dd>${present ? t.installed : t.quirkNotInstalled}</dd></div>
         </dl>
-        <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : verify ? t.quirkRestart :
+        <p role="status" class="notice">${this.quirkError ? t[this.quirkError] :
           item.state === "recovery_required" ? t.quirkRecovery : item.state === "busy" ? t.quirkBusy :
           item.legacy_installed ? t.quirkLegacy : ""}</p>
         <div class="actions">
-          ${canStage && !item.installed_version ?
+          ${canStage && !present ?
             html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
-          ${canStage && item.update_available ?
+          ${canStage && present && item.update_available ?
             html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
-          ${canStage && item.installed_version ?
+          ${canStage && present ?
             html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
-          ${!plan && verify ?
-            html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("verify")}>${t.quirkVerify}</button>` : null}
-          ${!plan && (item.state === "restart_required" || item.state === "recovery_required") ? html`
-            <button ?disabled=${this.quirkWorking} @click=${() => { this.quirkPlan = "rollback"; }}>${t.quirkRollback}</button>
-          ` : null}
         </div>
         ${plan ? html`
           <aside>
-            <h3>${t.quirkReview}</h3>
-            ${plan === "rollback" ? html`<p>${t.quirkRestoring}</p>` : html`
-              <p>${labels[plan.action]} · ${plan.version}</p>
-              <dl class="facts"><div><dt>${t.digest}</dt><dd>${plan.sha256}</dd></div></dl>
-            `}
-            <p>${t.quirkRestart}</p>
+            <h3>${titles[plan.action]}</h3>
             <button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("confirm")}>${t.approve}</button>
             <button ?disabled=${this.quirkWorking} @click=${() => { this.quirkPlan = undefined; }}>${t.cancel}</button>
           </aside>
@@ -519,7 +511,6 @@ class DeviceHubPanel extends LitElement {
     this.blueprintDevice = deviceId;
     this.details = undefined;
     this.lifecycle = undefined;
-    this.blueprintPlan = undefined;
     this.managedOnly = false;
     this.announcement = undefined;
     try {
@@ -548,7 +539,6 @@ class DeviceHubPanel extends LitElement {
     const selection = ++this.selection;
     this.requestedBlueprint = extensionId;
     this.details = undefined;
-    this.blueprintPlan = undefined;
     this.lifecycle = undefined;
     this.managedOnly = true;
     try {
@@ -559,94 +549,36 @@ class DeviceHubPanel extends LitElement {
     }
   }
 
-  /** Ask the backend for an expiring plan and display it before any action. */
-  private async prepareBlueprint(action: BlueprintAction) {
-    if (!this.hass || !this.requestedBlueprint || this.blueprintBusy) return;
-    const selection = this.selection;
-    this.blueprintBusy = true;
+  /** Hand off to HA's official import dialog with the catalog URL prefilled. */
+  private openOfficialImport() {
+    const url = this.lifecycle?.source_url;
+    if (!url || this.blueprintBusy) return;
     this.announcement = undefined;
     try {
-      const plan = await call(this.hass, "prepare_blueprint", isBlueprintPlan, {
-        extension_id: this.requestedBlueprint, action,
-      });
-      if (selection === this.selection) this.blueprintPlan = plan;
-    } catch (error) {
-      if (selection === this.selection) this.showBlueprintError(error);
-    } finally {
-      this.blueprintBusy = false;
+      openHaBlueprintImport(url);
+    } catch {
+      this.announcement = "blueprintFailed";
     }
   }
 
-  /** Run the approved native import once and refresh presence afterward. */
-  private async approveBlueprint() {
-    const hass = this.hass;
-    const plan = this.blueprintPlan;
-    const extensionId = this.requestedBlueprint;
-    if (!hass || !extensionId || this.blueprintBusy || !plan) return;
-    const selection = this.selection;
-    this.blueprintBusy = true;
-    this.announcement = undefined;
-    try {
-      const result = await call(hass, "approve_blueprint", isBlueprintResult, {
-        plan_id: plan.plan_id, idempotency_key: Array.from(crypto.getRandomValues(new Uint8Array(16)),
-          (byte) => byte.toString(16).padStart(2, "0")).join(""),
-      });
-      if (selection !== this.selection) return;
-      this.blueprintPlan = undefined;
-      this.announcement = ({
-        succeeded: "blueprintSucceeded", failed: "blueprintFailed",
-        rolled_back: "blueprintRolledBack", recovery_required: "blueprintFailed",
-      } as const)[result.state];
-      const [status, installed] = await Promise.all([
-        call(hass, "get_blueprint_lifecycle", isBlueprintLifecycle, { extension_id: extensionId }),
-        call(hass, "list_blueprint_installations", isInstalledBlueprints),
-      ]);
-      if (selection === this.selection) {
-        this.lifecycle = status;
-        this.installed = installed.items;
-      }
-    } catch (error) {
-      if (selection === this.selection) {
-        this.blueprintPlan = undefined;
-        this.showBlueprintError(error);
-      }
-    } finally {
-      this.blueprintBusy = false;
-    }
-  }
-
-  /** Translate lifecycle failure codes without displaying backend exception text. */
+  /** Translate failure codes without displaying backend exception text. */
   private showBlueprintError(error: unknown) {
     const code = errorCode(error);
-    this.announcement = code === "blueprint_in_use" ? "blueprintInUse" :
-      code === "stale_catalog" ? "blueprintStale" :
-      code === "plan_changed" || code === "plan_expired" ? "blueprintPlanChanged" :
+    this.announcement = code === "stale_catalog" ? "blueprintStale" :
       code === "remove_in_settings" ? "removeInSettings" : "blueprintFailed";
   }
 
-  /** Render import / Re-import actions and the plan awaiting consent. */
+  /** First-time import only; updates stay in HA's Blueprints UI. */
   private blueprintActions(item?: BlueprintDetail) {
     const state = this.lifecycle;
-    const plan = this.blueprintPlan;
     const t = this.text;
     if (!state) return null;
-    if (plan) return html`
-      <h3>${t.approval}</h3>
-      <p class="muted">${plan.target}</p>
-      ${plan.reload_automations ? html`<p>${t.reloadWarning}</p>` : null}
+    if (state.imported) return html`<p class="muted">${t.updateInSettings}</p>`;
+    const canImport = this.catalog?.freshness === "fresh" && !item?.test_only && !!state.source_url;
+    return canImport ? html`
       <p class="actions">
-        <button ?disabled=${this.blueprintBusy} @click=${() => this.approveBlueprint()}>${t.approve}</button>
-        <button ?disabled=${this.blueprintBusy} @click=${() => { this.blueprintPlan = undefined; }}>${t.cancel}</button>
-      </p>`;
-    const canImport = this.catalog?.freshness === "fresh" && !item?.test_only;
-    return html`
-      ${state.imported ? html`<p class="muted">${t.removeHint}</p>` : null}
-      <p class="actions">
-        ${canImport ? html`
-          <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint("import")}>
-            ${state.imported ? t.reimport : t.import}
-          </button>` : null}
-      </p>`;
+        <button ?disabled=${this.blueprintBusy} @click=${() => this.openOfficialImport()}>${t.import}</button>
+      </p>` : null;
   }
 
   /** Format catalog dates in English. */
@@ -692,7 +624,6 @@ class DeviceHubPanel extends LitElement {
     return html`
       <h2>${item.name}</h2>
       ${item.test_only ? html`<div class="fixture">${t.synthetic}</div>` : null}
-      <p>${item.description}</p>
       <p class="muted">${item.models.join(", ")}</p>
       ${item.match ? html`<h3>${t[item.match.state]}</h3>${this.reasons(item.match.reasons)}
         <button @click=${() => this.setPage("blueprints")}>${t.browseAll}</button>` : null}

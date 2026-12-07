@@ -186,6 +186,7 @@ async def _quirk(runtime: Runtime, owner: str, suffix: str, msg: dict) -> dict:
                                                  candidate if action != "remove" else None)
         case "approve_quirk":
             await lifecycle.async_approve(owner, msg["plan_id"], binding=binding)
+            return {"quirk": lifecycle.describe(owner, binding)}
         case "verify_quirk" | "rollback_quirk":
             operation_id = msg["operation_id"]
             if lifecycle.describe(owner, binding)["operation_id"] != operation_id:
@@ -194,6 +195,10 @@ async def _quirk(runtime: Runtime, owner: str, suffix: str, msg: dict) -> dict:
                 await lifecycle.async_verify(owner, operation_id)
             else:
                 await lifecycle.async_rollback(owner, operation_id)
+            return {"quirk": lifecycle.describe(owner, binding)}
+        case "get_quirk":
+            # Finish any leftover pre-finalize pending from older Hub builds.
+            return {"quirk": await lifecycle.async_auto_verify(owner, binding)}
     return {"quirk": lifecycle.describe(owner, binding)}
 
 
