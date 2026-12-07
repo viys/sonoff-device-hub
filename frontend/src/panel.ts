@@ -624,7 +624,7 @@ class DeviceHubPanel extends LitElement {
       code === "remove_in_settings" ? "removeInSettings" : "blueprintFailed";
   }
 
-  /** Render import/override actions and the plan awaiting consent. */
+  /** Render import / Re-import actions and the plan awaiting consent. */
   private blueprintActions(item?: BlueprintDetail) {
     const state = this.lifecycle;
     const plan = this.blueprintPlan;
@@ -632,13 +632,7 @@ class DeviceHubPanel extends LitElement {
     if (!state) return null;
     if (plan) return html`
       <h3>${t.approval}</h3>
-      <dl class="facts">
-        <div><dt>${plan.exists ? t.override : t.import}</dt><dd>${plan.exists ? t.override : t.import}</dd></div>
-        <div><dt>${t.blueprintTarget}</dt><dd>${plan.target}</dd></div>
-        <div><dt>${t.sourceUrl}</dt><dd>${plan.source_url}</dd></div>
-        <div><dt>${t.digest}</dt><dd>${plan.sha256}</dd></div>
-        <div><dt>${t.references}</dt><dd>${plan.references}</dd></div>
-      </dl>
+      <p class="muted">${plan.target}</p>
       ${plan.reload_automations ? html`<p>${t.reloadWarning}</p>` : null}
       <p class="actions">
         <button ?disabled=${this.blueprintBusy} @click=${() => this.approveBlueprint()}>${t.approve}</button>
@@ -646,13 +640,11 @@ class DeviceHubPanel extends LitElement {
       </p>`;
     const canImport = this.catalog?.freshness === "fresh" && !item?.test_only;
     return html`
-      ${state.imported && state.path ? html`<p>${t.installedVersion} ${state.path}</p>` : null}
-      ${state.source_url ? html`<p class="muted">${t.sourceUrl}: ${state.source_url}</p>` : null}
-      ${state.imported ? html`<p>${t.removeHint}</p>` : null}
+      ${state.imported ? html`<p class="muted">${t.removeHint}</p>` : null}
       <p class="actions">
         ${canImport ? html`
           <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint("import")}>
-            ${state.imported ? t.override : t.import}
+            ${state.imported ? t.reimport : t.import}
           </button>` : null}
       </p>`;
   }
@@ -691,7 +683,7 @@ class DeviceHubPanel extends LitElement {
     `;
   }
 
-  /** Render inert catalog copy and matching details, without installer controls. */
+  /** Render catalog copy and import actions for one blueprint. */
   private blueprintDetail() {
     const t = this.text;
     if (this.managedOnly) return html`<h2>${this.requestedBlueprint}</h2>${this.blueprintActions()}`;
@@ -701,10 +693,7 @@ class DeviceHubPanel extends LitElement {
       <h2>${item.name}</h2>
       ${item.test_only ? html`<div class="fixture">${t.synthetic}</div>` : null}
       <p>${item.description}</p>
-      <dl class="facts">
-        <div><dt>${t.version}</dt><dd>${item.selection.version ?? t[item.selection.state]}</dd></div>
-        <div><dt>${t.models}</dt><dd>${item.models.join(", ")}</dd></div>
-      </dl>
+      <p class="muted">${item.models.join(", ")}</p>
       ${item.match ? html`<h3>${t[item.match.state]}</h3>${this.reasons(item.match.reasons)}
         <button @click=${() => this.setPage("blueprints")}>${t.browseAll}</button>` : null}
       ${this.blueprintActions(item)}
@@ -718,9 +707,13 @@ class DeviceHubPanel extends LitElement {
     const term = this.query.trim().toLowerCase();
     const deviceRows = this.devices.filter((item) =>
       [item.name, item.model ?? ""].some((text) => text.toLowerCase().includes(term)));
+    const importedIds = new Set(this.installed.map((item) => item.extension_id));
     const blueprintRows = this.blueprints.filter((item) =>
       [item.name, ...item.models].some((text) => text.toLowerCase().includes(term)));
-    const ownedRows = this.installed.filter((item) => item.extension_id.toLowerCase().includes(term));
+    // Orphans only: catalog blueprints already appear once with an Imported badge.
+    const ownedRows = this.installed.filter((item) =>
+      !this.blueprints.some((entry) => entry.id === item.extension_id) &&
+      item.extension_id.toLowerCase().includes(term));
     return html`
       <main>
         <header>
@@ -776,20 +769,20 @@ class DeviceHubPanel extends LitElement {
                     <span>${item.compatible_count} ${t.extensionCount}${item.update_available ? html` · <em>${t.updateAvailable}</em>` : null}</span>
                   </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noDevices}</p>`}
               ` : html`
+                ${blueprintRows.length ? html`<ul class="entries">${blueprintRows.map((item) => html`
+                  <li><button class="entry" aria-pressed=${item.id === this.requestedBlueprint}
+                      @click=${() => this.openBlueprint(item, item.id === this.requestedBlueprint ? this.blueprintDevice : undefined)}>
+                    <span><b>${item.name}</b><span class="muted">${item.models.join(", ")}</span></span>
+                    <span>${importedIds.has(item.id) ? t.installed : t.available}</span>
+                  </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noBlueprints}</p>`}
                 ${ownedRows.length ? html`
                   <h3>${t.installed}</h3>
                   <ul class="entries">${ownedRows.map((item) => html`
                     <li><button class="entry" aria-pressed=${item.extension_id === this.requestedBlueprint}
                         @click=${() => this.openInstalled(item.extension_id)}>
-                      <b>${this.blueprints.find((entry) => entry.id === item.extension_id)?.name ?? item.extension_id}</b>
+                      <b>${item.extension_id}</b>
                       <span>${t.installed}</span>
                     </button></li>`)}</ul>` : null}
-                ${blueprintRows.length ? html`<ul class="entries">${blueprintRows.map((item) => html`
-                  <li><button class="entry" aria-pressed=${item.id === this.requestedBlueprint}
-                      @click=${() => this.openBlueprint(item, item.id === this.requestedBlueprint ? this.blueprintDevice : undefined)}>
-                    <span><b>${item.name}</b><span class="muted">${item.models.join(", ")}</span></span>
-                    <span>${item.selection.version ?? t[item.selection.state]}</span>
-                  </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noBlueprints}</p>`}
               `}
             </section>
             <aside aria-live="polite">${this.page === "devices" ? this.deviceDetail() : this.blueprintDetail()}</aside>

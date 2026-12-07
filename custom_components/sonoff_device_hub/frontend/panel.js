@@ -717,9 +717,9 @@ var Oe = {
 	references: "Existing automation references",
 	sourceUrl: "Source URL",
 	reloadWarning: "Home Assistant will reload automations that already use this blueprint.",
-	import: "Import blueprint",
-	override: "Override blueprint",
-	removeHint: "To remove this blueprint, open Settings → Automations & Scenes → Blueprints.",
+	import: "Import",
+	reimport: "Re-import",
+	removeHint: "Remove in Settings → Automations & Scenes → Blueprints.",
 	removeInSettings: "Remove this blueprint in Home Assistant Blueprint settings.",
 	blueprintSucceeded: "Home Assistant imported the blueprint.",
 	blueprintFailed: "The blueprint import could not be completed.",
@@ -1148,13 +1148,7 @@ var Ae = class extends U {
 		if (!t) return null;
 		if (n) return N`
       <h3>${r.approval}</h3>
-      <dl class="facts">
-        <div><dt>${n.exists ? r.override : r.import}</dt><dd>${n.exists ? r.override : r.import}</dd></div>
-        <div><dt>${r.blueprintTarget}</dt><dd>${n.target}</dd></div>
-        <div><dt>${r.sourceUrl}</dt><dd>${n.source_url}</dd></div>
-        <div><dt>${r.digest}</dt><dd>${n.sha256}</dd></div>
-        <div><dt>${r.references}</dt><dd>${n.references}</dd></div>
-      </dl>
+      <p class="muted">${n.target}</p>
       ${n.reload_automations ? N`<p>${r.reloadWarning}</p>` : null}
       <p class="actions">
         <button ?disabled=${this.blueprintBusy} @click=${() => this.approveBlueprint()}>${r.approve}</button>
@@ -1164,13 +1158,11 @@ var Ae = class extends U {
       </p>`;
 		let i = this.catalog?.freshness === "fresh" && !e?.test_only;
 		return N`
-      ${t.imported && t.path ? N`<p>${r.installedVersion} ${t.path}</p>` : null}
-      ${t.source_url ? N`<p class="muted">${r.sourceUrl}: ${t.source_url}</p>` : null}
-      ${t.imported ? N`<p>${r.removeHint}</p>` : null}
+      ${t.imported ? N`<p class="muted">${r.removeHint}</p>` : null}
       <p class="actions">
         ${i ? N`
           <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint("import")}>
-            ${t.imported ? r.override : r.import}
+            ${t.imported ? r.reimport : r.import}
           </button>` : null}
       </p>`;
 	}
@@ -1209,17 +1201,14 @@ var Ae = class extends U {
       <h2>${t.name}</h2>
       ${t.test_only ? N`<div class="fixture">${e.synthetic}</div>` : null}
       <p>${t.description}</p>
-      <dl class="facts">
-        <div><dt>${e.version}</dt><dd>${t.selection.version ?? e[t.selection.state]}</dd></div>
-        <div><dt>${e.models}</dt><dd>${t.models.join(", ")}</dd></div>
-      </dl>
+      <p class="muted">${t.models.join(", ")}</p>
       ${t.match ? N`<h3>${e[t.match.state]}</h3>${this.reasons(t.match.reasons)}
         <button @click=${() => this.setPage("blueprints")}>${e.browseAll}</button>` : null}
       ${this.blueprintActions(t)}
     `;
 	}
 	render() {
-		let e = this.text, t = this.catalog, n = this.query.trim().toLowerCase(), r = this.devices.filter((e) => [e.name, e.model ?? ""].some((e) => e.toLowerCase().includes(n))), i = this.blueprints.filter((e) => [e.name, ...e.models].some((e) => e.toLowerCase().includes(n))), a = this.installed.filter((e) => e.extension_id.toLowerCase().includes(n));
+		let e = this.text, t = this.catalog, n = this.query.trim().toLowerCase(), r = this.devices.filter((e) => [e.name, e.model ?? ""].some((e) => e.toLowerCase().includes(n))), i = new Set(this.installed.map((e) => e.extension_id)), a = this.blueprints.filter((e) => [e.name, ...e.models].some((e) => e.toLowerCase().includes(n))), o = this.installed.filter((e) => !this.blueprints.some((t) => t.id === e.extension_id) && e.extension_id.toLowerCase().includes(n));
 		return N`
       <main>
         <header>
@@ -1275,20 +1264,20 @@ var Ae = class extends U {
                     <span>${t.compatible_count} ${e.extensionCount}${t.update_available ? N` · <em>${e.updateAvailable}</em>` : null}</span>
                   </button></li>`)}</ul>` : N`<p>${n ? e.noSearch : e.noDevices}</p>`}
               ` : N`
-                ${a.length ? N`
-                  <h3>${e.installed}</h3>
-                  <ul class="entries">${a.map((t) => N`
-                    <li><button class="entry" aria-pressed=${t.extension_id === this.requestedBlueprint}
-                        @click=${() => this.openInstalled(t.extension_id)}>
-                      <b>${this.blueprints.find((e) => e.id === t.extension_id)?.name ?? t.extension_id}</b>
-                      <span>${e.installed}</span>
-                    </button></li>`)}</ul>` : null}
-                ${i.length ? N`<ul class="entries">${i.map((t) => N`
+                ${a.length ? N`<ul class="entries">${a.map((t) => N`
                   <li><button class="entry" aria-pressed=${t.id === this.requestedBlueprint}
                       @click=${() => this.openBlueprint(t, t.id === this.requestedBlueprint ? this.blueprintDevice : void 0)}>
                     <span><b>${t.name}</b><span class="muted">${t.models.join(", ")}</span></span>
-                    <span>${t.selection.version ?? e[t.selection.state]}</span>
+                    <span>${i.has(t.id) ? e.installed : e.available}</span>
                   </button></li>`)}</ul>` : N`<p>${n ? e.noSearch : e.noBlueprints}</p>`}
+                ${o.length ? N`
+                  <h3>${e.installed}</h3>
+                  <ul class="entries">${o.map((t) => N`
+                    <li><button class="entry" aria-pressed=${t.extension_id === this.requestedBlueprint}
+                        @click=${() => this.openInstalled(t.extension_id)}>
+                      <b>${t.extension_id}</b>
+                      <span>${e.installed}</span>
+                    </button></li>`)}</ul>` : null}
               `}
             </section>
             <aside aria-live="polite">${this.page === "devices" ? this.deviceDetail() : this.blueprintDetail()}</aside>
