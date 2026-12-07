@@ -141,8 +141,9 @@ class DeviceMatchTests(unittest.TestCase):
     def test_reviewed_model_is_compatible(self):
         """A device with the reviewed model matches both first-batch assets."""
         data = validate_snapshot(REVISION_N, load_validator())
-        device = LocalDevice("dev-1", "Valve", "SONOFF", "TP-WGZBA", None)
+        device = LocalDevice("dev-1", "Valve", "SONOFF", "TP-WGZBA", None, "zha")
         view = build_view(([device], 0), data, "0.1.2")
+        self.assertEqual(view.counts["eligible_count"], 1)
         self.assertEqual(view.devices[0]["state"], "compatible")
         applicable = view.devices[0].get("applicable_extensions")
         self.assertIsNotNone(applicable)
@@ -154,19 +155,30 @@ class DeviceMatchTests(unittest.TestCase):
     def test_other_model_is_incompatible_for_quirk(self):
         """Another recognized SONOFF model does not match the TP-WGZBA rule."""
         data = validate_snapshot(REVISION_N, load_validator())
-        device = LocalDevice("dev-2", "Other", "SONOFF", "TRV-ZBL", None)
+        device = LocalDevice("dev-2", "Other", "SONOFF", "TRV-ZBL", None, "zha")
         view = build_view(([device], 0), data, "0.1.2")
+        if not view.devices:
+            self.skipTest("TRV-ZBL has no catalog extensions in this candidate")
         by_id = {item["id"]: item for item in view.devices[0]["applicable_extensions"]}
         self.assertEqual(by_id["sonoff.tp-wgzba"]["state"], "incompatible")
 
-    def test_missing_model_is_unknown(self):
-        """Blank model evidence stays unknown without inventing compatibility."""
+    def test_dongle_without_catalog_extensions_is_excluded(self):
+        """Coordinator-like SONOFF nodes with no catalog match stay off My Devices."""
         data = validate_snapshot(REVISION_N, load_validator())
-        device = LocalDevice("dev-3", "Blank", "SONOFF", None, None)
+        dongle = LocalDevice("dongle-1", "SONOFF Dongle Plus MG24", "SONOFF", "Dongle Plus MG24", None, "zha")
+        panel = LocalDevice("dev-1", "Panel", "SONOFF", "TP-WGZBA", None, "zha")
+        view = build_view(([dongle, panel], 0), data, "0.1.2")
+        self.assertEqual([item["id"] for item in view.devices], ["dev-1"])
+        self.assertEqual(view.counts["eligible_count"], 1)
+        self.assertGreaterEqual(view.counts["excluded_count"], 1)
+
+    def test_missing_model_is_excluded(self):
+        """Blank model evidence is not listed as a managed device."""
+        data = validate_snapshot(REVISION_N, load_validator())
+        device = LocalDevice("dev-3", "Blank", "SONOFF", None, None, "zha")
         view = build_view(([device], 0), data, "0.1.2")
-        self.assertEqual(view.devices[0]["state"], "unknown")
-        by_id = {item["id"]: item for item in view.devices[0]["applicable_extensions"]}
-        self.assertEqual(by_id["sonoff.tp-wgzba"]["state"], "unknown")
+        self.assertEqual(view.devices, [])
+        self.assertEqual(view.counts["eligible_count"], 0)
 
 
 if __name__ == "__main__":

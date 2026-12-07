@@ -253,61 +253,61 @@ var v = class extends HTMLElement {
 };
 v.elementStyles = [], v.shadowRootOptions = { mode: "open" }, v[m("elementProperties")] = /* @__PURE__ */ new Map(), v[m("finalized")] = /* @__PURE__ */ new Map(), ie?.({ ReactiveElement: v }), (f.reactiveElementVersions ??= []).push("2.1.2");
 // node_modules/lit-html/lit-html.js
-var y = globalThis, ae = (e) => e, b = y.trustedTypes, x = b ? b.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, S = "$lit$", C = `lit$${Math.random().toFixed(9).slice(2)}$`, w = "?" + C, oe = `<${w}>`, T = document, E = () => T.createComment(""), D = (e) => e === null || typeof e != "object" && typeof e != "function", O = Array.isArray, se = (e) => O(e) || typeof e?.[Symbol.iterator] == "function", k = "[ 	\n\f\r]", A = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, ce = /-->/g, le = />/g, j = RegExp(`>|${k}(?:([^\\s"'>=/]+)(${k}*=${k}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), ue = /'/g, de = /"/g, fe = /^(?:script|style|textarea|title)$/i, M = ((e) => (t, ...n) => ({
+var y = globalThis, b = (e) => e, x = y.trustedTypes, S = x ? x.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, ae = "$lit$", C = `lit$${Math.random().toFixed(9).slice(2)}$`, oe = "?" + C, se = `<${oe}>`, w = document, T = () => w.createComment(""), E = (e) => e === null || typeof e != "object" && typeof e != "function", D = Array.isArray, ce = (e) => D(e) || typeof e?.[Symbol.iterator] == "function", O = "[ 	\n\f\r]", k = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, A = /-->/g, j = />/g, M = RegExp(`>|${O}(?:([^\\s"'>=/]+)(${O}*=${O}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), N = /'/g, P = /"/g, F = /^(?:script|style|textarea|title)$/i, I = ((e) => (t, ...n) => ({
 	_$litType$: e,
 	strings: t,
 	values: n
-}))(1), N = Symbol.for("lit-noChange"), P = Symbol.for("lit-nothing"), F = /* @__PURE__ */ new WeakMap(), I = T.createTreeWalker(T, 129);
-function L(e, t) {
-	if (!O(e) || !e.hasOwnProperty("raw")) throw Error("invalid template strings array");
-	return x === void 0 ? t : x.createHTML(t);
+}))(1), L = Symbol.for("lit-noChange"), R = Symbol.for("lit-nothing"), z = /* @__PURE__ */ new WeakMap(), B = w.createTreeWalker(w, 129);
+function V(e, t) {
+	if (!D(e) || !e.hasOwnProperty("raw")) throw Error("invalid template strings array");
+	return S === void 0 ? t : S.createHTML(t);
 }
-var pe = (e, t) => {
-	let n = e.length - 1, r = [], i, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = A;
+var le = (e, t) => {
+	let n = e.length - 1, r = [], i, a = t === 2 ? "<svg>" : t === 3 ? "<math>" : "", o = k;
 	for (let t = 0; t < n; t++) {
 		let n = e[t], s, c, l = -1, u = 0;
-		for (; u < n.length && (o.lastIndex = u, c = o.exec(n), c !== null);) u = o.lastIndex, o === A ? c[1] === "!--" ? o = ce : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = j) : (fe.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = j) : o = le : o === j ? c[0] === ">" ? (o = i ?? A, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? j : c[3] === "\"" ? de : ue) : o === de || o === ue ? o = j : o === ce || o === le ? o = A : (o = j, i = void 0);
-		let d = o === j && e[t + 1].startsWith("/>") ? " " : "";
-		a += o === A ? n + oe : l >= 0 ? (r.push(s), n.slice(0, l) + S + n.slice(l) + C + d) : n + C + (l === -2 ? t : d);
+		for (; u < n.length && (o.lastIndex = u, c = o.exec(n), c !== null);) u = o.lastIndex, o === k ? c[1] === "!--" ? o = A : c[1] === void 0 ? c[2] === void 0 ? c[3] !== void 0 && (o = M) : (F.test(c[2]) && (i = RegExp("</" + c[2], "g")), o = M) : o = j : o === M ? c[0] === ">" ? (o = i ?? k, l = -1) : c[1] === void 0 ? l = -2 : (l = o.lastIndex - c[2].length, s = c[1], o = c[3] === void 0 ? M : c[3] === "\"" ? P : N) : o === P || o === N ? o = M : o === A || o === j ? o = k : (o = M, i = void 0);
+		let d = o === M && e[t + 1].startsWith("/>") ? " " : "";
+		a += o === k ? n + se : l >= 0 ? (r.push(s), n.slice(0, l) + ae + n.slice(l) + C + d) : n + C + (l === -2 ? t : d);
 	}
-	return [L(e, a + (e[n] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
-}, R = class e {
+	return [V(e, a + (e[n] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), r];
+}, H = class e {
 	constructor({ strings: t, _$litType$: n }, r) {
 		let i;
 		this.parts = [];
-		let a = 0, o = 0, s = t.length - 1, c = this.parts, [l, u] = pe(t, n);
-		if (this.el = e.createElement(l, r), I.currentNode = this.el.content, n === 2 || n === 3) {
+		let a = 0, o = 0, s = t.length - 1, c = this.parts, [l, u] = le(t, n);
+		if (this.el = e.createElement(l, r), B.currentNode = this.el.content, n === 2 || n === 3) {
 			let e = this.el.content.firstChild;
 			e.replaceWith(...e.childNodes);
 		}
-		for (; (i = I.nextNode()) !== null && c.length < s;) {
+		for (; (i = B.nextNode()) !== null && c.length < s;) {
 			if (i.nodeType === 1) {
-				if (i.hasAttributes()) for (let e of i.getAttributeNames()) if (e.endsWith(S)) {
+				if (i.hasAttributes()) for (let e of i.getAttributeNames()) if (e.endsWith(ae)) {
 					let t = u[o++], n = i.getAttribute(e).split(C), r = /([.?@])?(.*)/.exec(t);
 					c.push({
 						type: 1,
 						index: a,
 						name: r[2],
 						strings: n,
-						ctor: r[1] === "." ? he : r[1] === "?" ? ge : r[1] === "@" ? _e : V
+						ctor: r[1] === "." ? de : r[1] === "?" ? fe : r[1] === "@" ? pe : G
 					}), i.removeAttribute(e);
 				} else e.startsWith(C) && (c.push({
 					type: 6,
 					index: a
 				}), i.removeAttribute(e));
-				if (fe.test(i.tagName)) {
+				if (F.test(i.tagName)) {
 					let e = i.textContent.split(C), t = e.length - 1;
 					if (t > 0) {
-						i.textContent = b ? b.emptyScript : "";
-						for (let n = 0; n < t; n++) i.append(e[n], E()), I.nextNode(), c.push({
+						i.textContent = x ? x.emptyScript : "";
+						for (let n = 0; n < t; n++) i.append(e[n], T()), B.nextNode(), c.push({
 							type: 2,
 							index: ++a
 						});
-						i.append(e[t], E());
+						i.append(e[t], T());
 					}
 				}
 			} else if (i.nodeType === 8) {
-				if (i.data === w) c.push({
+				if (i.data === oe) c.push({
 					type: 2,
 					index: a
 				});
@@ -323,16 +323,16 @@ var pe = (e, t) => {
 		}
 	}
 	static createElement(e, t) {
-		let n = T.createElement("template");
+		let n = w.createElement("template");
 		return n.innerHTML = e, n;
 	}
 };
-function z(e, t, n = e, r) {
-	if (t === N) return t;
-	let i = r === void 0 ? n._$Cl : n._$Co?.[r], a = D(t) ? void 0 : t._$litDirective$;
-	return i?.constructor !== a && (i?._$AO?.(!1), a === void 0 ? i = void 0 : (i = new a(e), i._$AT(e, n, r)), r === void 0 ? n._$Cl = i : (n._$Co ??= [])[r] = i), i !== void 0 && (t = z(e, i._$AS(e, t.values), i, r)), t;
+function U(e, t, n = e, r) {
+	if (t === L) return t;
+	let i = r === void 0 ? n._$Cl : n._$Co?.[r], a = E(t) ? void 0 : t._$litDirective$;
+	return i?.constructor !== a && (i?._$AO?.(!1), a === void 0 ? i = void 0 : (i = new a(e), i._$AT(e, n, r)), r === void 0 ? n._$Cl = i : (n._$Co ??= [])[r] = i), i !== void 0 && (t = U(e, i._$AS(e, t.values), i, r)), t;
 }
-var me = class {
+var ue = class {
 	constructor(e, t) {
 		this._$AV = [], this._$AN = void 0, this._$AD = e, this._$AM = t;
 	}
@@ -343,28 +343,28 @@ var me = class {
 		return this._$AM._$AU;
 	}
 	u(e) {
-		let { el: { content: t }, parts: n } = this._$AD, r = (e?.creationScope ?? T).importNode(t, !0);
-		I.currentNode = r;
-		let i = I.nextNode(), a = 0, o = 0, s = n[0];
+		let { el: { content: t }, parts: n } = this._$AD, r = (e?.creationScope ?? w).importNode(t, !0);
+		B.currentNode = r;
+		let i = B.nextNode(), a = 0, o = 0, s = n[0];
 		for (; s !== void 0;) {
 			if (a === s.index) {
 				let t;
-				s.type === 2 ? t = new B(i, i.nextSibling, this, e) : s.type === 1 ? t = new s.ctor(i, s.name, s.strings, this, e) : s.type === 6 && (t = new ve(i, this, e)), this._$AV.push(t), s = n[++o];
+				s.type === 2 ? t = new W(i, i.nextSibling, this, e) : s.type === 1 ? t = new s.ctor(i, s.name, s.strings, this, e) : s.type === 6 && (t = new me(i, this, e)), this._$AV.push(t), s = n[++o];
 			}
-			a !== s?.index && (i = I.nextNode(), a++);
+			a !== s?.index && (i = B.nextNode(), a++);
 		}
-		return I.currentNode = T, r;
+		return B.currentNode = w, r;
 	}
 	p(e) {
 		let t = 0;
 		for (let n of this._$AV) n !== void 0 && (n.strings === void 0 ? n._$AI(e[t]) : (n._$AI(e, n, t), t += n.strings.length - 2)), t++;
 	}
-}, B = class e {
+}, W = class e {
 	get _$AU() {
 		return this._$AM?._$AU ?? this._$Cv;
 	}
 	constructor(e, t, n, r) {
-		this.type = 2, this._$AH = P, this._$AN = void 0, this._$AA = e, this._$AB = t, this._$AM = n, this.options = r, this._$Cv = r?.isConnected ?? !0;
+		this.type = 2, this._$AH = R, this._$AN = void 0, this._$AA = e, this._$AB = t, this._$AM = n, this.options = r, this._$Cv = r?.isConnected ?? !0;
 	}
 	get parentNode() {
 		let e = this._$AA.parentNode, t = this._$AM;
@@ -377,7 +377,7 @@ var me = class {
 		return this._$AB;
 	}
 	_$AI(e, t = this) {
-		e = z(this, e, t), D(e) ? e === P || e == null || e === "" ? (this._$AH !== P && this._$AR(), this._$AH = P) : e !== this._$AH && e !== N && this._(e) : e._$litType$ === void 0 ? e.nodeType === void 0 ? se(e) ? this.k(e) : this._(e) : this.T(e) : this.$(e);
+		e = U(this, e, t), E(e) ? e === R || e == null || e === "" ? (this._$AH !== R && this._$AR(), this._$AH = R) : e !== this._$AH && e !== L && this._(e) : e._$litType$ === void 0 ? e.nodeType === void 0 ? ce(e) ? this.k(e) : this._(e) : this.T(e) : this.$(e);
 	}
 	O(e) {
 		return this._$AA.parentNode.insertBefore(e, this._$AB);
@@ -386,36 +386,36 @@ var me = class {
 		this._$AH !== e && (this._$AR(), this._$AH = this.O(e));
 	}
 	_(e) {
-		this._$AH !== P && D(this._$AH) ? this._$AA.nextSibling.data = e : this.T(T.createTextNode(e)), this._$AH = e;
+		this._$AH !== R && E(this._$AH) ? this._$AA.nextSibling.data = e : this.T(w.createTextNode(e)), this._$AH = e;
 	}
 	$(e) {
-		let { values: t, _$litType$: n } = e, r = typeof n == "number" ? this._$AC(e) : (n.el === void 0 && (n.el = R.createElement(L(n.h, n.h[0]), this.options)), n);
+		let { values: t, _$litType$: n } = e, r = typeof n == "number" ? this._$AC(e) : (n.el === void 0 && (n.el = H.createElement(V(n.h, n.h[0]), this.options)), n);
 		if (this._$AH?._$AD === r) this._$AH.p(t);
 		else {
-			let e = new me(r, this), n = e.u(this.options);
+			let e = new ue(r, this), n = e.u(this.options);
 			e.p(t), this.T(n), this._$AH = e;
 		}
 	}
 	_$AC(e) {
-		let t = F.get(e.strings);
-		return t === void 0 && F.set(e.strings, t = new R(e)), t;
+		let t = z.get(e.strings);
+		return t === void 0 && z.set(e.strings, t = new H(e)), t;
 	}
 	k(t) {
-		O(this._$AH) || (this._$AH = [], this._$AR());
+		D(this._$AH) || (this._$AH = [], this._$AR());
 		let n = this._$AH, r, i = 0;
-		for (let a of t) i === n.length ? n.push(r = new e(this.O(E()), this.O(E()), this, this.options)) : r = n[i], r._$AI(a), i++;
+		for (let a of t) i === n.length ? n.push(r = new e(this.O(T()), this.O(T()), this, this.options)) : r = n[i], r._$AI(a), i++;
 		i < n.length && (this._$AR(r && r._$AB.nextSibling, i), n.length = i);
 	}
 	_$AR(e = this._$AA.nextSibling, t) {
 		for (this._$AP?.(!1, !0, t); e !== this._$AB;) {
-			let t = ae(e).nextSibling;
-			ae(e).remove(), e = t;
+			let t = b(e).nextSibling;
+			b(e).remove(), e = t;
 		}
 	}
 	setConnected(e) {
 		this._$AM === void 0 && (this._$Cv = e, this._$AP?.(e));
 	}
-}, V = class {
+}, G = class {
 	get tagName() {
 		return this.element.tagName;
 	}
@@ -423,47 +423,47 @@ var me = class {
 		return this._$AM._$AU;
 	}
 	constructor(e, t, n, r, i) {
-		this.type = 1, this._$AH = P, this._$AN = void 0, this.element = e, this.name = t, this._$AM = r, this.options = i, n.length > 2 || n[0] !== "" || n[1] !== "" ? (this._$AH = Array(n.length - 1).fill(/* @__PURE__ */ new String()), this.strings = n) : this._$AH = P;
+		this.type = 1, this._$AH = R, this._$AN = void 0, this.element = e, this.name = t, this._$AM = r, this.options = i, n.length > 2 || n[0] !== "" || n[1] !== "" ? (this._$AH = Array(n.length - 1).fill(/* @__PURE__ */ new String()), this.strings = n) : this._$AH = R;
 	}
 	_$AI(e, t = this, n, r) {
 		let i = this.strings, a = !1;
-		if (i === void 0) e = z(this, e, t, 0), a = !D(e) || e !== this._$AH && e !== N, a && (this._$AH = e);
+		if (i === void 0) e = U(this, e, t, 0), a = !E(e) || e !== this._$AH && e !== L, a && (this._$AH = e);
 		else {
 			let r = e, o, s;
-			for (e = i[0], o = 0; o < i.length - 1; o++) s = z(this, r[n + o], t, o), s === N && (s = this._$AH[o]), a ||= !D(s) || s !== this._$AH[o], s === P ? e = P : e !== P && (e += (s ?? "") + i[o + 1]), this._$AH[o] = s;
+			for (e = i[0], o = 0; o < i.length - 1; o++) s = U(this, r[n + o], t, o), s === L && (s = this._$AH[o]), a ||= !E(s) || s !== this._$AH[o], s === R ? e = R : e !== R && (e += (s ?? "") + i[o + 1]), this._$AH[o] = s;
 		}
 		a && !r && this.j(e);
 	}
 	j(e) {
-		e === P ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
+		e === R ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
 	}
-}, he = class extends V {
+}, de = class extends G {
 	constructor() {
 		super(...arguments), this.type = 3;
 	}
 	j(e) {
-		this.element[this.name] = e === P ? void 0 : e;
+		this.element[this.name] = e === R ? void 0 : e;
 	}
-}, ge = class extends V {
+}, fe = class extends G {
 	constructor() {
 		super(...arguments), this.type = 4;
 	}
 	j(e) {
-		this.element.toggleAttribute(this.name, !!e && e !== P);
+		this.element.toggleAttribute(this.name, !!e && e !== R);
 	}
-}, _e = class extends V {
+}, pe = class extends G {
 	constructor(e, t, n, r, i) {
 		super(e, t, n, r, i), this.type = 5;
 	}
 	_$AI(e, t = this) {
-		if ((e = z(this, e, t, 0) ?? P) === N) return;
-		let n = this._$AH, r = e === P && n !== P || e.capture !== n.capture || e.once !== n.once || e.passive !== n.passive, i = e !== P && (n === P || r);
+		if ((e = U(this, e, t, 0) ?? R) === L) return;
+		let n = this._$AH, r = e === R && n !== R || e.capture !== n.capture || e.once !== n.once || e.passive !== n.passive, i = e !== R && (n === R || r);
 		r && this.element.removeEventListener(this.name, this, n), i && this.element.addEventListener(this.name, this, e), this._$AH = e;
 	}
 	handleEvent(e) {
 		typeof this._$AH == "function" ? this._$AH.call(this.options?.host ?? this.element, e) : this._$AH.handleEvent(e);
 	}
-}, ve = class {
+}, me = class {
 	constructor(e, t, n) {
 		this.element = e, this.type = 6, this._$AN = void 0, this._$AM = t, this.options = n;
 	}
@@ -471,18 +471,18 @@ var me = class {
 		return this._$AM._$AU;
 	}
 	_$AI(e) {
-		z(this, e);
+		U(this, e);
 	}
 };
-(0, y.litHtmlPolyfillSupport)?.(R, B), (y.litHtmlVersions ??= []).push("3.3.3");
-var ye = (e, t, n) => {
+(0, y.litHtmlPolyfillSupport)?.(H, W), (y.litHtmlVersions ??= []).push("3.3.3");
+var he = (e, t, n) => {
 	let r = n?.renderBefore ?? t, i = r._$litPart$;
 	if (i === void 0) {
 		let e = n?.renderBefore ?? null;
-		r._$litPart$ = i = new B(t.insertBefore(E(), e), e, void 0, n ?? {});
+		r._$litPart$ = i = new W(t.insertBefore(T(), e), e, void 0, n ?? {});
 	}
 	return i._$AI(e), i;
-}, H = globalThis, U = class extends v {
+}, K = globalThis, q = class extends v {
 	constructor() {
 		super(...arguments), this.renderOptions = { host: this }, this._$Do = void 0;
 	}
@@ -492,7 +492,7 @@ var ye = (e, t, n) => {
 	}
 	update(e) {
 		let t = this.render();
-		this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = ye(t, this.renderRoot, this.renderOptions);
+		this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = he(t, this.renderRoot, this.renderOptions);
 	}
 	connectedCallback() {
 		super.connectedCallback(), this._$Do?.setConnected(!0);
@@ -501,34 +501,29 @@ var ye = (e, t, n) => {
 		super.disconnectedCallback(), this._$Do?.setConnected(!1);
 	}
 	render() {
-		return N;
+		return L;
 	}
 };
-U._$litElement$ = !0, U.finalized = !0, H.litElementHydrateSupport?.({ LitElement: U }), (0, H.litElementPolyfillSupport)?.({ LitElement: U }), (H.litElementVersions ??= []).push("4.2.2");
+q._$litElement$ = !0, q.finalized = !0, K.litElementHydrateSupport?.({ LitElement: q }), (0, K.litElementPolyfillSupport)?.({ LitElement: q }), (K.litElementVersions ??= []).push("4.2.2");
 // src/api.ts
-function W(e) {
+function J(e) {
 	return typeof e == "object" && !!e && !Array.isArray(e);
 }
-function G(e) {
+function Y(e) {
 	return Array.isArray(e) && e.every((e) => typeof e == "string");
 }
-function be(e) {
-	return W(e) && e.api_version === 1 && e.readiness === "ready" && typeof e.app_version == "string" && G(e.capabilities) && [
+function ge(e) {
+	return J(e) && e.api_version === 1 && e.readiness === "ready" && typeof e.app_version == "string" && Y(e.capabilities) && [
 		"status",
 		"catalog",
 		"discovery",
 		"diagnostics"
 	].every((t) => e.capabilities.includes(t));
 }
-function xe(e) {
-	if (!W(e)) return !1;
-	let t = e.panel;
-	return t === null || W(t) && typeof t.revision == "string" && /^[0-9a-f]{64}$/.test(t.revision) && typeof t.mount_id == "string" && /^[0-9a-f]{32}$/.test(t.mount_id) && typeof t.device_id == "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(t.device_id) && typeof t.command_scope == "string" && /^[a-z][a-z0-9_]{0,47}$/.test(t.command_scope);
-}
-function K(e) {
-	if (!W(e)) return !1;
+function _e(e) {
+	if (!J(e)) return !1;
 	let t = e.quirk, n = /^[a-f0-9]{40}([a-f0-9]{24})?$/;
-	return t === null || W(t) && typeof t.extension_id == "string" && typeof t.available_version == "string" && n.test(t.available_version) && typeof t.legacy_installed == "boolean" && typeof t.update_available == "boolean" && typeof t.device_id == "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(t.device_id) && typeof t.device_model == "string" && t.device_model.length > 0 && (t.installed_version === null || typeof t.installed_version == "string" && n.test(t.installed_version)) && [
+	return t === null || J(t) && typeof t.extension_id == "string" && typeof t.available_version == "string" && n.test(t.available_version) && typeof t.legacy_installed == "boolean" && typeof t.update_available == "boolean" && typeof t.device_id == "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(t.device_id) && typeof t.device_model == "string" && t.device_model.length > 0 && (t.installed_version === null || typeof t.installed_version == "string" && n.test(t.installed_version)) && [
 		"idle",
 		"restart_required",
 		"rollback_restart_required",
@@ -540,15 +535,15 @@ function K(e) {
 		"remove"
 	].includes(String(t.pending_action)));
 }
-function Se(e) {
-	return W(e) && typeof e.plan_id == "string" && /^[a-f0-9]{32}$/.test(e.plan_id) && [
+function ve(e) {
+	return J(e) && typeof e.plan_id == "string" && /^[a-f0-9]{32}$/.test(e.plan_id) && [
 		"install",
 		"update",
 		"remove"
 	].includes(String(e.action)) && typeof e.version == "string" && /^[a-f0-9]{40}([a-f0-9]{24})?$/.test(e.version) && typeof e.sha256 == "string" && /^[a-f0-9]{64}$/.test(e.sha256) && e.restart_required === !0;
 }
-function q(e) {
-	return W(e) && (e.revision === null || Number.isSafeInteger(e.revision)) && [
+function X(e) {
+	return J(e) && (e.revision === null || Number.isSafeInteger(e.revision)) && [
 		"fresh",
 		"stale",
 		"missing"
@@ -561,38 +556,31 @@ function q(e) {
 		"rate_limited"
 	].includes(String(e.outcome)) && (e.safe_error === null || typeof e.safe_error == "string") && [e.last_checked_at, e.generated_at].every((e) => e === null || typeof e == "string" && Number.isFinite(Date.parse(e)));
 }
-function Ce(e) {
-	return W(e) && typeof e.id == "string" && typeof e.name == "string" && (e.model === null || typeof e.model == "string") && (e.integration === "zha" || e.integration === "mqtt") && [
+function ye(e) {
+	return J(e) && typeof e.id == "string" && typeof e.name == "string" && (e.model === null || typeof e.model == "string") && (e.integration === "zha" || e.integration === "mqtt") && [
 		"compatible",
 		"incompatible",
 		"unknown"
-	].includes(String(e.state)) && G(e.reasons) && Number.isSafeInteger(e.compatible_count) && Number(e.compatible_count) >= 0 && (e.update_available === void 0 || typeof e.update_available == "boolean");
+	].includes(String(e.state)) && Y(e.reasons) && Number.isSafeInteger(e.compatible_count) && Number(e.compatible_count) >= 0 && (e.update_available === void 0 || typeof e.update_available == "boolean");
 }
-function J(e) {
-	return W(e) && typeof e.id == "string" && typeof e.name == "string" && typeof e.publisher == "string" && (e.license === void 0 || e.license === null || typeof e.license == "string") && typeof e.repository == "string" && typeof e.test_only == "boolean" && G(e.models) && W(e.selection) && [
+function be(e) {
+	return J(e) && typeof e.id == "string" && typeof e.name == "string" && typeof e.publisher == "string" && (e.license === void 0 || e.license === null || typeof e.license == "string") && typeof e.repository == "string" && typeof e.test_only == "boolean" && Y(e.models) && J(e.selection) && [
 		"available",
 		"unavailable",
 		"unknown",
 		"revoked"
 	].includes(String(e.selection.state)) && (e.selection.version === null || typeof e.selection.version == "string");
 }
-function we(e) {
-	return W(e) && typeof e.description == "string" && (e.match === void 0 || W(e.match) && [
-		"compatible",
-		"incompatible",
-		"unknown"
-	].includes(String(e.match.state)) && G(e.match.reasons)) && J(e);
+function xe(e) {
+	return J(e) && typeof e.imported == "boolean" && (e.path === null || typeof e.path == "string") && (e.source_url === null || typeof e.source_url == "string") && e.remove_in_settings === !0;
 }
-function Y(e) {
-	return W(e) && typeof e.imported == "boolean" && (e.path === null || typeof e.path == "string") && (e.source_url === null || typeof e.source_url == "string") && e.remove_in_settings === !0;
+function Se(e) {
+	return J(e) && Array.isArray(e.items) && e.items.length <= 33 && e.items.every((e) => J(e) && typeof e.extension_id == "string" && (e.imported === void 0 || typeof e.imported == "boolean"));
 }
-function Te(e) {
-	return W(e) && Array.isArray(e.items) && e.items.length <= 33 && e.items.every((e) => W(e) && typeof e.extension_id == "string" && (e.imported === void 0 || typeof e.imported == "boolean"));
+function Z(e) {
+	return J(e) && typeof e.code == "string" ? e.code : void 0;
 }
-function X(e) {
-	return W(e) && typeof e.code == "string" ? e.code : void 0;
-}
-function Ee(e) {
+function Ce(e) {
 	let t = `/config/blueprint/dashboard/import?blueprint_url=${encodeURIComponent(e)}`;
 	window.history.pushState(null, "", t), window.dispatchEvent(new CustomEvent("location-changed", {
 		detail: { replace: !1 },
@@ -600,7 +588,7 @@ function Ee(e) {
 		composed: !0
 	}));
 }
-async function Z(e, t, n, r = {}) {
+async function Q(e, t, n, r = {}) {
 	let i = await e.callWS({
 		type: "sonoff_device_hub/" + t,
 		...r
@@ -608,12 +596,12 @@ async function Z(e, t, n, r = {}) {
 	if (!n(i)) throw Error("format");
 	return i;
 }
-async function Q(e, t, n, r = {}) {
+async function $(e, t, n, r = {}) {
 	for (let i = 0; i < 2; i += 1) {
 		let a = [], o = /* @__PURE__ */ new Set(), s = null, c;
 		try {
 			do {
-				let i = await Z(e, t, (e) => W(e) && Array.isArray(e.items) && e.items.length <= 100 && e.items.every(n) && (e.next_cursor === null || typeof e.next_cursor == "string") && typeof e.inventory_revision == "string" && (e.catalog_revision === null || Number.isSafeInteger(e.catalog_revision)), {
+				let i = await Q(e, t, (e) => J(e) && Array.isArray(e.items) && e.items.length <= 100 && e.items.every(n) && (e.next_cursor === null || typeof e.next_cursor == "string") && typeof e.inventory_revision == "string" && (e.catalog_revision === null || Number.isSafeInteger(e.catalog_revision)), {
 					...r,
 					limit: 100,
 					...s ? { cursor: s } : {}
@@ -627,19 +615,19 @@ async function Q(e, t, n, r = {}) {
 			} while (s);
 			return a;
 		} catch (e) {
-			if (i !== 0 || X(e) !== "stale_cursor") throw e;
+			if (i !== 0 || Z(e) !== "stale_cursor") throw e;
 		}
 	}
 	throw Error("format");
 }
 // src/strings.ts
-var De = {
+var we = {
 	devices: "My Devices",
 	blueprints: "Blueprints",
 	title: "SONOFF Device Hub",
-	panel: "Device Panels",
-	panelLoading: "Loading device panel…",
-	panelError: "Unable to open this device panel.",
+	backToDevices: "My Devices",
+	deviceSummary: "devices",
+	updatesSummary: "updates available",
 	quirks: "ZHA Quirks",
 	quirkInstall: "Install",
 	quirkUpdate: "Update",
@@ -649,9 +637,8 @@ var De = {
 	quirkFailed: "The Quirk operation could not be completed.",
 	quirkConflict: "A custom ZHA quirk already matches this device. Remove it from the custom quirks folder, then retry.",
 	quirkNotInstalled: "Not installed",
-	quirkInstalledVersion: "Status",
+	quirkInstalled: "Installed",
 	quirkLegacy: "This older installation can be uninstalled.",
-	quirkDevice: "Target device",
 	loading: "Loading Device Hub…",
 	reconnecting: "Reconnecting to Home Assistant…",
 	error: "Unable to load Device Hub data.",
@@ -670,59 +657,31 @@ var De = {
 	generated: "Catalog generated",
 	revision: "Revision",
 	notAvailable: "Unavailable",
-	deviceSearch: "Search by device name or model",
-	blueprintSearch: "Search by blueprint name or model",
+	deviceSearch: "Search devices…",
 	noDevices: "No eligible SONOFF devices found.",
-	noBlueprints: "No blueprints in the verified catalog.",
 	noSearch: "No results for this search.",
-	selectDevice: "Select a device to view its matching blueprints.",
-	selectBlueprint: "Select a blueprint to see details and compatibility.",
-	compatible: "Compatible",
-	incompatible: "Incompatible",
 	unknown: "Unknown",
 	available: "Available",
-	unavailable: "No compatible release",
-	revoked: "Release revoked",
-	publisher: "Publisher",
-	license: "License",
-	source: "Source",
-	models: "Supported models",
-	version: "Available version",
 	model: "Model",
 	integration: "Integration",
-	reasons: "Matching evidence",
-	blueprintCount: "Compatible blueprints",
 	extensionCount: "extensions",
 	updateAvailable: "Update available",
-	browseAll: "Browse all blueprints",
 	synthetic: "Synthetic test metadata",
-	deviceBlueprints: "Blueprints for this device",
-	missing_evidence: "The device record is missing required matching evidence.",
-	ambiguous_identity: "More than one curated identity matches the device record.",
-	catalog_missing: "A verified catalog is needed to evaluate this device.",
-	no_rule: "No curated model rule matches the device record.",
-	no_blueprint: "No blueprint targets the matched model.",
-	release_unavailable: "The matched model has no available release for this HA and Hub.",
-	supported: "The device matches a curated model and an available release.",
 	installed: "Imported",
-	installedVersion: "Imported path",
-	blueprintTarget: "Blueprint path",
 	approve: "Confirm",
 	cancel: "Cancel",
-	digest: "SHA-256",
-	sourceUrl: "Source URL",
 	import: "Import",
 	updateInSettings: "Already imported. Update or remove it in Settings → Automations & Scenes → Blueprints.",
 	removeInSettings: "Remove this blueprint in Home Assistant Blueprint settings.",
 	blueprintFailed: "The blueprint could not be opened for import.",
 	blueprintStale: "The catalog must be verified online before importing."
-}, $ = /* @__PURE__ */ new Map([["en", De]]);
-function Oe(e) {
+}, Te = /* @__PURE__ */ new Map([["en", we]]);
+function Ee(e) {
 	let t = e?.toLowerCase().replaceAll("_", "-");
-	return t && ($.get(t) ?? $.get(t.split("-")[0])) || De;
+	return t && (Te.get(t) ?? Te.get(t.split("-")[0])) || we;
 }
 // src/panel.ts
-var ke = class extends U {
+var De = class extends q {
 	static properties = {
 		hass: { attribute: !1 },
 		show: { state: !0 },
@@ -733,23 +692,17 @@ var ke = class extends U {
 		devices: { state: !0 },
 		blueprints: { state: !0 },
 		device: { state: !0 },
-		details: { state: !0 },
 		deviceMatches: { state: !0 },
-		requestedBlueprint: { state: !0 },
-		blueprintDevice: { state: !0 },
+		blueprintStatuses: { state: !0 },
 		announcement: { state: !0 },
 		refreshing: { state: !0 },
-		lifecycle: { state: !0 },
 		blueprintBusy: { state: !0 },
 		installed: { state: !0 },
-		managedOnly: { state: !0 },
-		devicePanel: { state: !0 },
-		embeddedPanel: { state: !0 },
-		panelError: { state: !0 },
 		quirk: { state: !0 },
 		quirkPlan: { state: !0 },
 		quirkWorking: { state: !0 },
-		quirkError: { state: !0 }
+		quirkError: { state: !0 },
+		detailLoading: { state: !0 }
 	};
 	static styles = o`
     :host {
@@ -765,16 +718,17 @@ var ke = class extends U {
       line-height: 1.5;
     }
 
-    main { box-sizing: border-box; max-width: 72rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    main { box-sizing: border-box; max-width: 40rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
     h1, h2, h3, p { margin: 0; }
     h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; font-weight: 620; }
     h2 { font-size: 1.15rem; font-weight: 600; }
-    h3 { font-size: 1rem; margin: 1.2rem 0 0.35rem; }
+    h3 { font-size: 1rem; margin: 1.35rem 0 0.55rem; }
     header, .actions, .catalog-meta { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
     header { align-items: flex-start; justify-content: space-between; }
     .actions { align-items: center; }
-    .version, .muted, dt, .catalog-meta { color: var(--hub-secondary); }
+    .version, .muted, .catalog-meta, .summary { color: var(--hub-secondary); }
     .version { display: block; margin-block: 0.25rem; }
+    .summary { margin-top: 0.35rem; font-size: 0.95rem; }
 
     button, input {
       font: inherit;
@@ -793,6 +747,18 @@ var ke = class extends U {
     button:hover:not(:disabled) { border-color: var(--hub-accent); }
     button:disabled { opacity: 0.6; cursor: wait; }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--hub-accent); outline-offset: 2px; }
+    button.primary {
+      background: var(--hub-ink);
+      color: var(--primary-background-color, #fff);
+      border-color: var(--hub-ink);
+    }
+    button.link {
+      border: 0;
+      background: transparent;
+      color: var(--hub-accent);
+      min-height: 2.25rem;
+      padding-inline: 0;
+    }
 
     .catalog {
       margin-block: 1.2rem;
@@ -807,54 +773,47 @@ var ke = class extends U {
     }
     .catalog-meta { margin-top: 0.25rem; font-size: 0.9rem; }
     .notice { min-height: 1.6rem; margin-block: 0.35rem; }
-    nav { display: flex; flex-wrap: wrap; gap: 0.35rem; border-bottom: 1px solid var(--hub-edge); }
-    nav button { border: 0; background: transparent; border-radius: 0; border-bottom: 3px solid transparent; }
-    nav button[aria-pressed=true] { border-bottom-color: var(--hub-accent); font-weight: 650; }
 
     .search { margin-block: 1rem; }
     .search label { display: block; font-weight: 550; }
     .search input {
-      width: min(100%, 28rem);
+      width: 100%;
       margin-top: 0.3rem;
       min-height: 2.65rem;
       border: 1px solid var(--hub-edge);
       background: var(--hub-surface);
       padding: 0.4rem 0.75rem;
     }
-    .content { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
-    .entries, .facts { margin: 0; padding: 0; }
-    .entries { list-style: none; }
-    .entries li { margin-block: 0 0.35rem; }
-    .entry { width: 100%; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; justify-content: space-between; }
-    .entry[aria-pressed=true] { border-color: var(--hub-accent); box-shadow: inset 2px 0 var(--hub-accent); }
-    .entry b { display: block; }
-    .entry span, aside, dd { min-width: 0; overflow-wrap: anywhere; }
-    aside { padding: 1rem; border: 1px solid var(--hub-edge); border-radius: 0.6rem; background: var(--hub-surface); }
-    aside p { margin-block: 0.65rem; }
-    aside h2 { margin-bottom: 0.35rem; }
-    aside .description {
-      margin-block: 0.85rem 1rem;
-      font-size: 1.05rem;
-      line-height: 1.6;
-      white-space: pre-wrap;
+    .entries { list-style: none; margin: 0; padding: 0; }
+    .entries li { margin-block: 0 0.55rem; }
+    .entry, .card {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.75rem;
+      justify-content: space-between;
+      align-items: flex-start;
     }
-    .facts div { padding-block: 0.35rem; border-bottom: 1px solid var(--hub-edge); }
-    dd { margin: 0; }
-    dt { font-size: 0.85rem; }
-    .reasons { padding-inline-start: 1.15rem; }
+    .card {
+      box-sizing: border-box;
+      padding: 0.9rem 1rem;
+      border: 1px solid var(--hub-edge);
+      border-radius: 0.6rem;
+      background: var(--hub-surface);
+    }
+    .entry b, .card b { display: block; }
+    .entry span, .card, dd { min-width: 0; overflow-wrap: anywhere; }
+    .update { color: var(--hub-accent); font-style: normal; }
     .fixture { font-size: 0.85rem; color: var(--hub-secondary); margin-top: 0.25rem; }
-    @media (max-width: 690px) { .content { grid-template-columns: minmax(0, 1fr); } }
+    .card .actions { margin-top: 0.65rem; width: 100%; justify-content: flex-end; }
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
   `;
 	connection;
-	unsubscribePanel;
-	panelRequest = 0;
-	panelOpen = 0;
 	sequence = 0;
 	selection = 0;
 	refreshMarker = 0;
 	constructor() {
-		super(), this.show = "loading", this.page = "devices", this.query = "", this.devices = [], this.blueprints = [], this.deviceMatches = [], this.refreshing = !1, this.blueprintBusy = !1, this.installed = [], this.managedOnly = !1, this.panelError = !1, this.quirkWorking = !1;
+		super(), this.show = "loading", this.page = "list", this.query = "", this.devices = [], this.blueprints = [], this.deviceMatches = [], this.blueprintStatuses = {}, this.refreshing = !1, this.blueprintBusy = !1, this.installed = [], this.quirkWorking = !1, this.detailLoading = !1;
 	}
 	connectedCallback() {
 		super.connectedCallback(), this.syncConnection();
@@ -866,16 +825,14 @@ var ke = class extends U {
 		e.has("hass") && this.syncConnection();
 	}
 	get text() {
-		return Oe(this.hass?.locale?.language || this.hass?.language);
+		return Ee(this.hass?.locale?.language || this.hass?.language);
 	}
 	syncConnection() {
 		let e = this.isConnected ? this.hass?.connection : void 0;
-		e !== this.connection && (this.sequence += 1, this.selection += 1, this.refreshMarker += 1, this.refreshing = !1, this.connection?.removeEventListener("ready", this.load), this.connection?.removeEventListener("disconnected", this.onDisconnect), this.unsubscribePanel?.().catch(() => {}), this.unsubscribePanel = void 0, this.clearDevicePanel(), this.connection = e, e?.addEventListener("ready", this.load), e?.addEventListener("disconnected", this.onDisconnect), e && (this.load(), e.subscribeEvents?.(this.loadDevicePanel, "sonoff_device_hub_device_panel_changed").then((t) => {
-			e === this.connection ? (this.unsubscribePanel = t, this.loadDevicePanel()) : t().catch(() => {});
-		}).catch(() => {})));
+		e !== this.connection && (this.sequence += 1, this.selection += 1, this.refreshMarker += 1, this.refreshing = !1, this.connection?.removeEventListener("ready", this.load), this.connection?.removeEventListener("disconnected", this.onDisconnect), this.connection = e, e?.addEventListener("ready", this.load), e?.addEventListener("disconnected", this.onDisconnect), e && this.load());
 	}
 	onDisconnect = () => {
-		this.sequence += 1, this.selection += 1, this.refreshMarker += 1, this.refreshing = !1, this.clearDevicePanel(), this.show = "reconnecting";
+		this.sequence += 1, this.selection += 1, this.refreshMarker += 1, this.refreshing = !1, this.show = "reconnecting";
 	};
 	load = async () => {
 		let e = this.hass;
@@ -886,79 +843,35 @@ var ke = class extends U {
 		let t = ++this.sequence;
 		this.selection += 1, this.show !== "ready" && (this.show = "loading");
 		try {
-			let n = await Z(e, "get_status", be);
+			let n = await Q(e, "get_status", ge);
 			if (t !== this.sequence) return;
-			let r = await Z(e, "get_catalog_status", q);
+			let r = await Q(e, "get_catalog_status", X);
 			for (let n = 0; r.outcome === "refreshing" && n < 44; n += 1) {
 				if (await new Promise((e) => setTimeout(e, 500)), t !== this.sequence) return;
-				r = await Z(e, "get_catalog_status", q);
+				r = await Q(e, "get_catalog_status", X);
 			}
-			let [i, a, o, s] = await Promise.all([
-				Q(e, "list_devices", Ce),
-				Q(e, "list_extensions", J),
-				Z(e, "list_blueprint_installations", Te).catch(() => ({ items: [] })),
-				Z(e, "get_quirk", K).catch(() => ({ quirk: null }))
+			let [i, a, o] = await Promise.all([
+				$(e, "list_devices", ye),
+				$(e, "list_extensions", be),
+				Q(e, "list_blueprint_installations", Se).catch(() => ({ items: [] }))
 			]);
 			if (t !== this.sequence) return;
-			this.hub = n, this.catalog = r, this.devices = i, this.blueprints = a, this.installed = o.items, this.quirk = s.quirk ?? void 0, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0, this.page === "quirks" && !this.quirk && this.setPage("devices"), this.device = void 0, this.blueprintDevice = void 0, this.requestedBlueprint = void 0, this.details = void 0, this.managedOnly = !1, this.lifecycle = void 0, this.deviceMatches = [], this.show = "ready", this.loadDevicePanel();
+			this.hub = n, this.catalog = r, this.devices = i, this.blueprints = a, this.installed = o.items, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0;
+			let s = this.device?.id;
+			if (this.device = void 0, this.deviceMatches = [], this.blueprintStatuses = {}, this.quirk = void 0, this.page = "list", this.detailLoading = !1, this.show = "ready", s) {
+				let e = i.find((e) => e.id === s);
+				e && this.openDevice(e);
+			}
 		} catch {
 			t === this.sequence && (this.show = "error");
 		}
 	};
-	clearDevicePanel() {
-		this.panelRequest += 1, this.devicePanel = void 0, this.page === "panel" && this.setPage("devices");
-	}
-	loadDevicePanel = async () => {
-		if (!this.hass || !this.connection?.connected) return;
-		let e = ++this.panelRequest;
-		try {
-			let { panel: t } = await Z(this.hass, "get_device_panel", xe);
-			if (e !== this.panelRequest || t?.revision === this.devicePanel?.revision && t?.device_id === this.devicePanel?.device_id && t?.command_scope === this.devicePanel?.command_scope && t?.mount_id === this.devicePanel?.mount_id) return;
-			if (!t) {
-				this.clearDevicePanel();
-				return;
-			}
-			this.devicePanel = t, this.page === "panel" && this.setPage("panel");
-		} catch {
-			e === this.panelRequest && this.clearDevicePanel();
-		}
-	};
-	async openDevicePanel(e) {
-		let t = ++this.panelOpen;
-		try {
-			if (await import(
-				/* @vite-ignore */
-				`/api/sonoff_device_hub/device-panel/${e.revision}/mount.js`
-), t !== this.panelOpen || e !== this.devicePanel || !this.hass) return;
-			let n = `sonoff-hub-device-panel-${e.revision}`;
-			if (!customElements.get(n)) throw Error("missing_device_panel");
-			let r = document.createElement(n);
-			r.context = Object.freeze({
-				api: 1,
-				deviceId: e.device_id,
-				invoke: async (n, r) => {
-					if (!this.hass || !this.connection?.connected || t !== this.panelOpen || ![
-						"read",
-						"prepare",
-						"approve"
-					].includes(n)) throw Error("device_panel_unavailable");
-					return this.hass.callWS({
-						...r,
-						type: `sonoff_device_hub/${e.command_scope}/${n}`,
-						device_id: e.device_id
-					});
-				}
-			}), this.embeddedPanel = r;
-		} catch {
-			t === this.panelOpen && (this.panelError = !0);
-		}
-	}
 	refresh = async () => {
 		if (!this.hass || this.refreshing) return;
 		let e = this.sequence, t = ++this.refreshMarker;
 		this.refreshing = !0, this.announcement = void 0;
 		try {
-			let t = await Z(this.hass, "refresh_catalog", q);
+			let t = await Q(this.hass, "refresh_catalog", X);
 			if (e !== this.sequence) return;
 			this.announcement = t.outcome === "rate_limited" ? "rateLimit" : t.outcome === "error" ? "refreshError" : void 0, await this.load();
 		} catch {
@@ -979,8 +892,32 @@ var ke = class extends U {
 			this.announcement = "downloadError";
 		}
 	};
-	setPage(e) {
-		this.selection += 1, this.panelOpen += 1, this.embeddedPanel = void 0, this.panelError = !1, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0, this.page = e, this.query = "", this.requestedBlueprint = void 0, this.blueprintDevice = void 0, this.details = void 0, this.lifecycle = void 0, this.managedOnly = !1, this.device = void 0, this.deviceMatches = [], e === "panel" && this.devicePanel && this.openDevicePanel(this.devicePanel);
+	backToList() {
+		this.selection += 1, this.page = "list", this.device = void 0, this.deviceMatches = [], this.blueprintStatuses = {}, this.quirk = void 0, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0, this.detailLoading = !1, this.announcement = void 0;
+	}
+	async openDevice(e) {
+		if (!this.hass) return;
+		let t = ++this.selection;
+		this.page = "detail", this.device = e, this.deviceMatches = [], this.blueprintStatuses = {}, this.quirk = void 0, this.quirkPlan = void 0, this.quirkError = void 0, this.detailLoading = !0, this.announcement = void 0;
+		try {
+			let n = await $(this.hass, "list_extensions", be, { device_id: e.id });
+			if (t !== this.selection) return;
+			this.deviceMatches = n;
+			let r = {};
+			if (await Promise.all(n.filter((e) => !e.test_only).map(async (e) => {
+				try {
+					r[e.id] = await Q(this.hass, "get_blueprint_lifecycle", xe, { extension_id: e.id });
+				} catch {}
+			})), t !== this.selection) return;
+			this.blueprintStatuses = r;
+			let i = await Q(this.hass, "get_quirk", _e).catch(() => ({ quirk: null }));
+			if (t !== this.selection) return;
+			this.quirk = i.quirk?.device_id === e.id ? i.quirk : void 0;
+		} catch (e) {
+			t === this.selection && (this.announcement = "error", Z(e) === "not_found" && await this.load());
+		} finally {
+			t === this.selection && (this.detailLoading = !1);
+		}
 	}
 	async changeQuirk(e) {
 		if (!this.hass || !this.quirk || this.quirkWorking) return;
@@ -989,17 +926,17 @@ var ke = class extends U {
 			this.quirkWorking = !0, this.quirkError = void 0;
 			try {
 				if (e === "install" || e === "update" || e === "remove") {
-					let n = await Z(this.hass, "prepare_quirk", Se, { action: e });
+					let n = await Q(this.hass, "prepare_quirk", ve, { action: e });
 					t === this.selection && (this.quirkPlan = n);
 					return;
 				}
-				let r = await Z(this.hass, "approve_quirk", K, { plan_id: n.plan_id });
+				let r = await Q(this.hass, "approve_quirk", _e, { plan_id: n.plan_id });
 				if (t !== this.selection) return;
-				this.quirk = r.quirk ?? void 0, this.quirkPlan = void 0, this.quirk || this.setPage("devices");
+				this.quirk = r.quirk ?? void 0, this.quirkPlan = void 0;
 			} catch (e) {
 				if (t === this.selection) {
 					this.quirkPlan = void 0;
-					let t = X(e);
+					let t = Z(e);
 					this.quirkError = t === "custom_quirk_conflict" || t === "built_in_quirk_conflict" ? "quirkConflict" : "quirkFailed";
 				}
 			} finally {
@@ -1007,153 +944,132 @@ var ke = class extends U {
 			}
 		}
 	}
-	renderQuirk() {
-		let e = this.quirk;
-		if (!e) return null;
-		let t = this.text, n = this.quirkPlan, r = e.state === "idle" && !n, i = {
-			install: t.quirkInstall,
-			update: t.quirkUpdate,
-			remove: t.quirkRemove
-		}, a = !!e.installed_version;
-		return M`
-      <section aria-label=${t.quirks}>
-        <h2>${e.extension_id}</h2>
-        <dl class="facts">
-          <div><dt>${t.quirkDevice}</dt><dd>${e.device_model} · ${e.device_id}</dd></div>
-          <div><dt>${t.quirkInstalledVersion}</dt><dd>${a ? t.installed : t.quirkNotInstalled}</dd></div>
-        </dl>
-        <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : ""}</p>
-        <div class="actions">
-          ${r && !a ? M`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
-          ${r && a && e.update_available ? M`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
-          ${r && a ? M`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
-        </div>
-        ${n ? M`
-          <aside>
-            <h3>${i[n.action]}</h3>
-            <button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("confirm")}>${t.approve}</button>
-            <button ?disabled=${this.quirkWorking} @click=${() => {
-			this.quirkPlan = void 0;
-		}}>${t.cancel}</button>
-          </aside>
-        ` : null}
-      </section>
-    `;
-	}
-	async openDevice(e) {
-		if (!this.hass) return;
-		let t = ++this.selection;
-		this.device = e, this.deviceMatches = [], this.announcement = void 0;
-		try {
-			let n = await Q(this.hass, "list_extensions", J, { device_id: e.id });
-			t === this.selection && (this.deviceMatches = n);
-		} catch (e) {
-			t === this.selection && (this.announcement = "error", X(e) === "not_found" && await this.load());
-		}
-	}
-	async openBlueprint(e, t) {
-		if (!this.hass) return;
-		let n = ++this.selection;
-		this.page = "blueprints", this.requestedBlueprint = e.id, this.blueprintDevice = t, this.details = void 0, this.lifecycle = void 0, this.managedOnly = !1, this.announcement = void 0;
-		try {
-			let r = await Z(this.hass, "get_extension", we, {
-				extension_id: e.id,
-				...t ? { device_id: t } : {}
-			});
-			if (n !== this.selection) return;
-			if (this.details = r, !r.test_only) {
-				let e = await Z(this.hass, "get_blueprint_lifecycle", Y, { extension_id: r.id });
-				n === this.selection && (this.lifecycle = e);
-			}
-		} catch {
-			n === this.selection && (this.announcement = "error");
-		}
-	}
-	async openInstalled(e) {
-		let t = this.blueprints.find((t) => t.id === e);
-		if (t) {
-			await this.openBlueprint(t);
-			return;
-		}
-		if (!this.hass) return;
-		let n = ++this.selection;
-		this.requestedBlueprint = e, this.details = void 0, this.lifecycle = void 0, this.managedOnly = !0;
-		try {
-			let t = await Z(this.hass, "get_blueprint_lifecycle", Y, { extension_id: e });
-			n === this.selection && (this.lifecycle = t);
-		} catch (e) {
-			n === this.selection && this.showBlueprintError(e);
-		}
-	}
-	openOfficialImport() {
-		let e = this.lifecycle?.source_url;
-		if (e && !this.blueprintBusy) {
+	openOfficialImport(e) {
+		let t = this.blueprintStatuses[e]?.source_url;
+		if (t && !this.blueprintBusy) {
 			this.announcement = void 0;
 			try {
-				Ee(e);
+				Ce(t);
 			} catch {
 				this.announcement = "blueprintFailed";
 			}
 		}
 	}
-	showBlueprintError(e) {
-		let t = X(e);
-		this.announcement = t === "stale_catalog" ? "blueprintStale" : t === "remove_in_settings" ? "removeInSettings" : "blueprintFailed";
-	}
-	blueprintActions(e) {
-		let t = this.lifecycle, n = this.text;
-		return t ? t.imported ? M`<p class="muted">${n.updateInSettings}</p>` : this.catalog?.freshness === "fresh" && !e?.test_only && t.source_url ? M`
-      <p class="actions">
-        <button ?disabled=${this.blueprintBusy} @click=${() => this.openOfficialImport()}>${n.import}</button>
-      </p>` : null : null;
-	}
 	date(e) {
 		return e ? new Date(e).toLocaleString("en") : this.text.notAvailable;
 	}
-	reasons(e) {
-		let t = this.text;
-		return M`<ul class="reasons">${e.map((e) => M`<li>${Object.hasOwn(t, e) ? t[e] : t.unknown}</li>`)}</ul>`;
-	}
-	deviceDetail() {
+	renderBlueprints() {
 		let e = this.text;
-		if (!this.device) return M`<p class="muted">${e.selectDevice}</p>`;
-		let t = this.device;
-		return M`
-      <h2>${t.name}</h2>
-      <dl class="facts">
-        <div><dt>${e.model}</dt><dd>${t.model ?? e.unknown}</dd></div>
-        <div><dt>${e.integration}</dt><dd>${t.integration.toUpperCase()}</dd></div>
-        <div><dt>${e.blueprintCount}</dt><dd>${t.compatible_count}</dd></div>
-      </dl>
-      <h3>${e.reasons}</h3>${this.reasons(t.reasons)}
-      ${this.deviceMatches.length ? M`<h3>${e.deviceBlueprints}</h3>
-        <ul class="entries">${this.deviceMatches.map((e) => M`
-          <li><button class="entry" @click=${() => this.openBlueprint(e, t.id)}>
-            ${e.name}
-          </button></li>`)}</ul>` : null}
+		return this.deviceMatches.length ? I`
+      <section aria-label=${e.blueprints}>
+        <h3>${e.blueprints}</h3>
+        <ul class="entries">${this.deviceMatches.map((t) => {
+			let n = this.blueprintStatuses[t.id], r = n?.imported || this.installed.some((e) => e.extension_id === t.id), i = !r && this.catalog?.freshness === "fresh" && !t.test_only && !!n?.source_url;
+			return I`<li class="card">
+            <span>
+              <b>${t.name}</b>
+              <span class="muted">${r ? e.installed : e.quirkNotInstalled}</span>
+              ${t.test_only ? I`<div class="fixture">${e.synthetic}</div>` : null}
+              ${r ? I`<p class="muted">${e.updateInSettings}</p>` : null}
+            </span>
+            ${i ? I`<div class="actions">
+              <button class="primary" ?disabled=${this.blueprintBusy}
+                @click=${() => this.openOfficialImport(t.id)}>${e.import}</button>
+            </div>` : null}
+          </li>`;
+		})}</ul>
+      </section>
+    ` : null;
+	}
+	renderQuirkSection() {
+		let e = this.quirk;
+		if (!e || !this.device || e.device_id !== this.device.id) return null;
+		let t = this.text, n = this.quirkPlan, r = e.state === "idle" && !n, i = !!e.installed_version, a = {
+			install: t.quirkInstall,
+			update: t.quirkUpdate,
+			remove: t.quirkRemove
+		};
+		return I`
+      <section aria-label=${t.quirks}>
+        <h3>${t.quirks}</h3>
+        <div class="card">
+          <span>
+            <b>${e.extension_id}</b>
+            <span class="muted">${i ? t.quirkInstalled : t.quirkNotInstalled}</span>
+            ${e.update_available ? I`<div class="update">${t.updateAvailable}</div>` : null}
+          </span>
+          <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : ""}</p>
+          <div class="actions">
+            ${r && !i ? I`<button class="primary" ?disabled=${this.quirkWorking}
+                @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
+            ${r && i && e.update_available ? I`<button class="primary" ?disabled=${this.quirkWorking}
+                @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
+            ${r && i ? I`<button ?disabled=${this.quirkWorking}
+                @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
+          </div>
+          ${n ? I`
+            <aside class="actions">
+              <strong>${a[n.action]}</strong>
+              <button class="primary" ?disabled=${this.quirkWorking}
+                @click=${() => this.changeQuirk("confirm")}>${t.approve}</button>
+              <button ?disabled=${this.quirkWorking}
+                @click=${() => {
+			this.quirkPlan = void 0;
+		}}>${t.cancel}</button>
+            </aside>
+          ` : null}
+        </div>
+      </section>
     `;
 	}
-	blueprintDetail() {
-		let e = this.text;
-		if (this.managedOnly) return M`<h2>${this.requestedBlueprint}</h2>${this.blueprintActions()}`;
-		if (!this.details) return M`<p class="muted">${this.requestedBlueprint && !this.announcement ? e.loading : e.selectBlueprint}</p>`;
-		let t = this.details;
-		return M`
-      <h2>${t.name}</h2>
-      ${t.test_only ? M`<div class="fixture">${e.synthetic}</div>` : null}
-      <p class="muted">${t.models.join(", ")}</p>
-      ${t.match ? M`<h3>${e[t.match.state]}</h3>${this.reasons(t.match.reasons)}
-        <button @click=${() => this.setPage("blueprints")}>${e.browseAll}</button>` : null}
-      ${this.blueprintActions(t)}
+	renderDetail() {
+		let e = this.text, t = this.device;
+		return t ? I`
+      <button class="link" @click=${() => this.backToList()}>← ${e.backToDevices}</button>
+      <header style="margin-top: 0.75rem">
+        <div>
+          <h2>${t.name}</h2>
+          <p class="muted">${t.model ?? e.unknown} · ${t.integration.toUpperCase()}</p>
+        </div>
+      </header>
+      ${this.detailLoading ? I`<p class="muted">${e.loading}</p>` : I`
+        ${this.renderBlueprints()}
+        ${this.renderQuirkSection()}
+        ${!this.deviceMatches.length && !this.quirk ? I`<p class="muted">${e.noDevices}</p>` : null}
+      `}
+    ` : null;
+	}
+	renderList() {
+		let e = this.text, t = this.query.trim().toLowerCase(), n = this.devices.filter((e) => [e.name, e.model ?? ""].some((e) => e.toLowerCase().includes(t))), r = this.devices.filter((e) => e.update_available).length;
+		return I`
+      <h1>${e.devices}</h1>
+      <p class="summary">${this.devices.length} ${e.deviceSummary}${r ? I` · ${r} ${e.updatesSummary}` : null}</p>
+      <div class="search">
+        <label for="query">${e.deviceSearch}</label>
+        <input id="query" type="search" .value=${this.query} placeholder=${e.deviceSearch}
+          @input=${(e) => {
+			this.query = e.target.value;
+		}}>
+      </div>
+      ${n.length ? I`<ul class="entries">${n.map((t) => I`
+        <li><button class="entry card" @click=${() => this.openDevice(t)}>
+          <span>
+            <b>${t.name}</b>
+            <span class="muted">${t.model ?? e.unknown} · ${t.integration.toUpperCase()}</span>
+            <span class="muted">${t.compatible_count} ${e.extensionCount}</span>
+            ${t.update_available ? I`<div class="update">· ${e.updateAvailable}</div>` : null}
+          </span>
+          <span aria-hidden="true">›</span>
+        </button></li>`)}</ul>` : I`<p>${t ? e.noSearch : e.noDevices}</p>`}
     `;
 	}
 	render() {
-		let e = this.text, t = this.catalog, n = this.query.trim().toLowerCase(), r = this.devices.filter((e) => [e.name, e.model ?? ""].some((e) => e.toLowerCase().includes(n))), i = new Set(this.installed.map((e) => e.extension_id)), a = this.blueprints.filter((e) => [e.name, ...e.models].some((e) => e.toLowerCase().includes(n))), o = this.installed.filter((e) => !this.blueprints.some((t) => t.id === e.extension_id) && e.extension_id.toLowerCase().includes(n));
-		return M`
+		let e = this.text, t = this.catalog;
+		return I`
       <main>
         <header>
-          <div><h1>${e.title}</h1>${this.hub && this.show === "ready" ? M`<span class="version">${this.hub.app_version}</span>` : null}</div>
-          ${this.show === "ready" ? M`<div class="actions">
+          <div><h1>${e.title}</h1>${this.hub && this.show === "ready" ? I`<span class="version">${this.hub.app_version}</span>` : null}</div>
+          ${this.show === "ready" ? I`<div class="actions">
             <button ?disabled=${this.refreshing} @click=${this.refresh}>${e.refresh}</button>
             <button @click=${this.download}>${e.download}</button>
           </div>` : null}
@@ -1161,71 +1077,21 @@ var ke = class extends U {
         <div role="status" class="notice">
           ${this.show === "ready" ? this.refreshing ? e.refreshing : this.announcement ? e[this.announcement] : "" : e[this.show]}
         </div>
-        ${this.show === "error" ? M`<button @click=${this.load}>${e.retry}</button>` : null}
-        ${this.show === "ready" && t ? M`
+        ${this.show === "error" ? I`<button @click=${this.load}>${e.retry}</button>` : null}
+        ${this.show === "ready" && t ? I`
           <section class="catalog" data-state=${t.freshness} aria-live="polite">
             <strong>${e[t.freshness]}</strong>
-            ${t.safe_error ? M`<p>${e.freshnessError}</p>` : null}
+            ${t.safe_error ? I`<p>${e.freshnessError}</p>` : null}
             <div class="catalog-meta">
               <span>${e.lastChecked} ${this.date(t.last_checked_at)}</span>
-              ${t.revision === null ? null : M`<span>${e.revision} ${t.revision}</span>`}
+              ${t.revision === null ? null : I`<span>${e.revision} ${t.revision}</span>`}
             </div>
-            ${this.blueprints.some((e) => e.test_only) ? M`<div class="fixture">${e.synthetic}</div>` : null}
+            ${this.blueprints.some((e) => e.test_only) ? I`<div class="fixture">${e.synthetic}</div>` : null}
           </section>
-          <nav aria-label=${e.title}>
-            <button aria-pressed=${this.page === "devices"} @click=${() => this.setPage("devices")}>${e.devices}</button>
-            <button aria-pressed=${this.page === "blueprints"} @click=${() => this.setPage("blueprints")}>${e.blueprints}</button>
-            ${this.quirk ? M`
-              <button aria-pressed=${this.page === "quirks"} @click=${() => this.setPage("quirks")}>${e.quirks}</button>
-            ` : null}
-            ${this.devicePanel ? M`
-              <button aria-pressed=${this.page === "panel"} @click=${() => this.setPage("panel")}>${e.panel}</button>
-            ` : null}
-          </nav>
-          ${this.page === "quirks" ? this.renderQuirk() : this.page === "panel" ? M`
-            <section aria-label=${e.panel}>
-              ${this.embeddedPanel ?? M`<p role="status">${this.panelError ? e.panelError : e.panelLoading}</p>`}
-            </section>
-          ` : M`
-          <div class="search">
-            <label for="query">${this.page === "devices" ? e.deviceSearch : e.blueprintSearch}</label>
-            <input id="query" type="search" .value=${this.query}
-              @input=${(e) => {
-			this.query = e.target.value;
-		}}>
-          </div>
-          <div class="content">
-            <section aria-label=${e[this.page]}>
-              ${this.page === "devices" ? M`
-                ${r.length ? M`<ul class="entries">${r.map((t) => M`
-                  <li><button class="entry" aria-pressed=${t.id === this.device?.id}
-                      @click=${() => this.openDevice(t)}>
-                    <span><b>${t.name}</b><span class="muted">${t.model ?? e.unknown} · ${t.integration.toUpperCase()}</span></span>
-                    <span>${t.compatible_count} ${e.extensionCount}${t.update_available ? M` · <em>${e.updateAvailable}</em>` : null}</span>
-                  </button></li>`)}</ul>` : M`<p>${n ? e.noSearch : e.noDevices}</p>`}
-              ` : M`
-                ${a.length ? M`<ul class="entries">${a.map((t) => M`
-                  <li><button class="entry" aria-pressed=${t.id === this.requestedBlueprint}
-                      @click=${() => this.openBlueprint(t, t.id === this.requestedBlueprint ? this.blueprintDevice : void 0)}>
-                    <span><b>${t.name}</b><span class="muted">${t.models.join(", ")}</span></span>
-                    <span>${i.has(t.id) ? e.installed : e.available}</span>
-                  </button></li>`)}</ul>` : M`<p>${n ? e.noSearch : e.noBlueprints}</p>`}
-                ${o.length ? M`
-                  <h3>${e.installed}</h3>
-                  <ul class="entries">${o.map((t) => M`
-                    <li><button class="entry" aria-pressed=${t.extension_id === this.requestedBlueprint}
-                        @click=${() => this.openInstalled(t.extension_id)}>
-                      <b>${t.extension_id}</b>
-                      <span>${e.installed}</span>
-                    </button></li>`)}</ul>` : null}
-              `}
-            </section>
-            <aside aria-live="polite">${this.page === "devices" ? this.deviceDetail() : this.blueprintDetail()}</aside>
-          </div>
-          `}
+          ${this.page === "detail" ? this.renderDetail() : this.renderList()}
         ` : null}
       </main>
     `;
 	}
 };
-customElements.get("sonoff-device-hub") || customElements.define("sonoff-device-hub", ke);
+customElements.get("sonoff-device-hub") || customElements.define("sonoff-device-hub", De);

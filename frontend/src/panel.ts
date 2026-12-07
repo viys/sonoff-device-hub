@@ -1,25 +1,17 @@
 import { LitElement, css, html, type PropertyValues } from "lit";
 
 import {
-  call, errorCode, isBlueprint, isBlueprintDetail, isBlueprintLifecycle,
-  isCatalog, isDevice, isDevicePanel, isHubStatus, isInstalledBlueprints, isQuirkPlan, isQuirkStatus, list,
+  call, errorCode, isBlueprint, isBlueprintLifecycle,
+  isCatalog, isDevice, isHubStatus, isInstalledBlueprints, isQuirkPlan, isQuirkStatus, list,
   openHaBlueprintImport,
-  type Blueprint, type BlueprintDetail, type BlueprintLifecycleStatus, type Catalog, type Connection,
-  type Device, type DevicePanel, type HomeAssistant, type HubStatus,
+  type Blueprint, type BlueprintLifecycleStatus, type Catalog, type Connection,
+  type Device, type HomeAssistant, type HubStatus,
   type InstalledBlueprint, type QuirkPlan, type QuirkStatus,
 } from "./api";
 import { labelsFor, type Label } from "./strings";
 
-type Page = "devices" | "blueprints" | "quirks" | "panel";
+type Page = "list" | "detail";
 type Show = "loading" | "ready" | "reconnecting" | "error";
-type PanelAction = "read" | "prepare" | "approve";
-type EmbeddedPanel = HTMLElement & {
-  context: {
-    api: 1;
-    deviceId: string;
-    invoke: (action: PanelAction, fields: Record<string, unknown>) => Promise<unknown>;
-  };
-};
 
 class DeviceHubPanel extends LitElement {
   static properties = {
@@ -27,13 +19,13 @@ class DeviceHubPanel extends LitElement {
     show: { state: true }, page: { state: true }, query: { state: true },
     hub: { state: true }, catalog: { state: true },
     devices: { state: true }, blueprints: { state: true },
-    device: { state: true }, details: { state: true }, deviceMatches: { state: true },
-    requestedBlueprint: { state: true }, blueprintDevice: { state: true },
+    device: { state: true }, deviceMatches: { state: true },
+    blueprintStatuses: { state: true },
     announcement: { state: true }, refreshing: { state: true },
-    lifecycle: { state: true }, blueprintBusy: { state: true },
-    installed: { state: true }, managedOnly: { state: true },
-    devicePanel: { state: true }, embeddedPanel: { state: true }, panelError: { state: true },
+    blueprintBusy: { state: true },
+    installed: { state: true },
     quirk: { state: true }, quirkPlan: { state: true }, quirkWorking: { state: true }, quirkError: { state: true },
+    detailLoading: { state: true },
   };
 
   static styles = css`
@@ -50,16 +42,17 @@ class DeviceHubPanel extends LitElement {
       line-height: 1.5;
     }
 
-    main { box-sizing: border-box; max-width: 72rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    main { box-sizing: border-box; max-width: 40rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
     h1, h2, h3, p { margin: 0; }
     h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; font-weight: 620; }
     h2 { font-size: 1.15rem; font-weight: 600; }
-    h3 { font-size: 1rem; margin: 1.2rem 0 0.35rem; }
+    h3 { font-size: 1rem; margin: 1.35rem 0 0.55rem; }
     header, .actions, .catalog-meta { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
     header { align-items: flex-start; justify-content: space-between; }
     .actions { align-items: center; }
-    .version, .muted, dt, .catalog-meta { color: var(--hub-secondary); }
+    .version, .muted, .catalog-meta, .summary { color: var(--hub-secondary); }
     .version { display: block; margin-block: 0.25rem; }
+    .summary { margin-top: 0.35rem; font-size: 0.95rem; }
 
     button, input {
       font: inherit;
@@ -78,6 +71,18 @@ class DeviceHubPanel extends LitElement {
     button:hover:not(:disabled) { border-color: var(--hub-accent); }
     button:disabled { opacity: 0.6; cursor: wait; }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--hub-accent); outline-offset: 2px; }
+    button.primary {
+      background: var(--hub-ink);
+      color: var(--primary-background-color, #fff);
+      border-color: var(--hub-ink);
+    }
+    button.link {
+      border: 0;
+      background: transparent;
+      color: var(--hub-accent);
+      min-height: 2.25rem;
+      padding-inline: 0;
+    }
 
     .catalog {
       margin-block: 1.2rem;
@@ -92,43 +97,39 @@ class DeviceHubPanel extends LitElement {
     }
     .catalog-meta { margin-top: 0.25rem; font-size: 0.9rem; }
     .notice { min-height: 1.6rem; margin-block: 0.35rem; }
-    nav { display: flex; flex-wrap: wrap; gap: 0.35rem; border-bottom: 1px solid var(--hub-edge); }
-    nav button { border: 0; background: transparent; border-radius: 0; border-bottom: 3px solid transparent; }
-    nav button[aria-pressed=true] { border-bottom-color: var(--hub-accent); font-weight: 650; }
 
     .search { margin-block: 1rem; }
     .search label { display: block; font-weight: 550; }
     .search input {
-      width: min(100%, 28rem);
+      width: 100%;
       margin-top: 0.3rem;
       min-height: 2.65rem;
       border: 1px solid var(--hub-edge);
       background: var(--hub-surface);
       padding: 0.4rem 0.75rem;
     }
-    .content { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
-    .entries, .facts { margin: 0; padding: 0; }
-    .entries { list-style: none; }
-    .entries li { margin-block: 0 0.35rem; }
-    .entry { width: 100%; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; justify-content: space-between; }
-    .entry[aria-pressed=true] { border-color: var(--hub-accent); box-shadow: inset 2px 0 var(--hub-accent); }
-    .entry b { display: block; }
-    .entry span, aside, dd { min-width: 0; overflow-wrap: anywhere; }
-    aside { padding: 1rem; border: 1px solid var(--hub-edge); border-radius: 0.6rem; background: var(--hub-surface); }
-    aside p { margin-block: 0.65rem; }
-    aside h2 { margin-bottom: 0.35rem; }
-    aside .description {
-      margin-block: 0.85rem 1rem;
-      font-size: 1.05rem;
-      line-height: 1.6;
-      white-space: pre-wrap;
+    .entries { list-style: none; margin: 0; padding: 0; }
+    .entries li { margin-block: 0 0.55rem; }
+    .entry, .card {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.75rem;
+      justify-content: space-between;
+      align-items: flex-start;
     }
-    .facts div { padding-block: 0.35rem; border-bottom: 1px solid var(--hub-edge); }
-    dd { margin: 0; }
-    dt { font-size: 0.85rem; }
-    .reasons { padding-inline-start: 1.15rem; }
+    .card {
+      box-sizing: border-box;
+      padding: 0.9rem 1rem;
+      border: 1px solid var(--hub-edge);
+      border-radius: 0.6rem;
+      background: var(--hub-surface);
+    }
+    .entry b, .card b { display: block; }
+    .entry span, .card, dd { min-width: 0; overflow-wrap: anywhere; }
+    .update { color: var(--hub-accent); font-style: normal; }
     .fixture { font-size: 0.85rem; color: var(--hub-secondary); margin-top: 0.25rem; }
-    @media (max-width: 690px) { .content { grid-template-columns: minmax(0, 1fr); } }
+    .card .actions { margin-top: 0.65rem; width: 100%; justify-content: flex-end; }
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
   `;
 
@@ -141,27 +142,18 @@ class DeviceHubPanel extends LitElement {
   declare private devices: Device[];
   declare private blueprints: Blueprint[];
   declare private device?: Device;
-  declare private details?: BlueprintDetail;
   declare private deviceMatches: Blueprint[];
-  declare private requestedBlueprint?: string;
-  declare private blueprintDevice?: string;
+  declare private blueprintStatuses: Record<string, BlueprintLifecycleStatus>;
   declare private announcement?: Label;
   declare private refreshing: boolean;
-  declare private lifecycle?: BlueprintLifecycleStatus;
   declare private blueprintBusy: boolean;
   declare private installed: InstalledBlueprint[];
-  declare private managedOnly: boolean;
-  declare private devicePanel?: DevicePanel;
-  declare private embeddedPanel?: EmbeddedPanel;
-  declare private panelError: boolean;
   declare private quirk?: QuirkStatus;
   declare private quirkPlan?: QuirkPlan;
   declare private quirkWorking: boolean;
   declare private quirkError?: Label;
+  declare private detailLoading: boolean;
   private connection?: Connection;
-  private unsubscribePanel?: () => Promise<void>;
-  private panelRequest = 0;
-  private panelOpen = 0;
   private sequence = 0;
   private selection = 0;
   private refreshMarker = 0;
@@ -170,17 +162,17 @@ class DeviceHubPanel extends LitElement {
   constructor() {
     super();
     this.show = "loading";
-    this.page = "devices";
+    this.page = "list";
     this.query = "";
     this.devices = [];
     this.blueprints = [];
     this.deviceMatches = [];
+    this.blueprintStatuses = {};
     this.refreshing = false;
     this.blueprintBusy = false;
     this.installed = [];
-    this.managedOnly = false;
-    this.panelError = false;
     this.quirkWorking = false;
+    this.detailLoading = false;
   }
 
   /** Resume listening when HA reattaches the panel. */
@@ -216,23 +208,10 @@ class DeviceHubPanel extends LitElement {
     this.refreshing = false;
     this.connection?.removeEventListener("ready", this.load);
     this.connection?.removeEventListener("disconnected", this.onDisconnect);
-    void this.unsubscribePanel?.().catch(() => {});
-    this.unsubscribePanel = undefined;
-    this.clearDevicePanel();
     this.connection = connection;
     connection?.addEventListener("ready", this.load);
     connection?.addEventListener("disconnected", this.onDisconnect);
-    if (connection) {
-      void this.load();
-      void connection.subscribeEvents?.(this.loadDevicePanel, "sonoff_device_hub_device_panel_changed").then((unsubscribe) => {
-        if (connection === this.connection) {
-          this.unsubscribePanel = unsubscribe;
-          void this.loadDevicePanel();
-        } else {
-          void unsubscribe().catch(() => {});
-        }
-      }).catch(() => {});
-    }
+    if (connection) void this.load();
   }
 
   /** Drop old responses and announce a connection loss without stale status. */
@@ -241,7 +220,6 @@ class DeviceHubPanel extends LitElement {
     this.selection += 1;
     this.refreshMarker += 1;
     this.refreshing = false;
-    this.clearDevicePanel();
     this.show = "reconnecting";
   };
 
@@ -259,17 +237,15 @@ class DeviceHubPanel extends LitElement {
       const hub = await call(hass, "get_status", isHubStatus);
       if (sequence !== this.sequence) return;
       let catalog = await call(hass, "get_catalog_status", isCatalog);
-      // Join startup readiness without making a second catalog request.
       for (let count = 0; catalog.outcome === "refreshing" && count < 44; count += 1) {
         await new Promise((resolve) => setTimeout(resolve, 500));
         if (sequence !== this.sequence) return;
         catalog = await call(hass, "get_catalog_status", isCatalog);
       }
-      const [devices, blueprints, installed, quirks] = await Promise.all([
+      const [devices, blueprints, installed] = await Promise.all([
         list(hass, "list_devices", isDevice),
         list(hass, "list_extensions", isBlueprint),
         call(hass, "list_blueprint_installations", isInstalledBlueprints).catch(() => ({ items: [] })),
-        call(hass, "get_quirk", isQuirkStatus).catch(() => ({ quirk: null })),
       ]);
       if (sequence !== this.sequence) return;
       this.hub = hub;
@@ -277,81 +253,25 @@ class DeviceHubPanel extends LitElement {
       this.devices = devices;
       this.blueprints = blueprints;
       this.installed = installed.items;
-      this.quirk = quirks.quirk ?? undefined;
       this.quirkPlan = undefined;
       this.quirkWorking = false;
       this.quirkError = undefined;
-      if (this.page === "quirks" && !this.quirk) this.setPage("devices");
+      const selectedId = this.device?.id;
       this.device = undefined;
-      this.blueprintDevice = undefined;
-      this.requestedBlueprint = undefined;
-      this.details = undefined;
-      this.managedOnly = false;
-      this.lifecycle = undefined;
       this.deviceMatches = [];
+      this.blueprintStatuses = {};
+      this.quirk = undefined;
+      this.page = "list";
+      this.detailLoading = false;
       this.show = "ready";
-      void this.loadDevicePanel();
+      if (selectedId) {
+        const again = devices.find((item) => item.id === selectedId);
+        if (again) void this.openDevice(again);
+      }
     } catch {
       if (sequence === this.sequence) this.show = "error";
     }
   };
-
-  /** Remove stale bindings when the connection or the reviewed mount disappears. */
-  private clearDevicePanel() {
-    this.panelRequest += 1;
-    this.devicePanel = undefined;
-    if (this.page === "panel") this.setPage("devices");
-  }
-
-  /** Re-read the active mount after lifecycle events without accepting URLs from the server. */
-  private loadDevicePanel = async () => {
-    if (!this.hass || !this.connection?.connected) return;
-    const request = ++this.panelRequest;
-    try {
-      const { panel } = await call(this.hass, "get_device_panel", isDevicePanel);
-      if (request !== this.panelRequest) return;
-      if (panel?.revision === this.devicePanel?.revision && panel?.device_id === this.devicePanel?.device_id &&
-          panel?.command_scope === this.devicePanel?.command_scope && panel?.mount_id === this.devicePanel?.mount_id) return;
-      if (!panel) {
-        this.clearDevicePanel();
-        return;
-      }
-      this.devicePanel = panel;
-      if (this.page === "panel") this.setPage("panel");
-    } catch {
-      if (request === this.panelRequest) this.clearDevicePanel();
-    }
-  };
-
-  /** Instantiate only the currently approved digest under the fixed same-origin path. */
-  private async openDevicePanel(panel: DevicePanel) {
-    const open = ++this.panelOpen;
-    try {
-      const moduleUrl = `/api/sonoff_device_hub/device-panel/${panel.revision}/mount.js`;
-      await import(/* @vite-ignore */ moduleUrl);
-      if (open !== this.panelOpen || panel !== this.devicePanel || !this.hass) return;
-      const tag = `sonoff-hub-device-panel-${panel.revision}`;
-      if (!customElements.get(tag)) throw new Error("missing_device_panel");
-      const element = document.createElement(tag) as EmbeddedPanel;
-      element.context = Object.freeze({
-        api: 1,
-        deviceId: panel.device_id,
-        // Only the active editor can call the three versioned operations for this device.
-        invoke: async (action: PanelAction, fields: Record<string, unknown>) => {
-          if (!this.hass || !this.connection?.connected || open !== this.panelOpen ||
-              !["read", "prepare", "approve"].includes(action)) {
-            throw new Error("device_panel_unavailable");
-          }
-          return this.hass.callWS({
-            ...fields, type: `sonoff_device_hub/${panel.command_scope}/${action}`, device_id: panel.device_id,
-          });
-        },
-      });
-      this.embeddedPanel = element;
-    } catch {
-      if (open === this.panelOpen) this.panelError = true;
-    }
-  }
 
   /** Refresh the cached catalog, then read the verified browse state again. */
   private refresh = async () => {
@@ -394,28 +314,64 @@ class DeviceHubPanel extends LitElement {
     }
   };
 
-  /** Switch real product views and clear the previous detail selection. */
-  private setPage(page: Page) {
+  /** Return to the searchable list without clearing the current filter. */
+  private backToList() {
     this.selection += 1;
-    this.panelOpen += 1;
-    this.embeddedPanel = undefined;
-    this.panelError = false;
+    this.page = "list";
+    this.device = undefined;
+    this.deviceMatches = [];
+    this.blueprintStatuses = {};
+    this.quirk = undefined;
     this.quirkPlan = undefined;
     this.quirkWorking = false;
     this.quirkError = undefined;
-    this.page = page;
-    this.query = "";
-    this.requestedBlueprint = undefined;
-    this.blueprintDevice = undefined;
-    this.details = undefined;
-    this.lifecycle = undefined;
-    this.managedOnly = false;
-    this.device = undefined;
-    this.deviceMatches = [];
-    if (page === "panel" && this.devicePanel) void this.openDevicePanel(this.devicePanel);
+    this.detailLoading = false;
+    this.announcement = undefined;
   }
 
-  /** Install / Update / Uninstall from file presence — no backup, no restart gate for Hub UI. */
+  /** Open a managed device and load only its applicable blueprints and quirk. */
+  private async openDevice(device: Device) {
+    if (!this.hass) return;
+    const selection = ++this.selection;
+    this.page = "detail";
+    this.device = device;
+    this.deviceMatches = [];
+    this.blueprintStatuses = {};
+    this.quirk = undefined;
+    this.quirkPlan = undefined;
+    this.quirkError = undefined;
+    this.detailLoading = true;
+    this.announcement = undefined;
+    try {
+      const matches = await list(this.hass, "list_extensions", isBlueprint, { device_id: device.id });
+      if (selection !== this.selection) return;
+      this.deviceMatches = matches;
+      const statuses: Record<string, BlueprintLifecycleStatus> = {};
+      await Promise.all(matches.filter((item) => !item.test_only).map(async (item) => {
+        try {
+          statuses[item.id] = await call(this.hass!, "get_blueprint_lifecycle", isBlueprintLifecycle, {
+            extension_id: item.id,
+          });
+        } catch {
+          /* keep card without actions when lifecycle is unavailable */
+        }
+      }));
+      if (selection !== this.selection) return;
+      this.blueprintStatuses = statuses;
+      const quirks = await call(this.hass, "get_quirk", isQuirkStatus).catch(() => ({ quirk: null }));
+      if (selection !== this.selection) return;
+      this.quirk = quirks.quirk?.device_id === device.id ? quirks.quirk : undefined;
+    } catch (error) {
+      if (selection === this.selection) {
+        this.announcement = "error";
+        if (errorCode(error) === "not_found") await this.load();
+      }
+    } finally {
+      if (selection === this.selection) this.detailLoading = false;
+    }
+  }
+
+  /** Install / Update / Uninstall from file presence — no restart gate for Hub UI. */
   private async changeQuirk(action: "install" | "update" | "remove" | "confirm") {
     if (!this.hass || !this.quirk || this.quirkWorking) return;
     const selection = this.selection;
@@ -433,7 +389,6 @@ class DeviceHubPanel extends LitElement {
       if (selection !== this.selection) return;
       this.quirk = response.quirk ?? undefined;
       this.quirkPlan = undefined;
-      if (!this.quirk) this.setPage("devices");
     } catch (error) {
       if (selection === this.selection) {
         this.quirkPlan = undefined;
@@ -446,112 +401,9 @@ class DeviceHubPanel extends LitElement {
     }
   }
 
-  /** Buttons follow Hub install journal: missing → Install; present → Uninstall (+ Update). */
-  private renderQuirk() {
-    const item = this.quirk;
-    if (!item) return null;
-    const t = this.text;
-    const plan = this.quirkPlan;
-    const canStage = item.state === "idle" && !plan;
-    const titles = { install: t.quirkInstall, update: t.quirkUpdate, remove: t.quirkRemove };
-    const present = !!item.installed_version;
-    return html`
-      <section aria-label=${t.quirks}>
-        <h2>${item.extension_id}</h2>
-        <dl class="facts">
-          <div><dt>${t.quirkDevice}</dt><dd>${item.device_model} · ${item.device_id}</dd></div>
-          <div><dt>${t.quirkInstalledVersion}</dt><dd>${present ? t.installed : t.quirkNotInstalled}</dd></div>
-        </dl>
-        <p role="status" class="notice">${this.quirkError ? t[this.quirkError] :
-          item.state === "recovery_required" ? t.quirkRecovery : item.state === "busy" ? t.quirkBusy :
-          item.legacy_installed ? t.quirkLegacy : ""}</p>
-        <div class="actions">
-          ${canStage && !present ?
-            html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
-          ${canStage && present && item.update_available ?
-            html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
-          ${canStage && present ?
-            html`<button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
-        </div>
-        ${plan ? html`
-          <aside>
-            <h3>${titles[plan.action]}</h3>
-            <button ?disabled=${this.quirkWorking} @click=${() => this.changeQuirk("confirm")}>${t.approve}</button>
-            <button ?disabled=${this.quirkWorking} @click=${() => { this.quirkPlan = undefined; }}>${t.cancel}</button>
-          </aside>
-        ` : null}
-      </section>
-    `;
-  }
-
-  /** Read the selected device's matching list from the backend. */
-  private async openDevice(device: Device) {
-    if (!this.hass) return;
-    const selection = ++this.selection;
-    this.device = device;
-    this.deviceMatches = [];
-    this.announcement = undefined;
-    try {
-      const matches = await list(this.hass, "list_extensions", isBlueprint, { device_id: device.id });
-      if (selection === this.selection) this.deviceMatches = matches;
-    } catch (error) {
-      if (selection === this.selection) {
-        this.announcement = "error";
-        if (errorCode(error) === "not_found") await this.load();
-      }
-    }
-  }
-
-  /** Load blueprint details for the optional selected device. */
-  private async openBlueprint(blueprint: Blueprint, deviceId?: string) {
-    if (!this.hass) return;
-    const selection = ++this.selection;
-    this.page = "blueprints";
-    this.requestedBlueprint = blueprint.id;
-    this.blueprintDevice = deviceId;
-    this.details = undefined;
-    this.lifecycle = undefined;
-    this.managedOnly = false;
-    this.announcement = undefined;
-    try {
-      const details = await call(this.hass, "get_extension", isBlueprintDetail, {
-        extension_id: blueprint.id, ...(deviceId ? { device_id: deviceId } : {}),
-      });
-      if (selection !== this.selection) return;
-      this.details = details;
-      if (!details.test_only) {
-        const status = await call(this.hass, "get_blueprint_lifecycle", isBlueprintLifecycle, { extension_id: details.id });
-        if (selection === this.selection) this.lifecycle = status;
-      }
-    } catch {
-      if (selection === this.selection) this.announcement = "error";
-    }
-  }
-
-  /** Open an owned blueprint even after the catalog has removed its metadata. */
-  private async openInstalled(extensionId: string) {
-    const catalogItem = this.blueprints.find((item) => item.id === extensionId);
-    if (catalogItem) {
-      await this.openBlueprint(catalogItem);
-      return;
-    }
-    if (!this.hass) return;
-    const selection = ++this.selection;
-    this.requestedBlueprint = extensionId;
-    this.details = undefined;
-    this.lifecycle = undefined;
-    this.managedOnly = true;
-    try {
-      const status = await call(this.hass, "get_blueprint_lifecycle", isBlueprintLifecycle, { extension_id: extensionId });
-      if (selection === this.selection) this.lifecycle = status;
-    } catch (error) {
-      if (selection === this.selection) this.showBlueprintError(error);
-    }
-  }
-
   /** Hand off to HA's official import dialog with the catalog URL prefilled. */
-  private openOfficialImport() {
-    const url = this.lifecycle?.source_url;
+  private openOfficialImport(extensionId: string) {
+    const url = this.blueprintStatuses[extensionId]?.source_url;
     if (!url || this.blueprintBusy) return;
     this.announcement = undefined;
     try {
@@ -561,73 +413,134 @@ class DeviceHubPanel extends LitElement {
     }
   }
 
-  /** Translate failure codes without displaying backend exception text. */
-  private showBlueprintError(error: unknown) {
-    const code = errorCode(error);
-    this.announcement = code === "stale_catalog" ? "blueprintStale" :
-      code === "remove_in_settings" ? "removeInSettings" : "blueprintFailed";
-  }
-
-  /** First-time import only; updates stay in HA's Blueprints UI. */
-  private blueprintActions(item?: BlueprintDetail) {
-    const state = this.lifecycle;
-    const t = this.text;
-    if (!state) return null;
-    if (state.imported) return html`<p class="muted">${t.updateInSettings}</p>`;
-    const canImport = this.catalog?.freshness === "fresh" && !item?.test_only && !!state.source_url;
-    return canImport ? html`
-      <p class="actions">
-        <button ?disabled=${this.blueprintBusy} @click=${() => this.openOfficialImport()}>${t.import}</button>
-      </p>` : null;
-  }
-
   /** Format catalog dates in English. */
   private date(value: string | null) {
     if (!value) return this.text.notAvailable;
     return new Date(value).toLocaleString("en");
   }
 
-  /** Translate safe matching reason codes without exposing raw backend errors. */
-  private reasons(codes: string[]) {
-    const text = this.text;
-    return html`<ul class="reasons">${codes.map((code) =>
-      html`<li>${Object.hasOwn(text, code) ? text[code as Label] : text.unknown}</li>`)}</ul>`;
-  }
-
-  /** Render the device details and the matching blueprint navigation. */
-  private deviceDetail() {
+  /** Blueprint cards for the selected device — Import only, no Hub install lifecycle. */
+  private renderBlueprints() {
     const t = this.text;
-    if (!this.device) return html`<p class="muted">${t.selectDevice}</p>`;
-    const device = this.device;
+    if (!this.deviceMatches.length) return null;
     return html`
-      <h2>${device.name}</h2>
-      <dl class="facts">
-        <div><dt>${t.model}</dt><dd>${device.model ?? t.unknown}</dd></div>
-        <div><dt>${t.integration}</dt><dd>${device.integration.toUpperCase()}</dd></div>
-        <div><dt>${t.blueprintCount}</dt><dd>${device.compatible_count}</dd></div>
-      </dl>
-      <h3>${t.reasons}</h3>${this.reasons(device.reasons)}
-      ${this.deviceMatches.length ? html`<h3>${t.deviceBlueprints}</h3>
-        <ul class="entries">${this.deviceMatches.map((blueprint) => html`
-          <li><button class="entry" @click=${() => this.openBlueprint(blueprint, device.id)}>
-            ${blueprint.name}
-          </button></li>`)}</ul>` : null}
+      <section aria-label=${t.blueprints}>
+        <h3>${t.blueprints}</h3>
+        <ul class="entries">${this.deviceMatches.map((item) => {
+          const status = this.blueprintStatuses[item.id];
+          const imported = status?.imported || this.installed.some((row) => row.extension_id === item.id);
+          const canImport = !imported && this.catalog?.freshness === "fresh" && !item.test_only && !!status?.source_url;
+          return html`<li class="card">
+            <span>
+              <b>${item.name}</b>
+              <span class="muted">${imported ? t.installed : t.quirkNotInstalled}</span>
+              ${item.test_only ? html`<div class="fixture">${t.synthetic}</div>` : null}
+              ${imported ? html`<p class="muted">${t.updateInSettings}</p>` : null}
+            </span>
+            ${canImport ? html`<div class="actions">
+              <button class="primary" ?disabled=${this.blueprintBusy}
+                @click=${() => this.openOfficialImport(item.id)}>${t.import}</button>
+            </div>` : null}
+          </li>`;
+        })}</ul>
+      </section>
     `;
   }
 
-  /** Render catalog copy and import actions for one blueprint. */
-  private blueprintDetail() {
+  /** Quirk card for the selected device — Install / Update / Uninstall from journal+file. */
+  private renderQuirkSection() {
+    const item = this.quirk;
+    if (!item || !this.device || item.device_id !== this.device.id) return null;
     const t = this.text;
-    if (this.managedOnly) return html`<h2>${this.requestedBlueprint}</h2>${this.blueprintActions()}`;
-    if (!this.details) return html`<p class="muted">${this.requestedBlueprint && !this.announcement ? t.loading : t.selectBlueprint}</p>`;
-    const item = this.details;
+    const plan = this.quirkPlan;
+    const canStage = item.state === "idle" && !plan;
+    const present = !!item.installed_version;
+    const titles = { install: t.quirkInstall, update: t.quirkUpdate, remove: t.quirkRemove };
     return html`
-      <h2>${item.name}</h2>
-      ${item.test_only ? html`<div class="fixture">${t.synthetic}</div>` : null}
-      <p class="muted">${item.models.join(", ")}</p>
-      ${item.match ? html`<h3>${t[item.match.state]}</h3>${this.reasons(item.match.reasons)}
-        <button @click=${() => this.setPage("blueprints")}>${t.browseAll}</button>` : null}
-      ${this.blueprintActions(item)}
+      <section aria-label=${t.quirks}>
+        <h3>${t.quirks}</h3>
+        <div class="card">
+          <span>
+            <b>${item.extension_id}</b>
+            <span class="muted">${present ? t.quirkInstalled : t.quirkNotInstalled}</span>
+            ${item.update_available ? html`<div class="update">${t.updateAvailable}</div>` : null}
+          </span>
+          <p role="status" class="notice">${this.quirkError ? t[this.quirkError] :
+            item.state === "recovery_required" ? t.quirkRecovery : item.state === "busy" ? t.quirkBusy :
+            item.legacy_installed ? t.quirkLegacy : ""}</p>
+          <div class="actions">
+            ${canStage && !present ?
+              html`<button class="primary" ?disabled=${this.quirkWorking}
+                @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
+            ${canStage && present && item.update_available ?
+              html`<button class="primary" ?disabled=${this.quirkWorking}
+                @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
+            ${canStage && present ?
+              html`<button ?disabled=${this.quirkWorking}
+                @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
+          </div>
+          ${plan ? html`
+            <aside class="actions">
+              <strong>${titles[plan.action]}</strong>
+              <button class="primary" ?disabled=${this.quirkWorking}
+                @click=${() => this.changeQuirk("confirm")}>${t.approve}</button>
+              <button ?disabled=${this.quirkWorking}
+                @click=${() => { this.quirkPlan = undefined; }}>${t.cancel}</button>
+            </aside>
+          ` : null}
+        </div>
+      </section>
+    `;
+  }
+
+  /** Device detail: nonempty Blueprint / Quirk sections only. */
+  private renderDetail() {
+    const t = this.text;
+    const device = this.device;
+    if (!device) return null;
+    return html`
+      <button class="link" @click=${() => this.backToList()}>← ${t.backToDevices}</button>
+      <header style="margin-top: 0.75rem">
+        <div>
+          <h2>${device.name}</h2>
+          <p class="muted">${device.model ?? t.unknown} · ${device.integration.toUpperCase()}</p>
+        </div>
+      </header>
+      ${this.detailLoading ? html`<p class="muted">${t.loading}</p>` : html`
+        ${this.renderBlueprints()}
+        ${this.renderQuirkSection()}
+        ${!this.deviceMatches.length && !this.quirk ?
+          html`<p class="muted">${t.noDevices}</p>` : null}
+      `}
+    `;
+  }
+
+  /** Searchable managed-device list. */
+  private renderList() {
+    const t = this.text;
+    const term = this.query.trim().toLowerCase();
+    const deviceRows = this.devices.filter((item) =>
+      [item.name, item.model ?? ""].some((text) => text.toLowerCase().includes(term)));
+    const updates = this.devices.filter((item) => item.update_available).length;
+    return html`
+      <h1>${t.devices}</h1>
+      <p class="summary">${this.devices.length} ${t.deviceSummary}${updates ?
+        html` · ${updates} ${t.updatesSummary}` : null}</p>
+      <div class="search">
+        <label for="query">${t.deviceSearch}</label>
+        <input id="query" type="search" .value=${this.query} placeholder=${t.deviceSearch}
+          @input=${(event: InputEvent) => { this.query = (event.target as HTMLInputElement).value; }}>
+      </div>
+      ${deviceRows.length ? html`<ul class="entries">${deviceRows.map((item) => html`
+        <li><button class="entry card" @click=${() => this.openDevice(item)}>
+          <span>
+            <b>${item.name}</b>
+            <span class="muted">${item.model ?? t.unknown} · ${item.integration.toUpperCase()}</span>
+            <span class="muted">${item.compatible_count} ${t.extensionCount}</span>
+            ${item.update_available ? html`<div class="update">· ${t.updateAvailable}</div>` : null}
+          </span>
+          <span aria-hidden="true">›</span>
+        </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noDevices}</p>`}
     `;
   }
 
@@ -635,16 +548,6 @@ class DeviceHubPanel extends LitElement {
   render() {
     const t = this.text;
     const catalog = this.catalog;
-    const term = this.query.trim().toLowerCase();
-    const deviceRows = this.devices.filter((item) =>
-      [item.name, item.model ?? ""].some((text) => text.toLowerCase().includes(term)));
-    const importedIds = new Set(this.installed.map((item) => item.extension_id));
-    const blueprintRows = this.blueprints.filter((item) =>
-      [item.name, ...item.models].some((text) => text.toLowerCase().includes(term)));
-    // Orphans only: catalog blueprints already appear once with an Imported badge.
-    const ownedRows = this.installed.filter((item) =>
-      !this.blueprints.some((entry) => entry.id === item.extension_id) &&
-      item.extension_id.toLowerCase().includes(term));
     return html`
       <main>
         <header>
@@ -670,55 +573,7 @@ class DeviceHubPanel extends LitElement {
             </div>
             ${this.blueprints.some((item) => item.test_only) ? html`<div class="fixture">${t.synthetic}</div>` : null}
           </section>
-          <nav aria-label=${t.title}>
-            <button aria-pressed=${this.page === "devices"} @click=${() => this.setPage("devices")}>${t.devices}</button>
-            <button aria-pressed=${this.page === "blueprints"} @click=${() => this.setPage("blueprints")}>${t.blueprints}</button>
-            ${this.quirk ? html`
-              <button aria-pressed=${this.page === "quirks"} @click=${() => this.setPage("quirks")}>${t.quirks}</button>
-            ` : null}
-            ${this.devicePanel ? html`
-              <button aria-pressed=${this.page === "panel"} @click=${() => this.setPage("panel")}>${t.panel}</button>
-            ` : null}
-          </nav>
-          ${this.page === "quirks" ? this.renderQuirk() : this.page === "panel" ? html`
-            <section aria-label=${t.panel}>
-              ${this.embeddedPanel ?? html`<p role="status">${this.panelError ? t.panelError : t.panelLoading}</p>`}
-            </section>
-          ` : html`
-          <div class="search">
-            <label for="query">${this.page === "devices" ? t.deviceSearch : t.blueprintSearch}</label>
-            <input id="query" type="search" .value=${this.query}
-              @input=${(event: InputEvent) => { this.query = (event.target as HTMLInputElement).value; }}>
-          </div>
-          <div class="content">
-            <section aria-label=${t[this.page]}>
-              ${this.page === "devices" ? html`
-                ${deviceRows.length ? html`<ul class="entries">${deviceRows.map((item) => html`
-                  <li><button class="entry" aria-pressed=${item.id === this.device?.id}
-                      @click=${() => this.openDevice(item)}>
-                    <span><b>${item.name}</b><span class="muted">${item.model ?? t.unknown} · ${item.integration.toUpperCase()}</span></span>
-                    <span>${item.compatible_count} ${t.extensionCount}${item.update_available ? html` · <em>${t.updateAvailable}</em>` : null}</span>
-                  </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noDevices}</p>`}
-              ` : html`
-                ${blueprintRows.length ? html`<ul class="entries">${blueprintRows.map((item) => html`
-                  <li><button class="entry" aria-pressed=${item.id === this.requestedBlueprint}
-                      @click=${() => this.openBlueprint(item, item.id === this.requestedBlueprint ? this.blueprintDevice : undefined)}>
-                    <span><b>${item.name}</b><span class="muted">${item.models.join(", ")}</span></span>
-                    <span>${importedIds.has(item.id) ? t.installed : t.available}</span>
-                  </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noBlueprints}</p>`}
-                ${ownedRows.length ? html`
-                  <h3>${t.installed}</h3>
-                  <ul class="entries">${ownedRows.map((item) => html`
-                    <li><button class="entry" aria-pressed=${item.extension_id === this.requestedBlueprint}
-                        @click=${() => this.openInstalled(item.extension_id)}>
-                      <b>${item.extension_id}</b>
-                      <span>${t.installed}</span>
-                    </button></li>`)}</ul>` : null}
-              `}
-            </section>
-            <aside aria-live="polite">${this.page === "devices" ? this.deviceDetail() : this.blueprintDetail()}</aside>
-          </div>
-          `}
+          ${this.page === "detail" ? this.renderDetail() : this.renderList()}
         ` : null}
       </main>
     `;

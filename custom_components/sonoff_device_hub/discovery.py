@@ -239,29 +239,24 @@ def build_view(
             excluded += 1
             continue
         model, match_reason = _match(device, rules.get(rule_key, []))
-        model_for_device[device.id] = model
         catalog_device = catalog_devices.get(model) if model else None
         extension_count = 0
         if catalog_device is not None:
             extension_count = len(catalog_device.get("blueprints") or []) + len(catalog_device.get("quirks") or [])
-        count = available[model] if model else 0
+        # My Devices lists only catalog-managed identities with at least one extension.
+        if catalog is None or model is None or extension_count == 0:
+            excluded += 1
+            continue
+        model_for_device[device.id] = model
+        count = available[model]
         reason = match_reason
-        if catalog is None:
-            state, reason = "unknown", "catalog_missing"
-        elif model is not None:
-            state = "compatible" if count or extension_count else "incompatible"
-            reason = "supported" if (count or extension_count) else (
-                "no_blueprint" if not relevant[model] else "release_unavailable"
-            )
-        else:
-            state = "incompatible" if match_reason == "no_rule" else "unknown"
+        state = "compatible" if count or extension_count else "incompatible"
+        reason = "supported" if (count or extension_count) else (
+            "no_blueprint" if not relevant[model] else "release_unavailable"
+        )
         applicable = []
         for item in typed:
-            if catalog is None:
-                extension_state = "unknown"
-            elif model is None:
-                extension_state = "incompatible" if match_reason == "no_rule" else "unknown"
-            elif model in item["device_ids"]:
+            if model in item["device_ids"]:
                 extension_state = "compatible" if item["selection"]["state"] == "available" else "incompatible"
             else:
                 extension_state = "incompatible"
@@ -275,7 +270,7 @@ def build_view(
             "state": state,
             "reasons": [reason],
             "compatible_count": extension_count,
-            "update_available": bool(model and model in update_ids),
+            "update_available": bool(model in update_ids),
             "applicable_extensions": sorted(applicable, key=lambda item: item["id"]),
         })
 
