@@ -70,7 +70,10 @@ def read_inventory(hass: HomeAssistant) -> tuple[list[LocalDevice], int]:
         found, skipped = collect_devices(registry, [entry.entry_id for entry in entries], integration)
         devices.extend(found)
         excluded += skipped
-    return sorted(devices, key=lambda device: device.id), excluded
+    return sorted(
+        devices,
+        key=lambda device: ((device.name or "").casefold(), (device.model_id or device.model or "").casefold(), device.id),
+    ), excluded
 
 
 def _match(device: LocalDevice, rules: list[tuple[str, dict]]) -> tuple[str | None, str]:
@@ -275,6 +278,11 @@ def build_view(
             "applicable_extensions": sorted(applicable, key=lambda item: item["id"]),
         })
 
+    devices.sort(key=lambda item: (
+        (item["name"] or "").casefold(),
+        (item["model"] or "").casefold(),
+        item["id"],
+    ))
     revision = sha256(json.dumps(
         [[d.id, d.name, d.manufacturer, d.model, d.model_id, d.integration] for d in source],
         separators=(",", ":"),

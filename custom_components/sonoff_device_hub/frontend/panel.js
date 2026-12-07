@@ -720,17 +720,40 @@ var De = class extends q {
       line-height: 1.5;
     }
 
-    main { box-sizing: border-box; max-width: 40rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    main {
+      box-sizing: border-box;
+      width: 100%;
+      max-width: min(56rem, 100%);
+      margin-inline: auto;
+      padding: clamp(0.85rem, 2vw, 2rem) clamp(0.85rem, 3vw, 2.5rem);
+    }
     h1, h2, h3, p { margin: 0; }
-    h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; font-weight: 620; }
-    h2 { font-size: 1.15rem; font-weight: 600; }
+    h1 { font-size: clamp(1.35rem, 2.2vw + 0.85rem, 2rem); line-height: 1.2; font-weight: 620; }
+    h2 { font-size: clamp(1.05rem, 0.4vw + 1rem, 1.25rem); font-weight: 600; }
     h3 { font-size: 1rem; margin: 1.35rem 0 0.55rem; }
     header, .actions { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
     header { align-items: flex-start; justify-content: space-between; }
+    .brand-text {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.2rem 0.65rem;
+    }
     .actions { align-items: center; }
     .version, .muted, .summary { color: var(--hub-secondary); }
-    .version { display: block; margin-block: 0.25rem; }
+    .version { font-size: 0.95rem; font-weight: 500; }
     .summary { margin-top: 0.35rem; font-size: 0.95rem; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
     .menu { position: relative; }
     .menu-toggle {
       min-width: 2.75rem;
@@ -786,9 +809,9 @@ var De = class extends q {
     button:disabled { opacity: 0.6; cursor: wait; }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--hub-accent); outline-offset: 2px; }
     button.primary {
-      background: var(--hub-ink);
-      color: var(--primary-background-color, #fff);
-      border-color: var(--hub-ink);
+      background: var(--hub-accent);
+      color: var(--text-primary-color, #fff);
+      border-color: var(--hub-accent);
     }
     button.link {
       border: 0;
@@ -799,11 +822,12 @@ var De = class extends q {
     }
 
     .catalog-foot {
-      margin-top: 1.5rem;
-      padding-top: 0.75rem;
+      margin-top: 1.75rem;
+      padding-top: 0.85rem;
       border-top: 1px solid var(--hub-edge);
       font-size: 0.9rem;
       color: var(--hub-secondary);
+      text-align: start;
     }
     .catalog-foot[data-state=stale], .catalog-foot[data-state=missing] {
       color: var(--warning-color, #c47817);
@@ -811,10 +835,8 @@ var De = class extends q {
     .notice { min-height: 1.6rem; margin-block: 0.35rem; }
 
     .search { margin-block: 1rem; }
-    .search label { display: block; font-weight: 550; }
     .search input {
       width: 100%;
-      margin-top: 0.3rem;
       min-height: 2.65rem;
       border: 1px solid var(--hub-edge);
       background: var(--hub-surface);
@@ -825,7 +847,7 @@ var De = class extends q {
     .entry, .card {
       width: 100%;
       display: flex;
-      gap: 0.75rem;
+      gap: 0.75rem 1rem;
       justify-content: space-between;
       align-items: center;
       box-sizing: border-box;
@@ -834,11 +856,12 @@ var De = class extends q {
     .card {
       flex-wrap: wrap;
       align-items: flex-start;
-      padding: 0.9rem 1rem;
+      padding: clamp(0.8rem, 1.5vw, 1.05rem) clamp(0.85rem, 1.8vw, 1.15rem);
       border: 1px solid var(--hub-edge);
       border-radius: 0.6rem;
       background: var(--hub-surface);
     }
+    .card > div:first-child { flex: 1 1 12rem; min-width: 0; }
     .entry-body { flex: 1 1 auto; min-width: 0; }
     .entry-body b, .card b { display: block; }
     .entry-body .muted {
@@ -851,7 +874,39 @@ var De = class extends q {
     .card, dd { min-width: 0; overflow-wrap: anywhere; }
     .update { color: var(--hub-accent); font-style: normal; }
     .fixture { font-size: 0.85rem; color: var(--hub-secondary); margin-top: 0.25rem; }
-    .card .actions { margin-top: 0.65rem; width: 100%; justify-content: flex-end; }
+    .card .actions {
+      margin-top: 0.65rem;
+      width: 100%;
+      justify-content: flex-end;
+      flex: 1 1 auto;
+    }
+    .device-hero { margin-top: 0.75rem; }
+
+    @media (min-width: 48rem) {
+      .card {
+        flex-wrap: nowrap;
+        align-items: center;
+      }
+      .card .actions {
+        margin-top: 0;
+        width: auto;
+        flex: 0 0 auto;
+        justify-content: flex-end;
+      }
+      .entries {
+        display: grid;
+        gap: 0.55rem;
+      }
+      .entries li { margin: 0; }
+    }
+
+    @media (max-width: 30rem) {
+      .brand-text { gap: 0.1rem 0.45rem; }
+      .version { font-size: 0.9rem; }
+      .catalog-foot { font-size: 0.85rem; }
+      .menu-toggle { min-width: 2.5rem; min-height: 2.5rem; }
+    }
+
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
   `;
 	connection;
@@ -1044,11 +1099,13 @@ var De = class extends q {
         <h3>${t.quirks}</h3>
         <div class="card">
           <span>
-            <b>${e.extension_id}</b>
-            <span class="muted">${i ? t.quirkInstalled : t.quirkNotInstalled}</span>
-            ${e.update_available ? I`<div class="update">${t.updateAvailable}</div>` : null}
+            <b>${i ? t.quirkInstalled : t.quirkNotInstalled}</b>
+            ${e.update_available ? I`<span class="muted update">${t.updateAvailable}</span>` : null}
+            ${(() => {
+			let n = this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : "";
+			return n ? I`<p role="status" class="notice">${n}</p>` : null;
+		})()}
           </span>
-          <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : ""}</p>
           <div class="actions">
             ${r && !i ? I`<button class="primary" ?disabled=${this.quirkWorking}
                 @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
@@ -1076,12 +1133,12 @@ var De = class extends q {
 		let e = this.text, t = this.device;
 		return t ? I`
       <button class="link" @click=${() => this.backToList()}>← ${e.backToDevices}</button>
-      <header style="margin-top: 0.75rem">
+      <div class="card device-hero">
         <div>
           <h2>${t.name}</h2>
           <p class="muted">${t.model ?? e.unknown} · ${t.integration.toUpperCase()}</p>
         </div>
-      </header>
+      </div>
       ${this.detailLoading ? I`<p class="muted">${e.loading}</p>` : I`
         ${this.renderBlueprints()}
         ${this.renderQuirkSection()}
@@ -1092,10 +1149,10 @@ var De = class extends q {
 	renderList() {
 		let e = this.text, t = this.query.trim().toLowerCase(), n = this.devices.filter((e) => [e.name, e.model ?? ""].some((e) => e.toLowerCase().includes(t))), r = this.devices.filter((e) => e.update_available).length;
 		return I`
-      <h1>${e.devices}</h1>
-      <p class="summary">${this.devices.length} ${e.deviceSummary}${r ? I` · ${r} ${e.updatesSummary}` : null}</p>
+      <h2>${e.devices}</h2>
+      <p class="summary">${this.devices.length} ${e.deviceSummary}${r ? I` · <span class="update">${r} ${e.updatesSummary}</span>` : null}</p>
       <div class="search">
-        <label for="query">${e.deviceSearch}</label>
+        <label class="sr-only" for="query">${e.deviceSearch}</label>
         <input id="query" type="search" .value=${this.query} placeholder=${e.deviceSearch}
           @input=${(e) => {
 			this.query = e.target.value;
@@ -1117,7 +1174,10 @@ var De = class extends q {
 		return I`
       <main>
         <header>
-          <div><h1>${e.title}</h1>${this.hub && this.show === "ready" ? I`<span class="version">${this.hub.app_version}</span>` : null}</div>
+          <div class="brand-text">
+            <h1>${e.title}</h1>
+            ${this.hub && this.show === "ready" ? I`<span class="version">v${this.hub.app_version}</span>` : null}
+          </div>
           ${this.show === "ready" ? I`
             <div class="menu">
               <button class="menu-toggle" type="button" aria-haspopup="menu"
