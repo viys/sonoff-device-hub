@@ -145,11 +145,11 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(plan["exists"])
         result = await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key="1" * 32)
         self.assertEqual(result["state"], "succeeded")
-        status = self.hub.status(OWNER, EXTENSION)
+        status = await self.hub.async_status(OWNER, EXTENSION)
         self.assertFalse(status["imported"])
         self.target.parent.mkdir(parents=True)
         self.target.write_text(RAW, encoding="utf-8")
-        status = self.hub.status(OWNER, EXTENSION)
+        status = await self.hub.async_status(OWNER, EXTENSION)
         self.assertTrue(status["imported"])
         self.assertEqual(status["path"], f"{DEFAULT_EXTENSIONS_OWNER}/{EXTENSION}")
         self.assertTrue(status["remove_in_settings"])
@@ -184,8 +184,8 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_list_imported_under_owner_folder(self):
         """Presence listing scans GitHub-owner folder, not sonoff_device_hub/."""
-        self.assertEqual(self.hub.list_installed(OWNER), {"items": []})
+        self.assertEqual(await self.hub.async_list_installed(OWNER), {"items": []})
         self.target.parent.mkdir(parents=True)
         self.target.write_text(RAW, encoding="utf-8")
-        listed = self.hub.list_installed(OWNER)
+        listed = await self.hub.async_list_installed(OWNER)
         self.assertEqual(listed["items"], [{"extension_id": EXTENSION, "imported": True}])

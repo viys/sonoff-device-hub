@@ -149,9 +149,9 @@ async def _blueprint(runtime: Runtime, connection: websocket_api.ActiveConnectio
     owner = connection.user.id
     lifecycle = runtime.blueprints
     if suffix == "get_blueprint_lifecycle":
-        return lifecycle.status(owner, msg["extension_id"])
+        return await lifecycle.async_status(owner, msg["extension_id"])
     if suffix == "list_blueprint_installations":
-        return lifecycle.list_installed(owner)
+        return await lifecycle.async_list_installed(owner)
     if suffix == "prepare_blueprint":
         plan = await lifecycle.async_plan(owner=owner, extension_id=msg["extension_id"], action=msg["action"])
         runtime.events.record("blueprint_preflight", correlation=UUID(plan["plan_id"]))

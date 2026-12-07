@@ -100,9 +100,8 @@ class BlueprintLifecycle:
         except OSError:
             return False
 
-    def status(self, owner: str, extension_id: str) -> dict:
-        """Expose import presence and the Re-import URL; removal stays in Settings."""
-        del owner  # Presence is not per-admin; WS still requires admin.
+    def _status_sync(self, extension_id: str) -> dict:
+        """Filesystem-backed status payload (run in an executor)."""
         path = self._native_path(extension_id)
         imported = self._local_present(extension_id)
         try:
@@ -116,9 +115,13 @@ class BlueprintLifecycle:
             "remove_in_settings": True,
         }
 
-    def list_installed(self, owner: str) -> dict:
-        """List automation blueprints present under the configured GitHub owner folder."""
-        del owner
+    async def async_status(self, owner: str, extension_id: str) -> dict:
+        """Expose import presence and the Re-import URL; removal stays in Settings."""
+        del owner  # Presence is not per-admin; WS still requires admin.
+        return await self.hass.async_add_executor_job(self._status_sync, extension_id)
+
+    def _list_installed_sync(self) -> dict:
+        """Scan the owner folder off the event loop."""
         root = (
             Path(self.hass.config.config_dir)
             / "blueprints"
@@ -133,6 +136,11 @@ class BlueprintLifecycle:
         except OSError:
             items = []
         return {"items": items}
+
+    async def async_list_installed(self, owner: str) -> dict:
+        """List automation blueprints present under the configured GitHub owner folder."""
+        del owner
+        return await self.hass.async_add_executor_job(self._list_installed_sync)
 
     async def async_plan(self, *, owner: str, extension_id: str, action: str) -> dict:
         """Preview a native import (or reject remove with a Settings hint)."""
@@ -154,7 +162,7 @@ class BlueprintLifecycle:
                 raise LifecycleError(str(error)) from error
             if fetched.suggested_filename != path:
                 raise LifecycleError("plan_changed")
-            exists = self._local_present(extension_id)
+            exists = await self.hass.async_add_executor_job(self._local_present, extension_id)
             references = len(await self.ha.async_references(path)) if exists else 0
             digest = sha256(fetched.raw_data.encode("utf-8")).hexdigest()
             revision = self.registry.catalog.data["revision"] if self.registry.catalog else None
