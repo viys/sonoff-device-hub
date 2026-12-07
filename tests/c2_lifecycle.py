@@ -127,11 +127,12 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.hub = BlueprintLifecycle(self.hass, self.registry, "0.1.1")
         self.hub.ha = FakeHAAdapter()
         await self.hub.journal.async_load()
+        # Native HA async_add_blueprint writes <owner>/<stem> without .yaml.
         self.target = (
             Path(self.scratch.name)
             / "blueprints/automation"
             / DEFAULT_EXTENSIONS_OWNER
-            / f"{EXTENSION}.yaml"
+            / EXTENSION
         )
 
     async def test_import_plan_and_approve(self):

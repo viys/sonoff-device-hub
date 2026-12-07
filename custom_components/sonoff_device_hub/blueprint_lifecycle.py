@@ -92,11 +92,15 @@ class BlueprintLifecycle:
             raise LifecycleError("not_found") from error
 
     def _local_present(self, extension_id: str) -> bool:
-        """Detect a file under blueprints/automation/<owner>/ without touching HA cache."""
+        """Detect a file under blueprints/automation/<owner>/ without touching HA cache.
+
+        Native ``async_add_blueprint`` writes ``<owner>/<stem>`` with no ``.yaml``
+        suffix; older Hub installs may still use ``.yaml``.
+        """
         owner = self.registry.source.blueprint_owner
-        path = Path(self.hass.config.config_dir) / "blueprints" / "automation" / owner / f"{extension_id}.yaml"
+        base = Path(self.hass.config.config_dir) / "blueprints" / "automation" / owner / extension_id
         try:
-            return path.is_file()
+            return base.is_file() or base.with_suffix(".yaml").is_file() or base.with_suffix(".yml").is_file()
         except OSError:
             return False
 
@@ -131,8 +135,15 @@ class BlueprintLifecycle:
         items: list[dict] = []
         try:
             if root.is_dir():
-                for file in sorted(root.glob("*.yaml")):
-                    items.append({"extension_id": file.stem, "imported": True})
+                seen: set[str] = set()
+                for file in sorted(root.iterdir()):
+                    if not file.is_file() or file.name.startswith("."):
+                        continue
+                    stem = file.stem if file.suffix.lower() in {".yaml", ".yml"} else file.name
+                    if stem in seen:
+                        continue
+                    seen.add(stem)
+                    items.append({"extension_id": stem, "imported": True})
         except OSError:
             items = []
         return {"items": items}
