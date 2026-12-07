@@ -10,7 +10,7 @@
     "step": {
       "user": {
         "title": "SONOFF Device Hub",
-        "description": "Choose which extensions repository tree Hub reads. Production uses viys/sonoff-device-hub-extensions @ master. For testing, point at a fork or branch.",
+        "description": "Choose which extensions repository tree Hub reads. Leave the defaults for production (see Hub constants DEFAULT_EXTENSIONS_REPOSITORY / REF), or point at a fork or branch for testing.",
         "data": {
           "extensions_repository": "Extensions repository (owner/repo)",
           "extensions_ref": "Git ref (branch, tag, or commit)"

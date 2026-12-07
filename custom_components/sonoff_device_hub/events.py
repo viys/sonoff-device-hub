@@ -28,6 +28,7 @@ _EVENT_TYPES = {
     "blueprint_failure": ("blueprint", "failed", logging.WARNING),
     "quirk_transition": ("quirk", "processed", logging.INFO),
     "quirk_failure": ("quirk", "failed", logging.WARNING),
+    "quirk_bound": ("quirk", "ready", logging.INFO),
 }
 SAFE_ERRORS = frozenset({
     "timeout", "offline", "http_status", "unexpected_encoding", "missing_cache",
@@ -44,8 +45,11 @@ SAFE_ERRORS = frozenset({
     "unsafe_artifact_source", "plan_changed", "plan_expired", "plan_limit",
     "journal_unavailable", "idempotency_conflict", "recovery_required", "backup_unavailable",
     "references_unavailable", "blueprint_in_use", "incompatible_inputs", "forbidden",
-    "verification_failed",
+    "remove_in_settings", "verification_failed",
     "legacy_revision", "version_conflict", "verification_pending", "target_changed",
+    "digest_mismatch", "identity_mismatch", "invalid_source", "invalid_source_path",
+    "zha_not_ready", "incompatible_device", "quirks_disabled", "quirks_not_configured",
+    "unsupported_zha_version", "compatibility_unknown",
 })
 COUNTERS = (
     "eligible_count", "matched_count", "unknown_count", "excluded_count",

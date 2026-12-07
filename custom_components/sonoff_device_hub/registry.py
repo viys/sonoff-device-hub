@@ -20,7 +20,7 @@ from .events import EventLog, SAFE_ERRORS
 from .extensions_source import ExtensionsSource, SourceError
 from .registry_schema import (
     CatalogError, MAX_BODY, SHA256,
-    load_index_validator, load_validator,
+    load_device_validator, load_index_validator, load_validator,
     validate_device, validate_index, validate_resolved, validate_snapshot,
 )
 
@@ -116,13 +116,18 @@ class Registry:
         """Load the schema and cache on a worker before serving requests."""
         self._validator = await self.hass.async_add_executor_job(load_validator)
         self._index_validator = await self.hass.async_add_executor_job(load_index_validator)
+        self._device_validator = await self.hass.async_add_executor_job(load_device_validator)
         try:
             self.catalog = await self.hass.async_add_executor_job(self._read_cache)
         except (OSError, CatalogError):
-            self._untrusted_cache = True
+            # Schema migrations and corrupt envelopes leave catalog=None; discard the
+            # unreadable file so a later network refresh can commit a fresh snapshot.
+            self.catalog = None
+            self._untrusted_cache = False
             self.error = "cache_invalid"
             self.outcome = "error"
             self.events.record("cache_load_failure", error=self.error)
+            await self.hass.async_add_executor_job(self._discard_cache)
             return
         if self.catalog:
             self.events.record("cache_load", revision=self.catalog.data["revision"])
@@ -229,12 +234,19 @@ class Registry:
             except asyncio.CancelledError:
                 pass
 
+    def _discard_cache(self) -> None:
+        """Remove an unreadable cache file so the next refresh can rewrite it."""
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
     def _accept_resolved(self, data: dict, etag: str | None, checked: datetime) -> CachedCatalog:
         """Enforce monotonic resolved snapshots and persist assembled bytes."""
         data = validate_resolved(data, self._validator)
         raw = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         previous = self.catalog
-        if self._untrusted_cache:
+        if self._untrusted_cache and previous is not None:
             raise CatalogError("cache_invalid")
         if previous:
             old = previous.data["revision"]
@@ -246,12 +258,14 @@ class Registry:
         history = dict(previous.history) if previous else {}
         if len(history) > MAX_HISTORY:
             raise CatalogError("history_limit")
+        self._untrusted_cache = False
         return CachedCatalog(raw, data, etag, checked, history)
 
     async def _async_resolve_index(self, index_body: bytes) -> dict:
         """Expand slim index device ids into full devices/<id>.json records."""
         index = validate_index(index_body, self._index_validator)
         devices = []
+        device_validator = getattr(self, "_device_validator", None)
         for device_id in index["devices"]:
             try:
                 url = self.source.device_url(device_id)
@@ -260,7 +274,7 @@ class Registry:
             response = await _fetch_json(url)
             if response.status != 200:
                 raise CatalogError("artifact_unavailable")
-            devices.append(validate_device(response.body, device_id))
+            devices.append(validate_device(response.body, device_id, device_validator))
         return {"revision": index["revision"], "devices": devices}
 
     async def _refresh(self) -> dict:

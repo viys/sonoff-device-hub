@@ -1,6 +1,5 @@
 """Serve local inert C2 assets and test controls in the isolated HA process."""
 
-from asyncio import Future
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -13,56 +12,22 @@ from homeassistant.components import websocket_api
 
 async def async_setup(hass, config):
     """Point the disposable Hub entry at original synthetic bytes."""
-    from custom_components.sonoff_device_hub import blueprint_journal, blueprint_lifecycle, registry
+    from custom_components.sonoff_device_hub import registry
     from custom_components.sonoff_device_hub.runtime import active_runtime
 
     root = Path(hass.config.path("c2-fixtures"))
     migration = await hass.async_add_executor_job((root / "real.txt").is_file)
     boot = uuid4().hex
-    armed = None
-    reached = None
-    mutate = blueprint_lifecycle.BlueprintLifecycle._async_mutate
-    finish = blueprint_journal.BlueprintJournal.async_finish
-
-    async def checkpoint(point):
-        """Pause only the armed fixture update while the harness observes the disk."""
-        nonlocal reached
-        if armed == point:
-            reached = point
-            await Future()
-
-    async def interrupt_before(lifecycle, plan, target, result, record, data, before, active):
-        """Hold the durable checkpoint before the target file is changed."""
-        if plan.action == "update":
-            await checkpoint("before")
-        return await mutate(lifecycle, plan, target, result, record, data, before, active)
-
-    async def interrupt_after(journal, result, extension_id, record, *, retain=False):
-        """Hold the update after native verification and before committing ownership."""
-        if result["action"] == "update" and result["state"] == "succeeded":
-            await checkpoint("after")
-        return await finish(journal, result, extension_id, record, retain=retain)
-
-    @websocket_api.websocket_command({
-        "type": "c2_fixture/checkpoint", vol.Optional("arm"): vol.In(("before", "after")),
-    })
-    @websocket_api.require_admin
-    def fixture_checkpoint(_host, connection, msg):
-        """Arm one interruption per process or read the reached checkpoint."""
-        nonlocal armed
-        if "arm" in msg:
-            if armed is not None:
-                connection.send_error(msg["id"], "already_armed", "Restart the fixture first")
-                return
-            armed = msg["arm"]
-        connection.send_result(msg["id"], {"boot": boot, "reached": reached})
 
     def read_asset(version):
         """Read an inert artifact and derive the deliberately incompatible input variant."""
         filename = "v1.yaml" if version == "1.0.0" else "v2.yaml"
         document = (root / filename).read_bytes()
         if version == "1.2.0":
-            document = document.replace(b"triggers: []", b"    required_new_input:\n      name: Required new input\ntriggers: []")
+            document = document.replace(
+                b"triggers: []",
+                b"    required_new_input:\n      name: Required new input\ntriggers: []",
+            )
         return document
 
     def read_catalog():
@@ -113,7 +78,6 @@ async def async_setup(hass, config):
                 or release["source_path"].endswith(f"fixture-{label}.yaml")
             )
             revocation["sha256"] = matching["artifact"]["sha256"]
-            # Keep revocation identity aligned with content release_identity.
             if "commit" not in revocation:
                 revocation["sha256"] = matching["artifact"]["sha256"]
         return revision, json.dumps(catalog).encode()
@@ -124,12 +88,6 @@ async def async_setup(hass, config):
         current = f'"fixture-{revision}"'
         return registry.Response(304) if etag == current else registry.Response(200, current, raw)
 
-    async def asset(url, size, source_path=None):
-        """Resolve fixture YAML by curated master raw path or size-bound URL."""
-        path = source_path or url.split("/master/", 1)[-1]
-        label = path.rsplit("fixture-", 1)[-1].removesuffix(".yaml")
-        return await hass.async_add_executor_job(read_asset, label)
-
     @websocket_api.websocket_command({"type": "c2_fixture/ready"})
     @websocket_api.require_admin
     def ready(host, connection, msg):
@@ -137,13 +95,17 @@ async def async_setup(hass, config):
         runtime = active_runtime(host)
         if runtime is not None:
             runtime.registry.fetch = catalog
-            runtime.blueprints.fetch = asset
         connection.send_result(msg["id"], True)
 
+    @websocket_api.websocket_command({
+        "type": "c2_fixture/checkpoint", vol.Optional("arm"): vol.In(("before", "after")),
+    })
+    @websocket_api.require_admin
+    def fixture_checkpoint(_host, connection, msg):
+        """Keep the checkpoint command for older harnesses; native import has no journal pause."""
+        connection.send_result(msg["id"], {"boot": boot, "reached": None})
+
     registry.fetch_catalog = catalog
-    blueprint_lifecycle.download_blueprint = asset
-    blueprint_lifecycle.BlueprintLifecycle._async_mutate = interrupt_before
-    blueprint_journal.BlueprintJournal.async_finish = interrupt_after
     websocket_api.async_register_command(hass, ready)
     websocket_api.async_register_command(hass, fixture_checkpoint)
     return True

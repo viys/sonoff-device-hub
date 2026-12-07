@@ -22,12 +22,15 @@ from .runtime import API_VERSION, CAPABILITIES, Runtime, active_runtime
 DEFAULT_LIMIT = 50
 _CURSOR = probatio.All(str, probatio.Match(r"^[1-9][0-9]{0,8}\.[a-f0-9]{64}\Z"))
 _DEVICE = probatio.All(str, probatio.Match(r"^[a-zA-Z0-9_-]{1,64}\Z"))
+# Blueprint stem ids (remote_temperature_...) or quirk/publisher ids (sonoff.tp-wgzba).
 _EXTENSION = probatio.All(
     str, probatio.Length(max=129),
-    probatio.Match(r"^[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*\Z"),
+    probatio.Match(
+        r"^(?:[a-z0-9]+(?:_[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*)\Z"
+    ),
 )
 _OPERATION = probatio.All(str, probatio.Match(r"^[a-f0-9]{32}\Z"))
-_BLUEPRINT_ACTION = probatio.All(str, probatio.Match(r"^(install|update|restore|remove)\Z"))
+_BLUEPRINT_ACTION = probatio.All(str, probatio.Match(r"^(import|remove)\Z"))
 _QUIRK_ACTION = probatio.All(str, probatio.Match(r"^(install|update|remove)\Z"))
 _QUIRK_ERRORS = {
     "compatibility_unknown", "incompatible_device", "invalid_operation", "invalid_plan", "journal_unavailable",
@@ -91,6 +94,7 @@ async def _handle(
         reply = runtime.registry.status()
     elif suffix == "refresh_catalog":
         reply = await runtime.registry.async_refresh(manual=True)
+        await runtime.async_bind_reviewed_quirk()
     elif suffix == "get_device_panel":
         mount = runtime.device_panel
         reply = {"panel": {
@@ -165,6 +169,9 @@ async def _blueprint(runtime: Runtime, connection: websocket_api.ActiveConnectio
 
 async def _quirk(runtime: Runtime, owner: str, suffix: str, msg: dict) -> dict:
     """Use only the entry's reviewed artifact and selected target for admin actions."""
+    if runtime.reviewed_quirk is None:
+        # Startup may race ZHA readiness or a brief GitHub timeout; retry on demand.
+        await runtime.async_bind_reviewed_quirk()
     binding = runtime.reviewed_quirk
     if binding is None:
         if suffix == "get_quirk":

@@ -1,4 +1,6 @@
-"""Bridge the C2 automation target to the pinned Home Assistant APIs."""
+"""Bridge Hub blueprint import to Home Assistant's native URL import APIs."""
+
+from __future__ import annotations
 
 from pathlib import Path
 from posixpath import normpath
@@ -7,7 +9,8 @@ from homeassistant.components.automation import automations_with_blueprint
 from homeassistant.components.automation.config import async_validate_config_item
 from homeassistant.components.automation.helpers import async_get_blueprints
 from homeassistant.components.blueprint import Blueprint, BlueprintInputs
-from homeassistant.components.blueprint.errors import BlueprintException
+from homeassistant.components.blueprint.errors import BlueprintException, FailedToLoad, FileAlreadyExists
+from homeassistant.components.blueprint.importer import ImportedBlueprint, fetch_blueprint_from_url
 from homeassistant.config import async_hass_config_yaml, config_per_platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -19,11 +22,59 @@ class BlueprintHAError(ValueError):
 
 
 class BlueprintHA:
-    """Use native schema/cache/reload and include disabled YAML references."""
+    """Use native schema/cache/import and include disabled YAML references."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Keep a reference to the local HA instance only."""
         self.hass = hass
+
+    async def async_fetch(self, url: str) -> ImportedBlueprint:
+        """Fetch and validate a blueprint URL the same way Settings → Import does."""
+        try:
+            imported = await fetch_blueprint_from_url(self.hass, url)
+        except HomeAssistantError as error:
+            raise BlueprintHAError("artifact_unavailable") from error
+        if imported is None:
+            raise BlueprintHAError("unsafe_artifact_source")
+        domain = imported.blueprint.metadata.get("domain")
+        if domain != "automation":
+            raise BlueprintHAError("verification_failed")
+        return imported
+
+    async def async_exists(self, path: str) -> bool:
+        """Return whether the automation blueprint is already visible to HA."""
+        blueprints = async_get_blueprints(self.hass)
+        try:
+            await blueprints.async_get_blueprint(path)
+        except FailedToLoad:
+            return False
+        except (BlueprintException, HomeAssistantError):
+            raise BlueprintHAError("verification_failed") from None
+        return True
+
+    async def async_import(self, url: str, *, allow_override: bool = True) -> dict:
+        """Import via native fetch + ``async_add_blueprint``, preserving ``source_url``."""
+        imported = await self.async_fetch(url)
+        path = imported.suggested_filename
+        exists = await self.async_exists(path)
+        if exists:
+            await self.async_validate_references(path, imported.blueprint)
+        blueprints = async_get_blueprints(self.hass)
+        try:
+            overridden = await blueprints.async_add_blueprint(
+                imported.blueprint, path, allow_override=allow_override,
+            )
+        except FileAlreadyExists as error:
+            raise BlueprintHAError("ownership_conflict") from error
+        except OSError as error:
+            raise BlueprintHAError("target_unavailable") from error
+        return {
+            "path": path,
+            "source_url": url,
+            "exists": exists,
+            "overridden": bool(overridden),
+            "raw_data": imported.raw_data,
+        }
 
     async def async_references(self, path: str) -> list[dict]:
         """Read merged HA configuration to find loaded and unloaded references."""

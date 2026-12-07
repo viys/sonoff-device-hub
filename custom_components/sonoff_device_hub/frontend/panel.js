@@ -580,18 +580,13 @@ function we(e) {
 	].includes(String(e.match.state)) && G(e.match.reasons)) && J(e);
 }
 function Y(e) {
-	return W(e) && (e.installed_version === null || typeof e.installed_version == "string") && typeof e.has_backup == "boolean" && typeof e.recovery_required == "boolean" && (e.recovery_operation === null || typeof e.recovery_operation == "string");
+	return W(e) && typeof e.imported == "boolean" && (e.path === null || typeof e.path == "string") && (e.source_url === null || typeof e.source_url == "string") && e.remove_in_settings === !0;
 }
 function Te(e) {
-	return W(e) && Array.isArray(e.items) && e.items.length <= 33 && e.items.every((e) => W(e) && typeof e.extension_id == "string" && (e.installed_version === null || typeof e.installed_version == "string"));
+	return W(e) && Array.isArray(e.items) && e.items.length <= 33 && e.items.every((e) => W(e) && typeof e.extension_id == "string" && (e.imported === void 0 || typeof e.imported == "boolean"));
 }
 function Ee(e) {
-	return W(e) && typeof e.plan_id == "string" && /^[a-f0-9]{32}$/.test(e.plan_id) && typeof e.action == "string" && [
-		"install",
-		"update",
-		"restore",
-		"remove"
-	].includes(e.action) && typeof e.extension_id == "string" && typeof e.target == "string" && typeof e.version == "string" && typeof e.sha256 == "string" && /^[a-f0-9]{64}$/.test(e.sha256) && Number.isSafeInteger(e.references) && typeof e.reload_automations == "boolean";
+	return W(e) && typeof e.plan_id == "string" && /^[a-f0-9]{32}$/.test(e.plan_id) && e.action === "import" && typeof e.extension_id == "string" && typeof e.target == "string" && typeof e.source_url == "string" && typeof e.exists == "boolean" && typeof e.sha256 == "string" && /^[a-f0-9]{64}$/.test(e.sha256) && Number.isSafeInteger(e.references) && typeof e.reload_automations == "boolean";
 }
 function De(e) {
 	return W(e) && typeof e.operation_id == "string" && typeof e.state == "string" && [
@@ -712,28 +707,26 @@ var Oe = {
 	no_blueprint: "No blueprint targets the matched model.",
 	release_unavailable: "The matched model has no available release for this HA and Hub.",
 	supported: "The device matches a curated model and an available release.",
-	installed: "Installed",
-	installedVersion: "Installed version",
-	blueprintTarget: "Managed blueprint file",
-	approval: "Review blueprint changes",
-	approve: "Confirm changes",
+	installed: "Imported",
+	installedVersion: "Imported path",
+	blueprintTarget: "Blueprint path",
+	approval: "Review blueprint import",
+	approve: "Confirm import",
 	cancel: "Cancel",
 	digest: "SHA-256",
 	references: "Existing automation references",
-	reloadWarning: "Home Assistant will reload its automation configuration and verify existing blueprint references.",
-	install: "Install blueprint",
-	update: "Update blueprint",
-	restore: "Restore previous version",
-	remove: "Remove blueprint",
-	recover: "Review interrupted change",
-	recoveryPrompt: "Restore the verified previous state of this blueprint?",
-	blueprintSucceeded: "Home Assistant verified the blueprint change.",
-	blueprintFailed: "The blueprint change could not be completed.",
+	sourceUrl: "Source URL",
+	reloadWarning: "Home Assistant will reload automations that already use this blueprint.",
+	import: "Import blueprint",
+	override: "Override blueprint",
+	removeHint: "To remove this blueprint, open Settings → Automations & Scenes → Blueprints.",
+	removeInSettings: "Remove this blueprint in Home Assistant Blueprint settings.",
+	blueprintSucceeded: "Home Assistant imported the blueprint.",
+	blueprintFailed: "The blueprint import could not be completed.",
 	blueprintRolledBack: "The blueprint was restored to its previous state.",
-	blueprintRecovery: "An interrupted change needs recovery before any further blueprint changes.",
 	blueprintInUse: "An existing automation references this blueprint.",
-	blueprintPlanChanged: "The catalog or local blueprint changed. Review a new plan.",
-	blueprintStale: "The catalog must be verified online before installing or updating."
+	blueprintPlanChanged: "The catalog or remote blueprint changed. Review a new plan.",
+	blueprintStale: "The catalog must be verified online before importing."
 }, $ = /* @__PURE__ */ new Map([["en", Oe]]);
 function ke(e) {
 	let t = e?.toLowerCase().replaceAll("_", "-");
@@ -1121,44 +1114,44 @@ var Ae = class extends U {
 			this.blueprintBusy = !1;
 		}
 	}
-	async approveBlueprint(e = !1) {
-		let t = this.hass, n = this.blueprintPlan, r = this.lifecycle?.recovery_operation, i = this.requestedBlueprint;
-		if (!t || !i || this.blueprintBusy || (e ? !r : !n) || e && !window.confirm(this.text.recoveryPrompt)) return;
-		let a = this.selection;
+	async approveBlueprint() {
+		let e = this.hass, t = this.blueprintPlan, n = this.requestedBlueprint;
+		if (!e || !n || this.blueprintBusy || !t) return;
+		let r = this.selection;
 		this.blueprintBusy = !0, this.announcement = void 0;
 		try {
-			let o = e ? await Z(t, "recover_blueprint", De, { operation_id: r }) : await Z(t, "approve_blueprint", De, {
-				plan_id: n?.plan_id,
+			let i = await Z(e, "approve_blueprint", De, {
+				plan_id: t.plan_id,
 				idempotency_key: Array.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(16)), (e) => e.toString(16).padStart(2, "0")).join("")
 			});
-			if (a !== this.selection) return;
+			if (r !== this.selection) return;
 			this.blueprintPlan = void 0, this.announcement = {
 				succeeded: "blueprintSucceeded",
 				failed: "blueprintFailed",
 				rolled_back: "blueprintRolledBack",
-				recovery_required: "blueprintRecovery"
-			}[o.state];
-			let [s, c] = await Promise.all([Z(t, "get_blueprint_lifecycle", Y, { extension_id: i }), Z(t, "list_blueprint_installations", Te)]);
-			a === this.selection && (this.lifecycle = s, this.installed = c.items);
+				recovery_required: "blueprintFailed"
+			}[i.state];
+			let [a, o] = await Promise.all([Z(e, "get_blueprint_lifecycle", Y, { extension_id: n }), Z(e, "list_blueprint_installations", Te)]);
+			r === this.selection && (this.lifecycle = a, this.installed = o.items);
 		} catch (e) {
-			a === this.selection && (this.blueprintPlan = void 0, this.showBlueprintError(e));
+			r === this.selection && (this.blueprintPlan = void 0, this.showBlueprintError(e));
 		} finally {
 			this.blueprintBusy = !1;
 		}
 	}
 	showBlueprintError(e) {
 		let t = X(e);
-		this.announcement = t === "blueprint_in_use" ? "blueprintInUse" : t === "stale_catalog" ? "blueprintStale" : t === "plan_changed" || t === "plan_expired" ? "blueprintPlanChanged" : t === "recovery_required" ? "blueprintRecovery" : "blueprintFailed";
+		this.announcement = t === "blueprint_in_use" ? "blueprintInUse" : t === "stale_catalog" ? "blueprintStale" : t === "plan_changed" || t === "plan_expired" ? "blueprintPlanChanged" : t === "remove_in_settings" ? "removeInSettings" : "blueprintFailed";
 	}
 	blueprintActions(e) {
 		let t = this.lifecycle, n = this.blueprintPlan, r = this.text;
 		if (!t) return null;
-		if (t.recovery_required) return N`<p>${r.blueprintRecovery}</p>${t.recovery_operation ? N`<button ?disabled=${this.blueprintBusy} @click=${() => this.approveBlueprint(!0)}>${r.recover}</button>` : null}`;
 		if (n) return N`
       <h3>${r.approval}</h3>
       <dl class="facts">
-        <div><dt>${r[n.action]}</dt><dd>${n.version}</dd></div>
+        <div><dt>${n.exists ? r.override : r.import}</dt><dd>${n.exists ? r.override : r.import}</dd></div>
         <div><dt>${r.blueprintTarget}</dt><dd>${n.target}</dd></div>
+        <div><dt>${r.sourceUrl}</dt><dd>${n.source_url}</dd></div>
         <div><dt>${r.digest}</dt><dd>${n.sha256}</dd></div>
         <div><dt>${r.references}</dt><dd>${n.references}</dd></div>
       </dl>
@@ -1169,12 +1162,17 @@ var Ae = class extends U {
 			this.blueprintPlan = void 0;
 		}}>${r.cancel}</button>
       </p>`;
-		let i = t.installed_version, a = e?.selection.version, o = i ? ["remove"] : [];
-		return t.has_backup && o.unshift("restore"), a && this.catalog?.freshness === "fresh" && (!i || a !== i) && o.unshift(i ? "update" : "install"), N`
-      ${i ? N`<p>${r.installedVersion} ${i.length === 64 ? i.slice(0, 12) : i}</p>` : null}
-      <p class="actions">${o.map((e) => N`
-        <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint(e)}>${r[e]}</button>
-      `)}</p>`;
+		let i = this.catalog?.freshness === "fresh" && !e?.test_only;
+		return N`
+      ${t.imported && t.path ? N`<p>${r.installedVersion} ${t.path}</p>` : null}
+      ${t.source_url ? N`<p class="muted">${r.sourceUrl}: ${t.source_url}</p>` : null}
+      ${t.imported ? N`<p>${r.removeHint}</p>` : null}
+      <p class="actions">
+        ${i ? N`
+          <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint("import")}>
+            ${t.imported ? r.override : r.import}
+          </button>` : null}
+      </p>`;
 	}
 	date(e) {
 		return e ? new Date(e).toLocaleString("en") : this.text.notAvailable;
@@ -1191,7 +1189,7 @@ var Ae = class extends U {
       <h2>${t.name}</h2>
       <dl class="facts">
         <div><dt>${e.model}</dt><dd>${t.model ?? e.unknown}</dd></div>
-        <div><dt>${e.integration}</dt><dd>ZHA</dd></div>
+        <div><dt>${e.integration}</dt><dd>${t.integration.toUpperCase()}</dd></div>
         <div><dt>${e.blueprintCount}</dt><dd>${t.compatible_count}</dd></div>
       </dl>
       <h3>${e.reasons}</h3>${this.reasons(t.reasons)}
@@ -1283,7 +1281,7 @@ var Ae = class extends U {
                     <li><button class="entry" aria-pressed=${t.extension_id === this.requestedBlueprint}
                         @click=${() => this.openInstalled(t.extension_id)}>
                       <b>${this.blueprints.find((e) => e.id === t.extension_id)?.name ?? t.extension_id}</b>
-                      <span>${t.installed_version ?? e.recover}</span>
+                      <span>${e.installed}</span>
                     </button></li>`)}</ul>` : null}
                 ${i.length ? N`<ul class="entries">${i.map((t) => N`
                   <li><button class="entry" aria-pressed=${t.id === this.requestedBlueprint}

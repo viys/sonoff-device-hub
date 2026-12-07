@@ -25,17 +25,22 @@ class BlueprintArtifactTests(unittest.TestCase):
 
     def test_curated_origin(self) -> None:
         """Reject URLs that do not match the configured repository/ref + path."""
+        from custom_components.sonoff_device_hub.const import (
+            DEFAULT_EXTENSIONS_OWNER,
+            DEFAULT_EXTENSIONS_REF,
+            DEFAULT_EXTENSIONS_REPOSITORY,
+        )
         from custom_components.sonoff_device_hub.extensions_source import ExtensionsSource
 
-        source = ExtensionsSource("viys/sonoff-device-hub-extensions", "master")
+        source = ExtensionsSource(DEFAULT_EXTENSIONS_REPOSITORY, DEFAULT_EXTENSIONS_REF)
         path = "blueprints/automation/sonoff/fixture.yaml"
         url = source.blueprint_url(path)
         check_blueprint_source(url, path, source)
         for bad, source_path in (
-            (url.replace("/viys/", "/another/"), path),
+            (url.replace(f"/{DEFAULT_EXTENSIONS_OWNER}/", "/another/"), path),
             (url.replace("https:", "http:"), path),
             (url + "?foo=bar", path),
-            (url.replace("/master/", "/main/"), path),
+            (url.replace(f"/{DEFAULT_EXTENSIONS_REF}/", "/main/"), path),
             (url, "blueprints/../fixture.yaml"),
         ):
             with self.assertRaisesRegex(ArtifactError, "^unsafe_artifact_source$"):

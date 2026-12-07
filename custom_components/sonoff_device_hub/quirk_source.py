@@ -1,23 +1,48 @@
-"""Fetch quirk SOURCE.json pins from the configured extensions repository."""
+"""Resolve vendored quirk scripts from the configured extensions repository."""
 
 from __future__ import annotations
 
+from hashlib import sha256
 import json
 import re
+from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 
 from .extensions_source import ExtensionsSource, SourceError
 
 MAX_SOURCE_BYTES = 64 * 1024
-SOURCE_TIMEOUT = 20
+MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
+SOURCE_TIMEOUT = 60
 _EXTENSION_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*$")
-_COMMIT = re.compile(r"^[a-f0-9]{40}$")
-_DIGEST = re.compile(r"^[a-f0-9]{64}$")
 
 
 class QuirkSourceError(ValueError):
-    """Safe failure while resolving a quirk pin."""
+    """Safe failure while resolving a quirk script."""
+
+
+def quirk_extension_id(quirk_dir: str) -> str:
+    """Derive the durable install id from a catalog quirks/<dir> path.
+
+    Catalog paths may use underscores (``sonoff/tp_wgzba``); Hub and SOURCE.json
+    use hyphenated extension ids (``sonoff.tp-wgzba``) that match QuirkFile rules.
+    """
+    normalized = quirk_dir.replace("\\", "/").strip("/")
+    if not normalized or ".." in normalized.split("/"):
+        raise QuirkSourceError("invalid_source_path")
+    identity = normalized.replace("/", ".").replace("_", "-")
+    if not _EXTENSION_ID.fullmatch(identity):
+        raise QuirkSourceError("invalid_source_path")
+    return identity
+
+
+def assert_source_matches_path(quirk_dir: str, source: dict) -> str:
+    """Require SOURCE.json extension_id to equal the id derived from quirk_dir."""
+    expected = quirk_extension_id(quirk_dir)
+    actual = source.get("extension_id")
+    if actual != expected:
+        raise QuirkSourceError("identity_mismatch")
+    return expected
 
 
 def quirk_dirs_in_catalog(catalog: dict) -> set[str]:
@@ -29,14 +54,14 @@ def quirk_dirs_in_catalog(catalog: dict) -> set[str]:
     }
 
 
-async def fetch_quirk_source(source: ExtensionsSource, quirk_dir: str) -> dict:
-    """Download and minimally validate quirks/<dir>/SOURCE.json."""
-    try:
-        url = source.quirk_source_url(quirk_dir)
-    except SourceError as error:
-        raise QuirkSourceError(str(error) or "invalid_source_path") from error
-
-    headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
+async def _fetch_raw(url: str, *, max_bytes: int, json_body: bool) -> bytes:
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "raw.githubusercontent.com" or parsed.query or parsed.fragment:
+        raise QuirkSourceError("unsafe_artifact_source")
+    headers = {
+        "Accept": "application/json" if json_body else "application/octet-stream",
+        "Accept-Encoding": "identity",
+    }
     try:
         async with ClientSession(
             timeout=ClientTimeout(total=SOURCE_TIMEOUT), trust_env=False,
@@ -47,38 +72,56 @@ async def fetch_quirk_source(source: ExtensionsSource, quirk_dir: str) -> dict:
                     raise QuirkSourceError("artifact_unavailable")
                 if response.headers.get("Content-Encoding", "identity").lower() != "identity":
                     raise QuirkSourceError("artifact_unavailable")
-                if response.content_length is not None and response.content_length > MAX_SOURCE_BYTES:
+                if response.content_length is not None and response.content_length > max_bytes:
                     raise QuirkSourceError("too_large")
                 body = bytearray()
-                async for chunk in response.content.iter_chunked(8 * 1024):
-                    if len(body) + len(chunk) > MAX_SOURCE_BYTES:
+                async for chunk in response.content.iter_chunked(64 * 1024):
+                    if len(body) + len(chunk) > max_bytes:
                         raise QuirkSourceError("too_large")
                     body.extend(chunk)
     except (TimeoutError, ClientError, OSError) as error:
         raise QuirkSourceError("artifact_unavailable") from error
+    raw = bytes(body)
+    if not raw:
+        raise QuirkSourceError("artifact_unavailable")
+    return raw
 
+
+async def fetch_quirk_source(source: ExtensionsSource, quirk_dir: str) -> dict:
+    """Download SOURCE.json for identity checks (upstream metadata is CLI-only)."""
     try:
-        data = json.loads(bytes(body).decode("utf-8"))
+        url = source.quirk_source_url(quirk_dir)
+    except SourceError as error:
+        raise QuirkSourceError(str(error) or "invalid_source_path") from error
+
+    raw = await _fetch_raw(url, max_bytes=MAX_SOURCE_BYTES, json_body=True)
+    try:
+        data = json.loads(raw.decode("utf-8"))
     except (UnicodeError, json.JSONDecodeError) as error:
         raise QuirkSourceError("invalid_source") from error
-
     if not isinstance(data, dict):
         raise QuirkSourceError("invalid_source")
     extension_id = data.get("extension_id")
-    commit = data.get("source_commit")
-    digest = data.get("sha256")
-    size = data.get("size_bytes")
-    path = data.get("source_path")
-    head = data.get("head_repository")
-    sequence = data.get("publication_sequence", 1)
-    if (
-        not isinstance(extension_id, str) or not _EXTENSION_ID.fullmatch(extension_id)
-        or not isinstance(commit, str) or not _COMMIT.fullmatch(commit)
-        or not isinstance(digest, str) or not _DIGEST.fullmatch(digest)
-        or not isinstance(path, str) or not path or ".." in path.split("/")
-        or not isinstance(head, str) or not head.startswith("https://github.com/")
-        or type(size) is not int or not 0 < size <= 2 * 1024 * 1024
-        or type(sequence) is not int or sequence < 1
-    ):
+    if not isinstance(extension_id, str) or not _EXTENSION_ID.fullmatch(extension_id):
         raise QuirkSourceError("invalid_source")
+    assert_source_matches_path(quirk_dir, data)
     return data
+
+
+async def fetch_quirk_script(source: ExtensionsSource, quirk_dir: str) -> tuple[str, bytes, str]:
+    """Fetch quirks/<dir>/quirk.py from extensions and return id, bytes, sha256."""
+    extension_id = quirk_extension_id(quirk_dir)
+    try:
+        meta = await fetch_quirk_source(source, quirk_dir)
+        extension_id = assert_source_matches_path(quirk_dir, meta)
+    except QuirkSourceError as error:
+        # SOURCE is optional for Hub download; path-derived id remains valid.
+        if str(error) in {"identity_mismatch", "invalid_source"}:
+            raise
+        # Missing or unreachable SOURCE.json: still install from quirk.py.
+    try:
+        url = source.quirk_script_url(quirk_dir)
+    except SourceError as error:
+        raise QuirkSourceError(str(error) or "invalid_source_path") from error
+    raw = await _fetch_raw(url, max_bytes=MAX_ARTIFACT_BYTES, json_body=False)
+    return extension_id, raw, sha256(raw).hexdigest()

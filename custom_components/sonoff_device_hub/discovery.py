@@ -8,6 +8,8 @@ import json
 from homeassistant.helpers import device_registry as dr
 from homeassistant.core import HomeAssistant
 
+from .const import DEFAULT_EXTENSIONS_REPO_NAME
+from .quirk_source import QuirkSourceError, quirk_extension_id
 from .registry_schema import blueprint_id, humanize_blueprint
 
 
@@ -169,6 +171,8 @@ def build_view(
     catalog: dict | None,
     version: str,
     updates: set[str] | None = None,
+    *,
+    repository_name: str | None = None,
 ) -> DiscoveryView:
     """Build bounded DTOs; updates is the set of catalog device ids with an available update."""
     del version
@@ -177,6 +181,8 @@ def build_view(
     catalog_devices, stem_devices, quirk_devices, rules = _index_catalog(data)
     models = {key: item["model"] for key, item in catalog_devices.items()}
     update_ids = updates or set()
+    # Display name only; downloads use ExtensionsSource (const / config options).
+    repo_name = repository_name or DEFAULT_EXTENSIONS_REPO_NAME
 
     extensions = []
     details = {}
@@ -200,7 +206,7 @@ def build_view(
             "models": [models[key] for key in device_ids],
             "publisher": "SONOFF",
             "test_only": False,
-            "repository": "sonoff-device-hub-extensions",
+            "repository": repo_name,
             "source_path": relative,
         }
         extensions.append(summary)
@@ -211,7 +217,10 @@ def build_view(
         }
 
     for quirk_path, device_ids in sorted(quirk_devices.items()):
-        extension_id = quirk_path.replace("/", ".")
+        try:
+            extension_id = quirk_extension_id(quirk_path)
+        except QuirkSourceError:
+            continue
         selected = {"state": "available", "version": None}
         typed.append({
             "id": extension_id, "type": "zha_quirk", "selection": selected,

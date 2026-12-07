@@ -53,14 +53,19 @@ def normalize_ref(value: str) -> str:
 
 @dataclass(frozen=True)
 class ExtensionsSource:
-    """Where Hub reads catalog JSON and content-addressed blueprint YAML."""
+    """Where Hub reads catalog JSON and blueprint/quirk artifacts.
+
+    Retarget production defaults in ``const.DEFAULT_EXTENSIONS_REPOSITORY`` /
+    ``DEFAULT_EXTENSIONS_REF`` (see comments there). All URL builders and the
+    native blueprint folder name (``blueprint_owner``) follow ``repository``+``ref``.
+    """
 
     repository: str
     ref: str
 
     @classmethod
     def from_entry(cls, entry: Any | None = None) -> ExtensionsSource:
-        """Read options with production defaults."""
+        """Read options with production defaults from ``const``."""
         options = getattr(entry, "options", None) or {}
         repository = normalize_repository(
             str(options.get(CONF_EXTENSIONS_REPOSITORY, DEFAULT_EXTENSIONS_REPOSITORY))
@@ -82,6 +87,32 @@ class ExtensionsSource:
             raise SourceError("invalid_source_path")
         return f"https://raw.githubusercontent.com/{self.repository}/{self.ref}/{source_path}"
 
+    def blueprint_import_url(self, source_path: str) -> str:
+        """GitHub blob URL used as HA blueprint ``source_url`` (代导入 / Re-import).
+
+        Built only from ``self.repository`` + ``self.ref``. Changing the defaults
+        in ``const`` (or config-entry options) changes this link automatically;
+        Hub does not keep a separate digest journal for blueprint updates.
+        """
+        if not _PATH.fullmatch(source_path) or any(part in {".", ".."} for part in source_path.split("/")):
+            raise SourceError("invalid_source_path")
+        return f"https://github.com/{self.repository}/blob/{self.ref}/{source_path}"
+
+    @property
+    def blueprint_owner(self) -> str:
+        """HA folder under ``blueprints/automation/<owner>/`` for native imports.
+
+        Always the GitHub owner of ``repository``. With production defaults that
+        equals ``DEFAULT_EXTENSIONS_OWNER`` (from ``DEFAULT_EXTENSIONS_REPOSITORY``).
+        Not the Hub domain ``sonoff_device_hub``.
+        """
+        return self.repository.split("/", 1)[0]
+
+    @property
+    def repository_name(self) -> str:
+        """Repo name segment of ``owner/repo`` (UI display; not a download URL)."""
+        return self.repository.split("/", 1)[1]
+
     def device_url(self, device_id: str) -> str:
         """Raw URL for devices/<id>.json on the configured tree."""
         if not _DEVICE_ID.fullmatch(device_id):
@@ -99,4 +130,12 @@ class ExtensionsSource:
         path = f"quirks/{normalized}/SOURCE.json"
         if not _JSON_PATH.fullmatch(path):
             raise SourceError("invalid_source_path")
+        return f"https://raw.githubusercontent.com/{self.repository}/{self.ref}/{path}"
+
+    def quirk_script_url(self, quirk_dir: str) -> str:
+        """Raw URL for the vendored quirks/<dir>/quirk.py script."""
+        normalized = quirk_dir.replace("\\", "/").strip("/")
+        if not _QUIRK_DIR.fullmatch(normalized) or ".." in normalized.split("/"):
+            raise SourceError("invalid_source_path")
+        path = f"quirks/{normalized}/quirk.py"
         return f"https://raw.githubusercontent.com/{self.repository}/{self.ref}/{path}"

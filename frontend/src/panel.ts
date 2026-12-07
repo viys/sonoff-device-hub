@@ -577,29 +577,25 @@ class DeviceHubPanel extends LitElement {
     }
   }
 
-  /** Run the approved operation once and refresh ownership after verification. */
-  private async approveBlueprint(recovery = false) {
+  /** Run the approved native import once and refresh presence afterward. */
+  private async approveBlueprint() {
     const hass = this.hass;
     const plan = this.blueprintPlan;
-    const recoveryId = this.lifecycle?.recovery_operation;
     const extensionId = this.requestedBlueprint;
-    if (!hass || !extensionId || this.blueprintBusy || (recovery ? !recoveryId : !plan)) return;
-    if (recovery && !window.confirm(this.text.recoveryPrompt)) return;
+    if (!hass || !extensionId || this.blueprintBusy || !plan) return;
     const selection = this.selection;
     this.blueprintBusy = true;
     this.announcement = undefined;
     try {
-      const result = recovery
-        ? await call(hass, "recover_blueprint", isBlueprintResult, { operation_id: recoveryId })
-        : await call(hass, "approve_blueprint", isBlueprintResult, {
-          plan_id: plan?.plan_id, idempotency_key: Array.from(crypto.getRandomValues(new Uint8Array(16)),
-            (byte) => byte.toString(16).padStart(2, "0")).join(""),
-        });
+      const result = await call(hass, "approve_blueprint", isBlueprintResult, {
+        plan_id: plan.plan_id, idempotency_key: Array.from(crypto.getRandomValues(new Uint8Array(16)),
+          (byte) => byte.toString(16).padStart(2, "0")).join(""),
+      });
       if (selection !== this.selection) return;
       this.blueprintPlan = undefined;
       this.announcement = ({
         succeeded: "blueprintSucceeded", failed: "blueprintFailed",
-        rolled_back: "blueprintRolledBack", recovery_required: "blueprintRecovery",
+        rolled_back: "blueprintRolledBack", recovery_required: "blueprintFailed",
       } as const)[result.state];
       const [status, installed] = await Promise.all([
         call(hass, "get_blueprint_lifecycle", isBlueprintLifecycle, { extension_id: extensionId }),
@@ -625,22 +621,21 @@ class DeviceHubPanel extends LitElement {
     this.announcement = code === "blueprint_in_use" ? "blueprintInUse" :
       code === "stale_catalog" ? "blueprintStale" :
       code === "plan_changed" || code === "plan_expired" ? "blueprintPlanChanged" :
-      code === "recovery_required" ? "blueprintRecovery" : "blueprintFailed";
+      code === "remove_in_settings" ? "removeInSettings" : "blueprintFailed";
   }
 
-  /** Render only allowed actions and the immutable plan awaiting consent. */
+  /** Render import/override actions and the plan awaiting consent. */
   private blueprintActions(item?: BlueprintDetail) {
     const state = this.lifecycle;
     const plan = this.blueprintPlan;
     const t = this.text;
     if (!state) return null;
-    if (state.recovery_required) return html`<p>${t.blueprintRecovery}</p>${state.recovery_operation ?
-      html`<button ?disabled=${this.blueprintBusy} @click=${() => this.approveBlueprint(true)}>${t.recover}</button>` : null}`;
     if (plan) return html`
       <h3>${t.approval}</h3>
       <dl class="facts">
-        <div><dt>${t[plan.action]}</dt><dd>${plan.version}</dd></div>
+        <div><dt>${plan.exists ? t.override : t.import}</dt><dd>${plan.exists ? t.override : t.import}</dd></div>
         <div><dt>${t.blueprintTarget}</dt><dd>${plan.target}</dd></div>
+        <div><dt>${t.sourceUrl}</dt><dd>${plan.source_url}</dd></div>
         <div><dt>${t.digest}</dt><dd>${plan.sha256}</dd></div>
         <div><dt>${t.references}</dt><dd>${plan.references}</dd></div>
       </dl>
@@ -649,19 +644,17 @@ class DeviceHubPanel extends LitElement {
         <button ?disabled=${this.blueprintBusy} @click=${() => this.approveBlueprint()}>${t.approve}</button>
         <button ?disabled=${this.blueprintBusy} @click=${() => { this.blueprintPlan = undefined; }}>${t.cancel}</button>
       </p>`;
-    const version = state.installed_version;
-    const available = item?.selection.version;
-    const actions: BlueprintAction[] = version ? ["remove"] : [];
-    if (state.has_backup) actions.unshift("restore");
-    // Content releases identify installed bytes by digest (selection.version carries sha256).
-    if (available && this.catalog?.freshness === "fresh" && (!version || available !== version)) {
-      actions.unshift(version ? "update" : "install");
-    }
+    const canImport = this.catalog?.freshness === "fresh" && !item?.test_only;
     return html`
-      ${version ? html`<p>${t.installedVersion} ${version.length === 64 ? version.slice(0, 12) : version}</p>` : null}
-      <p class="actions">${actions.map((action) => html`
-        <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint(action)}>${t[action]}</button>
-      `)}</p>`;
+      ${state.imported && state.path ? html`<p>${t.installedVersion} ${state.path}</p>` : null}
+      ${state.source_url ? html`<p class="muted">${t.sourceUrl}: ${state.source_url}</p>` : null}
+      ${state.imported ? html`<p>${t.removeHint}</p>` : null}
+      <p class="actions">
+        ${canImport ? html`
+          <button ?disabled=${this.blueprintBusy} @click=${() => this.prepareBlueprint("import")}>
+            ${state.imported ? t.override : t.import}
+          </button>` : null}
+      </p>`;
   }
 
   /** Format catalog dates in English. */
@@ -686,7 +679,7 @@ class DeviceHubPanel extends LitElement {
       <h2>${device.name}</h2>
       <dl class="facts">
         <div><dt>${t.model}</dt><dd>${device.model ?? t.unknown}</dd></div>
-        <div><dt>${t.integration}</dt><dd>ZHA</dd></div>
+        <div><dt>${t.integration}</dt><dd>${device.integration.toUpperCase()}</dd></div>
         <div><dt>${t.blueprintCount}</dt><dd>${device.compatible_count}</dd></div>
       </dl>
       <h3>${t.reasons}</h3>${this.reasons(device.reasons)}
@@ -789,7 +782,7 @@ class DeviceHubPanel extends LitElement {
                     <li><button class="entry" aria-pressed=${item.extension_id === this.requestedBlueprint}
                         @click=${() => this.openInstalled(item.extension_id)}>
                       <b>${this.blueprints.find((entry) => entry.id === item.extension_id)?.name ?? item.extension_id}</b>
-                      <span>${item.installed_version ?? t.recover}</span>
+                      <span>${t.installed}</span>
                     </button></li>`)}</ul>` : null}
                 ${blueprintRows.length ? html`<ul class="entries">${blueprintRows.map((item) => html`
                   <li><button class="entry" aria-pressed=${item.id === this.requestedBlueprint}

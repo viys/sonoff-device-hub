@@ -1,5 +1,6 @@
 """Set up the read-only Device Hub panel and its entry-owned state."""
 
+import asyncio
 import logging
 
 from homeassistant.components import frontend
@@ -42,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
     except JournalError:
         # Read-only discovery remains available if the mutation journal is unusable.
         runtime.events.record("blueprint_failure", error="journal_unavailable")
+    await runtime.async_init_quirks()
     try:
         await async_setup_panel(hass, version)
     except ConfigEntryError as error:
@@ -51,7 +53,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
     entry.runtime_data = runtime
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     runtime.events.record("setup")
-    hass.async_create_background_task(runtime.registry.async_refresh(), "SONOFF Device Hub startup refresh")
+
+    async def _startup_refresh() -> None:
+        """Refresh catalog, then bind the quirk after ZHA has had time to start."""
+        await runtime.registry.async_refresh()
+        await runtime.async_bind_reviewed_quirk()
+        if runtime.reviewed_quirk is None:
+            # Gateway proxy often lags catalog refresh on cold boot.
+            await asyncio.sleep(15)
+            await runtime.async_bind_reviewed_quirk()
+
+    hass.async_create_background_task(_startup_refresh(), "SONOFF Device Hub startup refresh")
     return True
 
 

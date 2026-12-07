@@ -79,23 +79,24 @@ export interface BlueprintDetail extends Blueprint {
   description: string;
   match?: { state: MatchState; reasons: string[] };
 }
-export type BlueprintAction = "install" | "update" | "restore" | "remove";
+export type BlueprintAction = "import";
 export interface BlueprintLifecycleStatus {
-  installed_version: string | null;
-  has_backup: boolean;
-  recovery_required: boolean;
-  recovery_operation: string | null;
+  imported: boolean;
+  path: string | null;
+  source_url: string | null;
+  remove_in_settings: boolean;
 }
 export interface InstalledBlueprint {
   extension_id: string;
-  installed_version: string | null;
+  imported?: boolean;
 }
 export interface BlueprintPlan {
   plan_id: string;
   action: BlueprintAction;
   extension_id: string;
   target: string;
-  version: string;
+  source_url: string;
+  exists: boolean;
   sha256: string;
   references: number;
   reload_automations: boolean;
@@ -202,23 +203,25 @@ export function isBlueprintDetail(value: unknown): value is BlueprintDetail {
 
 /** Check lifecycle state without accepting any local file contents. */
 export function isBlueprintLifecycle(value: unknown): value is BlueprintLifecycleStatus {
-  return record(value) && (value.installed_version === null || typeof value.installed_version === "string") &&
-    typeof value.has_backup === "boolean" && typeof value.recovery_required === "boolean" &&
-    (value.recovery_operation === null || typeof value.recovery_operation === "string");
+  return record(value) && typeof value.imported === "boolean" &&
+    (value.path === null || typeof value.path === "string") &&
+    (value.source_url === null || typeof value.source_url === "string") &&
+    value.remove_in_settings === true;
 }
 
-/** Accept a bounded list of locally owned blueprints. */
+/** Accept a bounded list of locally imported blueprints. */
 export function isInstalledBlueprints(value: unknown): value is { items: InstalledBlueprint[] } {
   return record(value) && Array.isArray(value.items) && value.items.length <= 33 &&
     value.items.every((item) => record(item) && typeof item.extension_id === "string" &&
-      (item.installed_version === null || typeof item.installed_version === "string"));
+      (item.imported === undefined || typeof item.imported === "boolean"));
 }
 
 /** Require a concrete target and digest for the explicit approval view. */
 export function isBlueprintPlan(value: unknown): value is BlueprintPlan {
   return record(value) && typeof value.plan_id === "string" && /^[a-f0-9]{32}$/.test(value.plan_id) &&
-    typeof value.action === "string" && ["install", "update", "restore", "remove"].includes(value.action) &&
-    typeof value.extension_id === "string" && typeof value.target === "string" && typeof value.version === "string" &&
+    value.action === "import" &&
+    typeof value.extension_id === "string" && typeof value.target === "string" &&
+    typeof value.source_url === "string" && typeof value.exists === "boolean" &&
     typeof value.sha256 === "string" && /^[a-f0-9]{64}$/.test(value.sha256) &&
     Number.isSafeInteger(value.references) && typeof value.reload_automations === "boolean";
 }

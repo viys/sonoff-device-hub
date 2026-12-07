@@ -36,7 +36,8 @@ class RegistryRevisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_selection(self.quirks, {release_identity(new)}, "0.1.2")["version"], old["commit"])
         self.assertFalse(quirk_update_available(1, old["artifact"]["sha256"], 2, old["artifact"]["sha256"]))
         self.assertTrue(quirk_update_available(1, old["artifact"]["sha256"], 2, new["artifact"]["sha256"]))
-        self.assertFalse(quirk_update_available(2, new["artifact"]["sha256"], 1, old["artifact"]["sha256"]))
+        # Content-hash model: different bytes offer an update even if sequence moves backward.
+        self.assertTrue(quirk_update_available(2, new["artifact"]["sha256"], 1, old["artifact"]["sha256"]))
         self.assertEqual(len(build_view(([], 0), data, "0.1.2").blueprints(None)), 1)
 
     def test_wire_rejects_mixed_types_and_unpinned_sources(self):

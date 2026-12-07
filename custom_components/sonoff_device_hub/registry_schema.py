@@ -12,7 +12,8 @@ from referencing import Registry as SchemaRegistry, Resource
 MAX_BODY = 1024 * 1024
 MAX_DEPTH = 20
 SHA256 = re.compile(r"[a-f0-9]{64}")
-GIT_COMMIT = re.compile(r"[a-f0-9]{40}")
+# Full git commit (40) or content SHA-256 used as quirk version identity (64).
+GIT_COMMIT = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
 MAX_SEQUENCE = 9007199254740991
 _BLUEPRINT_PATH = re.compile(r"^[a-z0-9]+(?:/[A-Za-z0-9._-]+)+\.ya?ml$")
 _QUIRK_PATH = re.compile(r"^[a-z0-9]+(?:/[a-z0-9_-]+)+$")
@@ -108,7 +109,15 @@ def _unique(records: list[dict], *keys: str) -> dict:
 
 def quirk_update_available(installed_sequence: int | None, installed_digest: str,
                            publication_sequence: int, digest: str) -> bool:
-    return installed_sequence is not None and publication_sequence > installed_sequence and digest != installed_digest
+    """Offer an update when vendored content bytes change (blueprint-like).
+
+    ``publication_sequence`` remains in call sites for journal compatibility but
+    no longer gates availability; content SHA-256 inequality is enough.
+    """
+    del publication_sequence
+    if installed_sequence is None and not installed_digest:
+        return False
+    return installed_digest != digest
 
 
 def blueprint_repo_path(relative: str) -> str:
