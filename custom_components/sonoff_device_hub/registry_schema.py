@@ -11,7 +11,7 @@ from referencing import Registry as SchemaRegistry, Resource
 
 MAX_BODY = 1024 * 1024
 MAX_DEPTH = 20
-CATALOG_SCHEMA_VERSION = 4
+CATALOG_SCHEMA_VERSION = 1
 SHA256 = re.compile(r"[a-f0-9]{64}")
 # Full git commit (40) or content SHA-256 used as quirk version identity (64).
 GIT_COMMIT = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
@@ -63,7 +63,7 @@ def _check_depth(text: str) -> None:
 
 
 def _schema_path(path: Path | None = None) -> Path:
-    return path or Path(__file__).with_name("registry-v4.schema.json")
+    return path or Path(__file__).with_name("registry-v1.schema.json")
 
 
 def _validator_for(schema_path: Path, def_name: str) -> Draft202012Validator:
@@ -127,31 +127,21 @@ def _unique(records: list[dict], *keys: str) -> dict:
 
 
 def _card_index(cards: list[dict]) -> dict:
-    """Validate dispatch identities and publication ordering for each card."""
+    """Validate dispatch identities; digests are resolved at install time, not here."""
     indexed = _unique(cards, "id")
     _unique([{"element": card.get("element", card["id"])} for card in cards], "element")
-    for card in cards:
-        _unique(card["releases"], "commit" if "branch" in card else "tag")
     return indexed
 
 
 def validate_card_history(previous: dict, candidate: dict) -> None:
-    """Reject release rewrites, removal, and reversal of a withdrawal."""
+    """Reject identity swaps for curated cards (repo/element/asset must stay stable)."""
     current = _card_index(candidate["dashboard"])
     for old_card in previous["dashboard"]:
         card = current.get(old_card["id"])
         if card is None or any(
-            card.get(key) != old_card.get(key) for key in ("repository", "element", "asset", "branch", "path")
+            card.get(key) != old_card.get(key) for key in ("repository", "element", "asset")
         ):
             raise CatalogError("release_mutated")
-        if len(card["releases"]) < len(old_card["releases"]):
-            raise CatalogError("release_mutated")
-        # Keeping the published prefix makes the array order an immutable release sequence.
-        for old, release in zip(old_card["releases"], card["releases"]):
-            if any(release.get(key) != old.get(key) for key in ("tag", "commit", "sha256")) or (
-                old.get("withdrawn") and not release.get("withdrawn")
-            ):
-                raise CatalogError("release_mutated")
 
 
 def quirk_update_available(installed_sequence: int | None, installed_digest: str,

@@ -10,7 +10,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from .card_asset import CARD_PREFIX, CardError, asset_url, fetch_release, owned_file, verify_file, write_asset
+from .card_asset import (
+    CARD_PREFIX, CardError, asset_url, card_asset_name, owned_file,
+    resolve_candidate, verify_file, write_asset,
+)
 from .const import DOMAIN
 
 _ROUTE_READY = f"{DOMAIN}.card_route"
@@ -147,43 +150,57 @@ class DashboardCards:
         await self._save(card_id, settled)
         return settled
 
-    def _describe(self, card: dict, item: dict | None, collection) -> dict:
+    def _describe(
+        self, card: dict, item: dict | None, collection, candidate: dict | None = None,
+    ) -> dict:
         """Expose one shared card state with safe install and setup information."""
-        releases = card.get("releases", [])
-        release = max((release for release in releases if not release["withdrawn"]),
-                      key=lambda release: release["sequence"], default=None)
         active = item["active"] if item else None
         pending = item.get("pending") if item else None
-        known_paths = {asset_url(card["id"], entry) for entry in releases}
-        known_files = {entry["asset"] for entry in releases}
+        asset = card_asset_name(card) if "id" in card else (
+            active["release"]["asset"] if active else ""
+        )
+        known_files = {name for name in (asset,) if name}
+        known_paths: set[str] = set()
         if active:
             known_paths.add(active["url"])
             known_files.add(active["release"]["asset"])
+        if candidate:
+            known_paths.add(asset_url(card["id"], candidate))
         external = any(
             (path := self._path(row["url"])).rsplit("/", 1)[-1] in known_files and path not in known_paths
             for row in collection.async_items()
         )
-        if item is None:
+        if item is None and known_paths:
             external |= any(self._path(row["url"]) in known_paths for row in collection.async_items())
-        available = release is not None and (
-            active is None or (
-                release["sequence"] > active["release"]["sequence"] and release["sha256"] != active["release"]["sha256"]
-            )
+        available = candidate is not None and (
+            active is None or candidate["sha256"] != active["release"]["sha256"]
         )
+        blocked_tags = set(card.get("blocked_tags") or ())
+        blocked_digests = set(card.get("blocked_sha256") or ())
         return {
-            "id": card["id"], "title": card["title"], "element": card["element"],
-            "author": card["author"], "repository": card["repository"],
+            "id": card["id"], "title": card["title"], "element": card.get("element", card["id"]),
+            "author": card["author"], "repository": card.get("repository"),
             "state": ("yaml_pending" if pending else "external" if external else "installed" if active else "available"),
             "installed_tag": active["release"]["tag"] if active else None,
-            "candidate_digest": release["sha256"] if release and available and not external and pending is None else None,
-            "candidate_tag": release["tag"] if release and available and not external and pending is None else None,
+            "candidate_digest": candidate["sha256"] if candidate and available and not external and pending is None else None,
+            "candidate_tag": candidate["tag"] if candidate and available and not external and pending is None else None,
             "resource_url": pending["target"]["url"] if pending and pending["target"] else None,
             "previous_url": active["url"] if active else None,
             "owned": item is not None,
-            "withdrawn": bool(active and any(
-                entry["sha256"] == active["release"]["sha256"] and entry["withdrawn"] for entry in releases
+            "withdrawn": bool(active and (
+                active["release"]["sha256"] in blocked_digests
+                or active["release"]["tag"] in blocked_tags
             )),
         }
+
+    async def _live_candidate(self, card: dict) -> dict | None:
+        """Resolve tip bytes; treat download failures as no candidate."""
+        if "source" not in card:
+            return None
+        try:
+            return await resolve_candidate(card)
+        except CardError:
+            return None
 
     async def async_list(self, cards: list[dict], *, installed_only: bool = False) -> list[dict]:
         """Read state and settle pending work when the resource collection is available."""
@@ -209,13 +226,14 @@ class DashboardCards:
                                        "state": "conflict", "candidate_digest": None, "candidate_tag": None})
                         continue
                 if item is not None or not installed_only:
-                    result.append(self._describe(card, item, collection))
+                    candidate = await self._live_candidate(card) if "source" in card else None
+                    result.append(self._describe(card, item, collection, candidate))
             return result
 
     async def async_change(
         self, card_id: str, resolve_card, *, digest: str | None = None, remove: bool = False,
     ) -> dict:
-        """Apply a confirmed catalog release or remove a Hub-owned card."""
+        """Install or update from the live tip, or remove a Hub-owned card."""
         async with self.lock:
             if self.closed:
                 raise CardError("card_resources_unavailable")
@@ -254,22 +272,27 @@ class DashboardCards:
             target = None
             raw = None
             if not remove:
-                status = self._describe(card, item, collection)
+                candidate = await resolve_candidate(card)
+                status = self._describe(card, item, collection, candidate)
                 if active and digest == active["release"]["sha256"] and await self._file_exists(active):
                     return status
                 if status["state"] == "external" or status["candidate_digest"] != digest or digest is None:
                     raise CardError("card_ownership_conflict")
-                release = next(r for r in card["releases"] if r["tag"] == status["candidate_tag"])
+                release = {
+                    "tag": candidate["tag"], "sha256": candidate["sha256"],
+                    "asset": candidate["asset"], "sequence": 1, "withdrawn": False,
+                }
                 target = {"url": asset_url(card_id, release), "release": release}
-                raw = await fetch_release(card, release)
+                raw = candidate["raw"]
                 # A catalog refresh or a device change can happen during the download.
                 current = await resolve_card()
-                if current != card:
+                if current is None or current.get("id") != card.get("id"):
                     raise CardError("card_incompatible")
-                if self._describe(card, item, collection)["state"] == "external":
+                if self._describe(card, item, collection, candidate)["state"] == "external":
                     raise CardError("card_ownership_conflict")
             entry = {
-                "card": {key: card[key] for key in ("id", "title", "element", "author", "repository")},
+                "card": {key: card[key] for key in ("id", "title", "element", "author", "repository")
+                         if key in card},
                 "active": active, "resource_id": resource_id,
                 "pending": {"mode": "storage" if storage else "yaml", "target": target},
             }
@@ -282,7 +305,10 @@ class DashboardCards:
                     row = self._row(collection, resource_id)
                     if row is None or row["url"] != active["url"] or row["type"] != "module":
                         raise CardError("card_ownership_conflict")
-                if target and self._describe(card, item, collection)["state"] == "external":
+                if target and self._describe(card, item, collection, {
+                    "tag": target["release"]["tag"], "sha256": target["release"]["sha256"],
+                    "asset": target["release"]["asset"],
+                })["state"] == "external":
                     raise CardError("card_ownership_conflict")
                 if target and resource_id:
                     await collection.async_update_item(resource_id, {"url": target["url"]})
@@ -292,3 +318,4 @@ class DashboardCards:
                     await collection.async_delete_item(resource_id)
             item = await self._settle(card_id, entry, collection, storage)
             return self._describe(card, item, collection)
+

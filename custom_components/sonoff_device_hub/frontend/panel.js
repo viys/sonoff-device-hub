@@ -699,7 +699,7 @@ var Te = {
 	cardFailed: "The card operation could not be completed.",
 	cardExternal: "This card is already managed outside Hub.",
 	cardConflict: "Dashboard resource or file ownership changed. Check Dashboard Resources.",
-	cardWithdrawn: "This installed release was withdrawn from the Extensions catalog.",
+	cardWithdrawn: "This installed digest is blocked in the Extensions catalog.",
 	cardYamlAdd: "Add this module under lovelace.resources and reload Dashboard resources.",
 	cardYamlRemove: "Remove this resource from YAML and reload Dashboard resources.",
 	cardCommunity: "Community contribution",
@@ -1078,7 +1078,7 @@ var Oe = class extends q {
 				} catch {}
 			})), t !== this.selection) return;
 			this.blueprintStatuses = r;
-			let i = await Q(this.hass, "get_quirk", ve).catch(() => ({ quirk: null }));
+			let i = await Q(this.hass, "get_quirk", ve, { device_id: e.id }).catch(() => ({ quirk: null }));
 			if (t !== this.selection) return;
 			this.quirk = i.quirk?.device_id === e.id ? i.quirk : void 0;
 		} catch (e) {
@@ -1173,19 +1173,25 @@ var Oe = class extends q {
     </section>`;
 	}
 	async changeQuirk(e) {
-		if (!this.hass || !this.quirk || this.quirkWorking) return;
-		let t = this.selection, n = this.quirkPlan;
+		if (!this.hass || !this.quirk || !this.device || this.quirkWorking) return;
+		let t = this.selection, n = this.quirkPlan, r = this.device.id;
 		if (e !== "confirm" || n) {
 			this.quirkWorking = !0, this.quirkError = void 0;
 			try {
 				if (e === "install" || e === "update" || e === "remove") {
-					let n = await Q(this.hass, "prepare_quirk", ye, { action: e });
+					let n = await Q(this.hass, "prepare_quirk", ye, {
+						action: e,
+						device_id: r
+					});
 					t === this.selection && (this.quirkPlan = n);
 					return;
 				}
-				let r = await Q(this.hass, "approve_quirk", ve, { plan_id: n.plan_id });
+				let i = await Q(this.hass, "approve_quirk", ve, {
+					plan_id: n.plan_id,
+					device_id: r
+				});
 				if (t !== this.selection) return;
-				this.quirk = r.quirk ?? void 0, this.quirkPlan = void 0;
+				this.quirk = i.quirk ?? void 0, this.quirkPlan = void 0;
 			} catch (e) {
 				if (t === this.selection) {
 					this.quirkPlan = void 0;

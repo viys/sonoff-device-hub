@@ -13,7 +13,7 @@ from homeassistant.components.lovelace.resources import ResourceStorageCollectio
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.sonoff_device_hub.card_asset import CardError, asset_url, fetch_release
+from custom_components.sonoff_device_hub.card_asset import CardError, asset_url, fetch_release, resolve_candidate
 from custom_components.sonoff_device_hub.dashboard_cards import DashboardCards
 
 
@@ -23,8 +23,16 @@ FIRST = {"tag": "v1", "sha256": sha256(RAW).hexdigest(), "asset": "test-card.js"
 SECOND = {**FIRST, "tag": "v2", "sha256": sha256(NEXT).hexdigest(), "sequence": 2}
 CARD = {
     "id": "test-card", "element": "test-card", "title": "Test card", "author": "Test",
-    "repository": "owner/test-card", "source": "github_release", "releases": [FIRST],
+    "repository": "owner/test-card", "source": "github_release", "asset": "test-card.js",
+    "blocked_tags": [], "blocked_sha256": [],
 }
+
+
+def _candidate(raw: bytes, tag: str, asset: str = "test-card.js") -> dict:
+    return {
+        "tag": tag, "sha256": sha256(raw).hexdigest(), "asset": asset,
+        "raw": raw, "sequence": 1, "withdrawn": False,
+    }
 
 
 class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
@@ -40,10 +48,11 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         self.hass.data[LOVELACE_DATA] = SimpleNamespace(resources=self.collection, resource_mode="storage")
         self.cards = DashboardCards(self.hass)
         await self.cards.async_load()
-        self.fetch = self.enterContext(patch(
-            "custom_components.sonoff_device_hub.dashboard_cards.fetch_release", new_callable=AsyncMock,
+        self.resolve_live = self.enterContext(patch(
+            "custom_components.sonoff_device_hub.dashboard_cards.resolve_candidate",
+            new_callable=AsyncMock,
         ))
-        self.fetch.return_value = RAW
+        self.resolve_live.return_value = _candidate(RAW, "v1")
         self.resolve = AsyncMock(return_value=CARD)
 
     async def test_shared_installation_update_and_remove(self):
@@ -54,10 +63,9 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         first_resource, = self.collection.async_items()
         first_cards = await self.cards.async_list([CARD])
         self.assertEqual(first_cards, await self.cards.async_list([CARD]))
-        self.fetch.assert_awaited_once()
+        self.assertGreaterEqual(self.resolve_live.await_count, 2)
         self.assertEqual(first_cards[0]["installed_tag"], "v1")
-        self.fetch.return_value = NEXT
-        self.resolve.return_value = {**CARD, "releases": [FIRST, SECOND]}
+        self.resolve_live.return_value = _candidate(NEXT, "v2")
         await self.cards.async_change(CARD["id"], self.resolve, digest=SECOND["sha256"])
         updated, = self.collection.async_items()
         self.assertEqual(first_resource["id"], updated["id"])
@@ -69,8 +77,7 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
     async def test_update_recovers_previous_storage_resource(self):
         """After an interrupted update, reload the journal and preserve the old module."""
         await self.cards.async_change(CARD["id"], self.resolve, digest=FIRST["sha256"])
-        self.fetch.return_value = NEXT
-        self.resolve.return_value = {**CARD, "releases": [FIRST, SECOND]}
+        self.resolve_live.return_value = _candidate(NEXT, "v2")
         with patch.object(self.collection, "async_update_item", side_effect=HomeAssistantError):
             with self.assertRaises(HomeAssistantError):
                 await self.cards.async_change(CARD["id"], self.resolve, digest=SECOND["sha256"])
@@ -78,7 +85,8 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         self.hass.data[LOVELACE_DATA].resources = recovered_collection
         recovered = DashboardCards(self.hass)
         await recovered.async_load()
-        status, = await recovered.async_list([self.resolve.return_value])
+        self.resolve_live.return_value = _candidate(NEXT, "v2")
+        status, = await recovered.async_list([CARD])
         self.assertEqual(status["installed_tag"], "v1")
         row, = recovered_collection.async_items()
         self.assertEqual(row["url"], asset_url(CARD["id"], FIRST))
@@ -94,11 +102,10 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         rows.append({"type": "module", "url": first["resource_url"]})
         installed, = await self.cards.async_list([CARD])
         self.assertEqual(installed["state"], "installed")
-        self.fetch.return_value = NEXT
-        self.resolve.return_value = {**CARD, "releases": [FIRST, SECOND]}
+        self.resolve_live.return_value = _candidate(NEXT, "v2")
         next_status = await self.cards.async_change(CARD["id"], self.resolve, digest=SECOND["sha256"])
         rows[:] = [{"type": "module", "url": next_status["resource_url"]}]
-        updated, = await self.cards.async_list([self.resolve.return_value])
+        updated, = await self.cards.async_list([CARD])
         self.assertEqual(updated["installed_tag"], "v2")
         staged = await self.cards.async_change(CARD["id"], self.resolve, remove=True)
         self.assertEqual(staged["state"], "yaml_pending")
@@ -112,7 +119,6 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(item["state"], "external")
         with self.assertRaisesRegex(CardError, "card_ownership_conflict"):
             await self.cards.async_change(CARD["id"], self.resolve, digest=FIRST["sha256"])
-        self.fetch.assert_not_awaited()
 
     async def test_resource_edited_by_user_remains_intact(self):
         """An HA resource with a changed URL can no longer be mutated by Hub."""
@@ -126,11 +132,12 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
             await self.cards.async_change(CARD["id"], self.resolve, remove=True)
         self.assertEqual(self.collection.async_items()[0]["url"], custom_url)
 
-    async def test_withdrawal_still_allows_removal_from_installed_view(self):
-        """Keep a withdrawn release visible for cleanup after its device is gone."""
+    async def test_blocked_digest_marks_withdrawn(self):
+        """Catalog blocklists mark an installed digest without removing the resource."""
         await self.cards.async_change(CARD["id"], self.resolve, digest=FIRST["sha256"])
-        current = {**CARD, "releases": [{**FIRST, "withdrawn": True}]}
-        item, = await self.cards.async_list([current], installed_only=True)
+        blocked = {**CARD, "blocked_sha256": [FIRST["sha256"]]}
+        self.resolve_live.return_value = _candidate(RAW, "v1")
+        item, = await self.cards.async_list([blocked], installed_only=True)
         self.assertTrue(item["withdrawn"])
         self.assertIsNone(item["candidate_digest"])
         await self.cards.async_change(CARD["id"], AsyncMock(return_value=None), remove=True)
@@ -138,12 +145,11 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DashboardSourceTests(unittest.IsolatedAsyncioTestCase):
-    """Test three deterministic download routes without contacting repositories."""
+    """Test tip download routes without contacting repositories."""
 
     async def test_download_routes_and_digest(self):
-        """Read from Release, pinned Git commit, and the Extensions version directory."""
+        """Read from latest Release and the Extensions tip asset path."""
         async def chunks(_limit):
-            """Stream a small known module."""
             yield RAW
 
         response = SimpleNamespace(status=200, content_length=len(RAW), headers={},
@@ -152,21 +158,40 @@ class DashboardSourceTests(unittest.IsolatedAsyncioTestCase):
             session = constructor.return_value.__aenter__.return_value
             session.get = MagicMock()
             session.get.return_value.__aenter__.return_value = response
-            for card, release, path in (
-                (CARD, FIRST, "https://github.com/owner/test-card/releases/download/v1/test-card.js"),
-                ({**CARD, "source": "git", "path": "dist/test-card.js"}, {**FIRST, "commit": "a" * 40},
-                 f"https://raw.githubusercontent.com/owner/test-card/{'a' * 40}/dist/test-card.js"),
-                ({**CARD, "source": "extensions", "ref": "master"}, FIRST,
-                 "https://raw.githubusercontent.com/owner/test-card/master/dashboard/local/test-card/v1/test-card.js"),
-            ):
-                self.assertEqual(await fetch_release(card, release), RAW)
-                session.get.assert_called_with(path, allow_redirects=False)
-            with self.assertRaisesRegex(CardError, "card_digest_mismatch"):
-                await fetch_release(CARD, SECOND)
+
+            local = {
+                "id": "test-card", "source": "extensions", "repository": "owner/ext",
+                "ref": "master", "asset": "test-card.js",
+            }
+            candidate = await resolve_candidate(local)
+            self.assertEqual(candidate["sha256"], FIRST["sha256"])
+            session.get.assert_called_with(
+                "https://raw.githubusercontent.com/owner/ext/master/dashboard/local/test-card/test-card.js",
+                allow_redirects=False,
+            )
+
             response.status = 302
-            response.headers["Location"] = "https://example.com/test-card.js"
+            response.headers = {
+                "Location": "https://release-assets.githubusercontent.com/download/v1/test-card.js",
+            }
+            upstream = {**CARD}
+            # First call: latest redirect; second: asset body
+            body = SimpleNamespace(status=200, content_length=len(RAW), headers={},
+                                   content=SimpleNamespace(iter_chunked=chunks))
+            session.get.return_value.__aenter__.side_effect = [response, body]
+            candidate = await resolve_candidate(upstream)
+            self.assertEqual(candidate["tag"], "v1")
+            self.assertEqual(candidate["sha256"], FIRST["sha256"])
+
+            session.get.return_value.__aenter__.side_effect = None
+            session.get.return_value.__aenter__.return_value = body
+            self.assertEqual(await fetch_release(local, FIRST), RAW)
+            with self.assertRaisesRegex(CardError, "card_digest_mismatch"):
+                await fetch_release(local, SECOND)
+            body.status = 302
+            body.headers = {"Location": "https://example.com/test-card.js"}
             with self.assertRaisesRegex(CardError, "card_source_invalid"):
                 await fetch_release(CARD, FIRST)
             session.get.side_effect = TimeoutError
             with self.assertRaisesRegex(CardError, "card_download_failed"):
-                await fetch_release(CARD, FIRST)
+                await resolve_candidate(local)

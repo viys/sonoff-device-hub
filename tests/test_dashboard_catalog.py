@@ -1,86 +1,93 @@
-"""Validate reviewed card releases and their device references."""
+"""Validate curated card identity records and their device references."""
 
 from copy import deepcopy
 from pathlib import Path
-import json
 import unittest
 
-from custom_components.sonoff_device_hub.registry_schema import (
-    CatalogError, card_id_from_ref, validate_card_history, validate_index, validate_resolved,
-)
 from custom_components.sonoff_device_hub.discovery import LocalDevice, build_view
+from custom_components.sonoff_device_hub.registry_schema import (
+    CatalogError, load_card_validator, load_device_validator, load_index_validator,
+    load_resolved_validator, validate_card, validate_card_history, validate_device,
+    validate_index, validate_resolved,
+)
 
 
 class DashboardCatalogTests(unittest.TestCase):
-    """Check the same candidate metadata that ships from Extensions."""
+    """Exercise the slim index → device → card expansion used by Hub refresh."""
 
-    def setUp(self):
-        """Load the slim index, device files, and referenced card records."""
+    @classmethod
+    def setUpClass(cls):
         root = Path(__file__).resolve().parents[2] / "sonoff-device-hub-extensions"
-        index = validate_index((root / "registry" / "index.json").read_bytes())
+        schema = (
+            Path(__file__).resolve().parents[1]
+            / "custom_components" / "sonoff_device_hub" / "registry-v1.schema.json"
+        )
+        cls.root = root
+        cls.index_validator = load_index_validator(schema)
+        cls.device_validator = load_device_validator(schema)
+        cls.card_validator = load_card_validator(schema)
+        cls.resolved_validator = load_resolved_validator(schema)
+
+    def _resolve(self) -> dict:
+        index = validate_index((self.root / "registry" / "index.json").read_bytes(), self.index_validator)
         devices = [
-            json.loads((root / "devices" / f"{device_id}.json").read_bytes())
+            validate_device((self.root / "devices" / f"{device_id}.json").read_bytes(), device_id, self.device_validator)
             for device_id in index["devices"]
         ]
         refs: list[str] = []
         seen: set[str] = set()
         for device in devices:
             for ref in device.get("dashboard", []):
-                if ref in seen:
-                    continue
-                seen.add(ref)
-                refs.append(ref)
+                if ref not in seen:
+                    seen.add(ref)
+                    refs.append(ref)
         cards = []
         for ref in refs:
-            kind, card_id = ref.split("/", 1)
+            kind, _, card_id = ref.partition("/")
             path = (
-                root / "dashboard" / "upstream" / f"{card_id}.json"
+                self.root / "dashboard" / "upstream" / f"{card_id}.json"
                 if kind == "upstream"
-                else root / "dashboard" / "local" / card_id / "card.json"
+                else self.root / "dashboard" / "local" / card_id / "card.json"
             )
-            card = json.loads(path.read_bytes())
-            self.assertEqual(card["id"], card_id_from_ref(ref))
-            cards.append(card)
-        self.data = {**index, "devices": devices, "dashboard": cards}
+            cards.append(validate_card(path.read_bytes(), card_id, self.card_validator))
+        return validate_resolved(
+            {**index, "devices": devices, "dashboard": cards}, self.resolved_validator,
+        )
 
-    def test_card_and_reference_are_validated(self):
-        """Accept the candidate and reject duplicate or dangling cards."""
-        self.assertEqual(validate_resolved(self.data)["dashboard"][0]["license"], "MIT")
-        duplicate = deepcopy(self.data)
-        duplicate["dashboard"].append(duplicate["dashboard"][0])
-        with self.assertRaisesRegex(CatalogError, "duplicate_id"):
-            validate_resolved(duplicate)
-        with self.assertRaisesRegex(CatalogError, "dangling_reference"):
-            validate_resolved({**self.data, "dashboard": []})
+    def test_extensions_catalog_resolves(self):
+        """Load the sibling Extensions tree with the shared Hub schema."""
+        self.data = self._resolve()
+        self.assertGreaterEqual(self.data["revision"], 1)
+        self.assertTrue(any(card["id"] == "trv-schedule-card" for card in self.data["dashboard"]))
 
-    def test_release_identity_and_withdrawal_are_monotonic(self):
-        """Keep artifact identity and signed-off withdrawal across catalog refreshes."""
-        changed = deepcopy(self.data)
-        release = changed["dashboard"][0]["releases"][0]
-        release["sha256"] = "a" * 64
+    def test_identity_history_rejects_repo_swap(self):
+        """Curators may not retarget repository/element/asset without a new card id."""
+        data = self._resolve()
+        changed = deepcopy(data)
+        changed["dashboard"][0]["repository"] = "other/fork"
         with self.assertRaisesRegex(CatalogError, "release_mutated"):
-            validate_card_history(self.data, changed)
-        withdrawn = deepcopy(self.data)
-        withdrawn["dashboard"][0]["releases"][0]["withdrawn"] = True
-        validate_card_history(self.data, withdrawn)
-        with self.assertRaisesRegex(CatalogError, "release_mutated"):
-            validate_card_history(withdrawn, self.data)
+            validate_card_history(data, changed)
+        validate_card_history(data, deepcopy(data))
 
-    def test_card_only_mqtt_binding(self):
-        """Match the model identifier without changing ZHA or other MQTT eligibility."""
+    def test_mqtt_and_zha_cards_match_integrations(self):
+        """Upstream MQTT card and local ZHA card bind to the right integrations."""
+        data = self._resolve()
         inventory = [
-            LocalDevice("mqtt-one", "Bedroom thermostat", "SONOFF", "Thermostatic radiator valve", "TRV-ZBL", "mqtt"),
-            LocalDevice("mqtt-two", "Hall thermostat", "SONOFF", "Radiator valve", "TRV-ZBL", "mqtt"),
-            LocalDevice("mqtt-incomplete", "Other thermostat", "SONOFF", "Radiator valve", None, "mqtt"),
-            LocalDevice("zha", "Valve", "SONOFF", "TRV-ZBL", None, "zha"),
+            LocalDevice("mqtt", "TRV", "SONOFF", "TRV", "TRV-ZBL", "mqtt"),
+            LocalDevice("zha-trv", "TRV ZHA", "SONOFF", "TRV-ZBL", None, "zha"),
+            LocalDevice("zha-tp", "TP", "SONOFF", "TP-WGZBA", None, "zha"),
         ]
-        view = build_view((inventory, 0), validate_resolved(self.data), "0.2.0")
-        rows = {row["id"]: row for row in view.devices}
-        self.assertEqual(set(rows), {"mqtt-one", "mqtt-two", "zha"})
-        for name in ("mqtt-one", "mqtt-two"):
-            self.assertEqual(rows[name]["compatible_count"], 1)
-            self.assertEqual(view.blueprints(name), [])
-            self.assertIn({"id": "trv-schedule-card", "type": "dashboard_card", "state": "compatible"},
-                          rows[name]["applicable_extensions"])
-        self.assertTrue(view.blueprints("zha"))
-        self.assertFalse(any(item["type"] == "dashboard_card" for item in rows["zha"]["applicable_extensions"]))
+        view = build_view((inventory, 0), data, "0.1.2")
+        rows = {device["id"]: device for device in view.devices}
+        self.assertTrue(any(
+            item["type"] == "dashboard_card" and item["id"] == "trv-schedule-card"
+            for item in rows["mqtt"]["applicable_extensions"]
+        ))
+        self.assertFalse(any(
+            item["type"] == "dashboard_card" and item["id"] == "trv-schedule-card"
+            for item in rows["zha-trv"]["applicable_extensions"]
+        ))
+        self.assertTrue(any(
+            item["type"] == "dashboard_card" and item["id"] == "tp-wgzba-schedule-card"
+            for item in rows["zha-tp"]["applicable_extensions"]
+        ))

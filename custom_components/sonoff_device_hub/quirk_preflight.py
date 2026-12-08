@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from hmac import compare_digest
 from importlib.metadata import PackageNotFoundError, version
+import os
 from pathlib import Path
 import re
 
@@ -57,6 +58,16 @@ def check_zha_versions() -> None:
         raise QuirkPreflightError("unsupported_zha_version") from None
 
 
+def _same_directory(path: Path, resolved: Path) -> bool:
+    """Compare paths without treating Windows 8.3 short names as redirects."""
+    absolute = Path(os.path.abspath(str(path)))
+    try:
+        absolute = absolute.resolve(strict=False)
+    except OSError:
+        return False
+    return resolved == absolute
+
+
 def quirk_directory_path(value: str | None) -> Path:
     """Validate an absolute configured path; existence is optional at bind time."""
     if not value:
@@ -65,8 +76,13 @@ def quirk_directory_path(value: str | None) -> Path:
     if not directory.is_absolute() or ".." in directory.parts:
         raise QuirkPreflightError("quirks_not_configured")
     try:
-        if directory.exists() and (not directory.is_dir() or directory.resolve(strict=True) != directory):
-            raise QuirkPreflightError("quirks_not_configured")
+        if directory.exists():
+            if not directory.is_dir():
+                raise QuirkPreflightError("quirks_not_configured")
+            resolved = directory.resolve(strict=True)
+            if not _same_directory(directory, resolved):
+                raise QuirkPreflightError("quirks_not_configured")
+            return resolved
     except OSError:
         raise QuirkPreflightError("quirks_not_configured") from None
     return directory
@@ -76,11 +92,14 @@ def configured_directory(value: str | None) -> Path:
     """Use the operator-configured existing directory without following links."""
     directory = quirk_directory_path(value)
     try:
-        if not directory.is_dir() or directory.resolve(strict=True) != directory:
+        if not directory.is_dir():
+            raise QuirkPreflightError("quirks_not_configured")
+        resolved = directory.resolve(strict=True)
+        if not _same_directory(directory, resolved):
             raise QuirkPreflightError("quirks_not_configured")
     except OSError:
         raise QuirkPreflightError("quirks_not_configured") from None
-    return directory
+    return resolved
 
 
 def verify_reviewed_quirk(raw: bytes, *, size: int, artifact_digest: str, reviewed_digest: str, target: QuirkTarget) -> None:

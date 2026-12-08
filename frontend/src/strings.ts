@@ -47,7 +47,7 @@ const en = {
   cardFailed: "The card operation could not be completed.",
   cardExternal: "This card is already managed outside Hub.",
   cardConflict: "Dashboard resource or file ownership changed. Check Dashboard Resources.",
-  cardWithdrawn: "This installed release was withdrawn from the Extensions catalog.",
+  cardWithdrawn: "This installed digest is blocked in the Extensions catalog.",
   cardYamlAdd: "Add this module under lovelace.resources and reload Dashboard resources.",
   cardYamlRemove: "Remove this resource from YAML and reload Dashboard resources.",
   cardCommunity: "Community contribution",

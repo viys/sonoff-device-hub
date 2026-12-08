@@ -503,7 +503,8 @@ class DeviceHubPanel extends LitElement {
       }));
       if (selection !== this.selection) return;
       this.blueprintStatuses = statuses;
-      const quirks = await call(this.hass, "get_quirk", isQuirkStatus).catch(() => ({ quirk: null }));
+      const quirks = await call(this.hass, "get_quirk", isQuirkStatus, { device_id: device.id })
+        .catch(() => ({ quirk: null }));
       if (selection !== this.selection) return;
       this.quirk = quirks.quirk?.device_id === device.id ? quirks.quirk : undefined;
     } catch (error) {
@@ -616,19 +617,24 @@ class DeviceHubPanel extends LitElement {
 
   /** Install / Update / Uninstall from file presence — no restart gate for Hub UI. */
   private async changeQuirk(action: "install" | "update" | "remove" | "confirm") {
-    if (!this.hass || !this.quirk || this.quirkWorking) return;
+    if (!this.hass || !this.quirk || !this.device || this.quirkWorking) return;
     const selection = this.selection;
     const plan = this.quirkPlan;
+    const deviceId = this.device.id;
     if (action === "confirm" && !plan) return;
     this.quirkWorking = true;
     this.quirkError = undefined;
     try {
       if (action === "install" || action === "update" || action === "remove") {
-        const response = await call(this.hass, "prepare_quirk", isQuirkPlan, { action });
+        const response = await call(this.hass, "prepare_quirk", isQuirkPlan, {
+          action, device_id: deviceId,
+        });
         if (selection === this.selection) this.quirkPlan = response;
         return;
       }
-      const response = await call(this.hass, "approve_quirk", isQuirkStatus, { plan_id: plan!.plan_id });
+      const response = await call(this.hass, "approve_quirk", isQuirkStatus, {
+        plan_id: plan!.plan_id, device_id: deviceId,
+      });
       if (selection !== this.selection) return;
       this.quirk = response.quirk ?? undefined;
       this.quirkPlan = undefined;

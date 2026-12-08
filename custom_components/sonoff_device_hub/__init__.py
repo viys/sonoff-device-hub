@@ -59,10 +59,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
         """Refresh catalog, then bind the quirk after ZHA has had time to start."""
         await runtime.registry.async_refresh()
         await runtime.async_bind_reviewed_quirk()
-        if runtime.reviewed_quirk is None:
+        if not runtime.reviewed_quirks:
             # Gateway proxy often lags catalog refresh on cold boot.
             await asyncio.sleep(15)
             await runtime.async_bind_reviewed_quirk()
+
 
     hass.async_create_background_task(_startup_refresh(), "SONOFF Device Hub startup refresh")
     return True

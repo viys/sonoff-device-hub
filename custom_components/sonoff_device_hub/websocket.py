@@ -198,10 +198,10 @@ async def _blueprint(runtime: Runtime, connection: websocket_api.ActiveConnectio
 
 async def _quirk(runtime: Runtime, owner: str, suffix: str, msg: dict) -> dict:
     """Use only the entry's reviewed artifact and selected target for admin actions."""
-    if runtime.reviewed_quirk is None:
+    if not runtime.reviewed_quirks:
         # Startup may race ZHA readiness or a brief GitHub timeout; retry on demand.
         await runtime.async_bind_reviewed_quirk()
-    binding = runtime.reviewed_quirk
+    binding = runtime.binding_for(msg.get("device_id"))
     if binding is None:
         if suffix == "get_quirk":
             return {"quirk": None}
@@ -231,6 +231,7 @@ async def _quirk(runtime: Runtime, owner: str, suffix: str, msg: dict) -> dict:
     return {"quirk": lifecycle.describe(owner, binding)}
 
 
+
 @callback
 def register_commands(hass: HomeAssistant) -> None:
     """Register each command once with strict schema and native admin checks."""
@@ -239,11 +240,11 @@ def register_commands(hass: HomeAssistant) -> None:
     commands = {
         "get_status": {},
         "get_catalog_status": {},
-        "get_quirk": {},
-        "prepare_quirk": {"action": _QUIRK_ACTION},
-        "approve_quirk": {"plan_id": _OPERATION},
-        "verify_quirk": {"operation_id": _OPERATION},
-        "rollback_quirk": {"operation_id": _OPERATION},
+        "get_quirk": device,
+        "prepare_quirk": {"action": _QUIRK_ACTION, **device},
+        "approve_quirk": {"plan_id": _OPERATION, **device},
+        "verify_quirk": {"operation_id": _OPERATION, **device},
+        "rollback_quirk": {"operation_id": _OPERATION, **device},
         "refresh_catalog": {},
         "list_dashboard_cards": device,
         "install_dashboard_card": {"device_id": _DEVICE, "card_id": _CARD, "sha256": _DIGEST},

@@ -24,11 +24,9 @@ Expand-Archive -LiteralPath "$package/$version/sonoff_device_hub.zip" -Destinati
 Copy-Item -LiteralPath "$PSScriptRoot/fixtures/dashboard_card_fixture" -Destination "$config/custom_components" -Recurse
 Copy-Item -LiteralPath "$extensions/dashboard/upstream/trv-schedule-card.json" -Destination "$fixtures/card.json"
 Copy-Item -LiteralPath "$extensions/devices/trv-zbl.json" -Destination "$fixtures/device.json"
-$card = Get-Content "$fixtures/card.json" -Raw | ConvertFrom-Json
-$approved = $card.releases[0]
-$uri = "https://github.com/$($card.repository)/releases/download/$($approved.tag)/trv-schedule-card.js"
+# Tip-fetch model: fixture ships live Release bytes; digests are computed at install time.
+$uri = "https://github.com/ifi-smarthome/trv-schedule-card/releases/latest/download/trv-schedule-card.js"
 Invoke-WebRequest -Uri $uri -UserAgent 'SONOFF-Device-Hub-review' -OutFile $asset
-if ((Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash -ne $approved.sha256) { throw 'Fixture download SHA-256 mismatch' }
 
 $yaml = @('default_config:', 'dashboard_card_fixture:')
 if ($Mode -eq 'yaml') {
@@ -47,7 +45,7 @@ try {
 } finally {
     if ((docker ps -a --filter "name=^/$name$" --format '{{.Names}}') -eq $name) {
         docker logs $name 2>&1 | Set-Content -LiteralPath "$stage/home-assistant.log"
-        docker rm -f $name | Out-Null
     }
+    docker rm -f $name | Out-Null
     docker volume rm $name | Out-Null
 }

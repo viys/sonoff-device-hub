@@ -25,7 +25,6 @@ from .registry import Registry, bind_catalog_fetch
 API_VERSION = 1
 CAPABILITIES = ["status", "catalog", "discovery", "diagnostics"]
 DIAGNOSTIC_BYTES = 256 * 1024
-FIRST_WAVE_QUIRK_DIR = "sonoff/tp_wgzba"
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -50,16 +49,29 @@ class Runtime:
         self.blueprints = BlueprintLifecycle(hass, self.registry, version)
         self.cards = DashboardCards(hass)
         self.quirks: QuirkLifecycle | None = None
-        self.reviewed_quirk: ReviewedQuirkBinding | None = None
+        self.reviewed_quirks: dict[str, ReviewedQuirkBinding] = {}
         self.cursor_key = token_bytes(32)
         self._last_counts = None
         self._last_count_event = float("-inf")
 
+    @property
+    def reviewed_quirk(self) -> ReviewedQuirkBinding | None:
+        """Compatibility: sole bound quirk when exactly one device is attached."""
+        if len(self.reviewed_quirks) == 1:
+            return next(iter(self.reviewed_quirks.values()))
+        return None
+
     def attach_reviewed_quirk(self, binding: ReviewedQuirkBinding, *, replace: bool = False) -> None:
         """Expose a reviewed local artifact for this entry without fetching executable code."""
-        if self.reviewed_quirk is not None and not replace:
+        if binding.device_id in self.reviewed_quirks and not replace:
             raise ValueError("quirk_conflict")
-        self.reviewed_quirk = binding
+        self.reviewed_quirks[binding.device_id] = binding
+
+    def binding_for(self, device_id: str | None) -> ReviewedQuirkBinding | None:
+        """Resolve a device-scoped binding, or the sole binding when device_id is omitted."""
+        if device_id is not None:
+            return self.reviewed_quirks.get(device_id)
+        return self.reviewed_quirk
 
     async def async_init_quirks(self) -> None:
         """Load the quirk journal once when ZHA custom quirks are available."""
@@ -83,64 +95,66 @@ class Runtime:
         self.quirks = lifecycle
 
     async def async_bind_reviewed_quirk(self) -> None:
-        """Resolve the first-wave pin and attach it to one matched ZHA device."""
+        """Fetch every catalog quirk and attach each to its compatible ZHA devices."""
         await self.async_init_quirks()
         if self.quirks is None or self.registry.catalog is None:
             return
-        dirs = quirk_dirs_in_catalog(self.registry.catalog.data)
-        quirk_dir = FIRST_WAVE_QUIRK_DIR if FIRST_WAVE_QUIRK_DIR in dirs else None
-        if quirk_dir is None:
-            return
-        try:
-            extension_id, artifact, digest = await fetch_quirk_script(self.source, quirk_dir)
-        except QuirkSourceError as error:
-            self.events.record("quirk_failure", error=str(error) or "artifact_unavailable")
+        dirs = sorted(quirk_dirs_in_catalog(self.registry.catalog.data))
+        if not dirs:
             return
 
         view, _ = await self.async_view()
-        device_ids = [
-            device["id"]
-            for device in view.devices
-            if device["integration"] == "zha"
-            and any(
-                item["id"] == extension_id and item["type"] == "zha_quirk" and item["state"] == "compatible"
-                for item in device["applicable_extensions"]
-            )
-        ]
-        if not device_ids:
-            self.events.record("quirk_failure", error="incompatible_device")
-            return
-        observation = None
-        device_id = None
+        bound: dict[str, ReviewedQuirkBinding] = {}
         observe_error = "compatibility_unknown"
-        for candidate_id in device_ids:
+        any_compatible = False
+        for quirk_dir in dirs:
             try:
-                observation = observe_quirk(self.hass, candidate_id)
-                device_id = candidate_id
-                break
-            except QuirkPreflightError as error:
-                observe_error = str(error) or observe_error
+                extension_id, artifact, digest = await fetch_quirk_script(self.source, quirk_dir)
+            except QuirkSourceError as error:
+                self.events.record("quirk_failure", error=str(error) or "artifact_unavailable")
                 continue
-        if observation is None or device_id is None:
-            self.events.record("quirk_failure", error=observe_error)
+
+            device_ids = [
+                device["id"]
+                for device in view.devices
+                if device["integration"] == "zha"
+                and any(
+                    item["id"] == extension_id and item["type"] == "zha_quirk" and item["state"] == "compatible"
+                    for item in device["applicable_extensions"]
+                )
+            ]
+            if not device_ids:
+                continue
+            any_compatible = True
+            for candidate_id in device_ids:
+                try:
+                    observation = observe_quirk(self.hass, candidate_id)
+                except QuirkPreflightError as error:
+                    observe_error = str(error) or observe_error
+                    continue
+                # Content identity like blueprints: version label is the artifact SHA-256.
+                candidate = ReviewedQuirk(
+                    extension_id,
+                    digest,
+                    1,
+                    digest,
+                    digest,
+                    len(artifact),
+                    artifact,
+                    observation.target,
+                )
+                bound[candidate_id] = ReviewedQuirkBinding(self.quirks, candidate_id, candidate)
+                _LOGGER.debug("Bound reviewed quirk %s to device %s", extension_id, candidate_id)
+
+        if not bound:
+            if any_compatible:
+                self.events.record("quirk_failure", error=observe_error)
+            elif dirs:
+                self.events.record("quirk_failure", error="incompatible_device")
             return
 
-        # Content identity like blueprints: version label is the artifact SHA-256.
-        candidate = ReviewedQuirk(
-            extension_id,
-            digest,
-            1,
-            digest,
-            digest,
-            len(artifact),
-            artifact,
-            observation.target,
-        )
-        self.attach_reviewed_quirk(
-            ReviewedQuirkBinding(self.quirks, device_id, candidate), replace=True,
-        )
+        self.reviewed_quirks = bound
         self.events.record("quirk_bound")
-        _LOGGER.debug("Bound reviewed quirk %s to device %s", extension_id, device_id)
         # HA restart reloads Hub; settle staged install/update/remove without a Verify click.
         if await self.quirks.async_settle_after_restart():
             self.events.record("quirk_transition")
@@ -173,17 +187,15 @@ class Runtime:
             if current is None:
                 return []
             # Resolve authoring defaults into operation metadata after catalog validation.
+            # Digests/tags are not catalog pins — Hub resolves live bytes at install time.
             cards = [
                 {**card, "element": card.get("element", card["id"]),
+                 "asset": card.get("asset", f"{card['id']}.js"),
                  "repository": card.get("repository", self.source.repository),
-                 "source": "git" if "branch" in card else "github_release" if "repository" in card else "extensions",
-                 "ref": self.source.ref, "releases": [
-                    {**release, "asset": card.get("asset", card.get("path", f"{card['id']}.js").rsplit("/", 1)[-1]),
-                     "sequence": sequence,
-                     "tag": release.get("tag") or f"{card['branch']}@{release['commit'][:8]}",
-                     "withdrawn": release.get("withdrawn", False)}
-                    for sequence, release in enumerate(card["releases"], 1)
-                ]}
+                 "source": "github_release" if "repository" in card else "extensions",
+                 "ref": self.source.ref,
+                 "blocked_tags": list(card.get("blocked_tags") or ()),
+                 "blocked_sha256": list(card.get("blocked_sha256") or ())}
                 for card in current.data["dashboard"]
             ]
             if device_id is None:

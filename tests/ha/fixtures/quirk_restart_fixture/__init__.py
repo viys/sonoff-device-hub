@@ -83,7 +83,7 @@ async def async_setup(hass, config):
     def fixture_select(host, connection, msg):
         """Supply the current inert candidate without adding install actions to the fixture."""
         runtime = active_runtime(host)
-        if runtime is None or runtime.reviewed_quirk is not None:
+        if runtime is None or _DEVICE in runtime.reviewed_quirks:
             connection.send_error(msg["id"], "not_ready", "Fixture Hub entry is unavailable")
             return
         runtime.attach_reviewed_quirk(ReviewedQuirkBinding(manager, _DEVICE, candidate(msg["revision"])))

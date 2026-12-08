@@ -80,7 +80,7 @@ try {
   assert.equal((await admin.raw(hub("prepare_quirk"), { action: "install" })).error.code, "quirk_unavailable");
   await admin.send("quirk_restart_fixture/select", { revision: 1 });
   assert.equal((await admin.raw(hub("prepare_quirk"), { action: "install", device_id: "another-device" })).error.code,
-    "invalid_format");
+    "quirk_unavailable");
 
   const user = await account("c3-fixture-user", "system-users");
   try {
