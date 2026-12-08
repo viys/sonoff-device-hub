@@ -2,6 +2,7 @@
 
 import asyncio
 from pathlib import Path
+import re
 from urllib.parse import unquote, urlsplit
 
 from homeassistant.components.http import StaticPathConfig
@@ -17,6 +18,7 @@ from .card_asset import (
 from .const import DOMAIN
 
 _ROUTE_READY = f"{DOMAIN}.card_route"
+_DIGEST = re.compile(r"^[a-f0-9]{64}$")
 
 
 class DashboardCards:
@@ -150,6 +152,36 @@ class DashboardCards:
         await self._save(card_id, settled)
         return settled
 
+    def _card_prefix(self, card_id: str) -> str:
+        """Hub-owned URL namespace for one card id."""
+        return f"{CARD_PREFIX}/{card_id}/"
+
+    def _adopt_hub_resource(self, collection, card: dict) -> dict | None:
+        """Rebuild journal ownership when a Hub card URL still exists in Lovelace."""
+        card_id = card["id"]
+        prefix = self._card_prefix(card_id)
+        for row in collection.async_items():
+            if row.get("type") != "module":
+                continue
+            path = self._path(row["url"])
+            if not path.startswith(prefix):
+                continue
+            parts = path[len(CARD_PREFIX) + 1:].split("/")
+            if len(parts) != 3 or parts[0] != card_id or not _DIGEST.fullmatch(parts[1]):
+                continue
+            release = {
+                "tag": parts[1][:12], "sha256": parts[1], "asset": parts[2],
+                "sequence": 1, "withdrawn": False,
+            }
+            return {
+                "card": {key: card[key] for key in ("id", "title", "element", "author", "repository")
+                         if key in card},
+                "active": {"url": path, "release": release},
+                "resource_id": row.get("id"),
+                "pending": None,
+            }
+        return None
+
     def _describe(
         self, card: dict, item: dict | None, collection, candidate: dict | None = None,
     ) -> dict:
@@ -161,25 +193,29 @@ class DashboardCards:
         )
         known_files = {name for name in (asset,) if name}
         known_paths: set[str] = set()
+        hub_prefix = self._card_prefix(card["id"]) if "id" in card else f"{CARD_PREFIX}/"
         if active:
             known_paths.add(active["url"])
             known_files.add(active["release"]["asset"])
         if candidate:
             known_paths.add(asset_url(card["id"], candidate))
+        # Only non-Hub resources with the same module filename count as foreign.
         external = any(
-            (path := self._path(row["url"])).rsplit("/", 1)[-1] in known_files and path not in known_paths
+            (path := self._path(row["url"])).rsplit("/", 1)[-1] in known_files
+            and path not in known_paths
+            and not path.startswith(hub_prefix)
             for row in collection.async_items()
         )
-        if item is None and known_paths:
-            external |= any(self._path(row["url"]) in known_paths for row in collection.async_items())
         available = candidate is not None and (
             active is None or candidate["sha256"] != active["release"]["sha256"]
         )
         blocked_tags = set(card.get("blocked_tags") or ())
         blocked_digests = set(card.get("blocked_sha256") or ())
+        source = card.get("source") or ("github_release" if card.get("repository") else "extensions")
         return {
             "id": card["id"], "title": card["title"], "element": card.get("element", card["id"]),
-            "author": card["author"], "repository": card.get("repository"),
+            "author": card["author"], "repository": card.get("repository") or "",
+            "source": source,
             "state": ("yaml_pending" if pending else "external" if external else "installed" if active else "available"),
             "installed_tag": active["release"]["tag"] if active else None,
             "candidate_digest": candidate["sha256"] if candidate and available and not external and pending is None else None,
@@ -212,6 +248,11 @@ class DashboardCards:
             result = []
             for card_id, card in by_id.items():
                 item = self.items.get(card_id)
+                if item is None and "id" in card:
+                    orphan = self._adopt_hub_resource(collection, card)
+                    if orphan is not None:
+                        await self._save(card_id, orphan)
+                        item = orphan
                 if item is not None:
                     try:
                         item = await self._settle(card_id, item, collection, storage)

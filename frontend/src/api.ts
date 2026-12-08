@@ -27,6 +27,7 @@ export interface DashboardCard {
   element: string;
   author: string;
   repository: string;
+  source: "extensions" | "github_release";
   state: "available" | "installed" | "external" | "yaml_pending" | "conflict";
   candidate_digest: string | null;
   candidate_tag: string | null;
@@ -121,7 +122,9 @@ export function isDashboardCards(value: unknown): value is { items: DashboardCar
   return record(value) && (value.entity === null || (typeof value.entity === "string" &&
     /^climate\.[a-z0-9_]+$/.test(value.entity))) && Array.isArray(value.items) && value.items.every((item) =>
     record(item) && ["id", "title", "element", "author", "repository"].every((key) => typeof item[key] === "string") &&
+    (item.source === "extensions" || item.source === "github_release") &&
     ["available", "installed", "external", "yaml_pending", "conflict"].includes(String(item.state)) &&
+
     ["candidate_tag", "installed_tag"].every((key) => item[key] === null || typeof item[key] === "string") &&
     (item.candidate_digest === null || (typeof item.candidate_digest === "string" &&
       /^[a-f0-9]{64}$/.test(item.candidate_digest))) &&

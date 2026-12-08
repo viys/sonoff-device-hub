@@ -519,7 +519,7 @@ function ge(e) {
 		"element",
 		"author",
 		"repository"
-	].every((t) => typeof e[t] == "string") && [
+	].every((t) => typeof e[t] == "string") && (e.source === "extensions" || e.source === "github_release") && [
 		"available",
 		"installed",
 		"external",
@@ -1136,10 +1136,14 @@ var Oe = class extends q {
         <div>
           <b>${t.title}</b>
           <div class="card-meta">
-            ${t.installed_tag || t.candidate_tag ? I`<span class="muted">${t.installed_tag ?? t.candidate_tag}</span>` : null}
-            <span class="muted">${e.cardCommunity}</span>
-            <a class="upstream" href=${`https://github.com/${t.repository}`}
-              target="_blank" rel="noopener noreferrer">${e.cardContribute}</a>
+            ${t.source === "github_release" ? I`
+              ${t.installed_tag || t.candidate_tag ? I`<span class="muted">${t.installed_tag ?? t.candidate_tag}</span>` : null}
+              ${t.repository ? I`
+                <span class="muted">${e.cardCommunity}</span>
+                <a class="upstream" href=${`https://github.com/${t.repository}`}
+                  target="_blank" rel="noopener noreferrer">${e.cardContribute}</a>
+              ` : null}
+            ` : null}
           </div>
           ${t.state === "external" ? I`<p>${e.cardExternal}</p>` : null}
           ${t.state === "conflict" ? I`<p>${e.cardConflict}</p>` : null}

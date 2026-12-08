@@ -62,6 +62,58 @@ async def _read_body(response) -> bytes:
     return raw
 
 
+def _tag_from_release_url(url: str, repository: str) -> str:
+    """Best-effort tag from a release download or CDN path; fall back to ``latest``."""
+    match = re.search(rf"/{re.escape(repository)}/releases/download/([^/]+)/", url)
+    if match and _TAG.fullmatch(match.group(1)):
+        return match.group(1)
+    match = re.search(r"/download/([^/]+)/", url)
+    if match and _TAG.fullmatch(match.group(1)):
+        return match.group(1)
+    return "latest"
+
+
+def _github_download_hop(url: str, repository: str, asset: str) -> str | None:
+    """Accept one github.com releases/download hop; return its tag when valid."""
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "github.com" or parsed.query or parsed.fragment:
+        return None
+    prefix = f"/{repository}/releases/download/"
+    if not parsed.path.startswith(prefix):
+        return None
+    parts = parsed.path[len(prefix):].split("/")
+    if len(parts) != 2 or parts[1] != asset or not _TAG.fullmatch(parts[0]):
+        return None
+    return parts[0]
+
+
+async def _fetch_github_release_asset(
+    session: ClientSession, start_url: str, repository: str, asset: str,
+) -> tuple[str, bytes]:
+    """Follow latest→tag and tag→CDN hops, then read bytes from the release CDN."""
+    url = start_url
+    tag: str | None = None
+    for _ in range(3):
+        async with session.get(url, allow_redirects=False) as response:
+            if response.status not in (301, 302, 303, 307, 308):
+                raise CardError("card_download_failed")
+            destination = urljoin(url, response.headers.get("Location", ""))
+            parsed = urlsplit(destination)
+            if parsed.scheme != "https" or parsed.fragment:
+                raise CardError("card_source_invalid")
+            if parsed.netloc == _RELEASE_HOST:
+                if tag is None:
+                    tag = _tag_from_release_url(destination, repository)
+                async with session.get(destination, allow_redirects=False) as body:
+                    return tag or "latest", await _read_body(body)
+            hop_tag = _github_download_hop(destination, repository, asset)
+            if hop_tag is None:
+                raise CardError("card_source_invalid")
+            tag = hop_tag
+            url = destination
+    raise CardError("card_download_failed")
+
+
 async def resolve_candidate(card: dict) -> dict:
     """Download the live tip (upstream latest Release or Extensions branch asset).
 
@@ -89,18 +141,11 @@ async def resolve_candidate(card: dict) -> dict:
                 if len(tag) > 64:
                     tag = tag[:64]
             elif source == "github_release":
-                # Stable GitHub URL that redirects to the current non-draft latest asset.
+                # latest/download → (optional github.com tag URL) → release CDN.
                 url = f"https://github.com/{card['repository']}/releases/latest/download/{asset}"
-                async with session.get(url, allow_redirects=False) as response:
-                    if response.status not in (301, 302, 303, 307, 308):
-                        raise CardError("card_download_failed")
-                    destination = urljoin(url, response.headers.get("Location", ""))
-                    parsed = urlsplit(destination)
-                    if parsed.scheme != "https" or parsed.netloc != _RELEASE_HOST or parsed.fragment:
-                        raise CardError("card_source_invalid")
-                    tag = _tag_from_release_url(destination, card["repository"])
-                async with session.get(destination, allow_redirects=False) as response:
-                    raw = await _read_body(response)
+                tag, raw = await _fetch_github_release_asset(
+                    session, url, card["repository"], asset,
+                )
             else:
                 raise CardError("card_source_invalid")
     except (ClientError, TimeoutError, OSError) as error:
@@ -113,18 +158,6 @@ async def resolve_candidate(card: dict) -> dict:
         "tag": tag, "sha256": digest, "asset": asset, "raw": raw,
         "sequence": 1, "withdrawn": False,
     }
-
-
-def _tag_from_release_url(url: str, repository: str) -> str:
-    """Best-effort tag from a release-assets CDN path; fall back to ``latest``."""
-    # Typical: /github-production-release-asset/... or path containing /download/TAG/
-    match = re.search(r"/download/([^/]+)/", url)
-    if match and _TAG.fullmatch(match.group(1)):
-        return match.group(1)
-    match = re.search(rf"/{re.escape(repository)}/releases/download/([^/]+)/", url)
-    if match and _TAG.fullmatch(match.group(1)):
-        return match.group(1)
-    return "latest"
 
 
 async def fetch_release(card: dict, release: dict) -> bytes:
@@ -149,15 +182,9 @@ async def fetch_release(card: dict, release: dict) -> bytes:
                     f"https://github.com/{card['repository']}/releases/download/"
                     f"{release['tag']}/{asset}"
                 )
-                async with session.get(url, allow_redirects=False) as response:
-                    if response.status not in (301, 302, 303, 307, 308):
-                        return _require_digest(await _read_body(response), release["sha256"])
-                    destination = urljoin(url, response.headers.get("Location", ""))
-                    parsed = urlsplit(destination)
-                    if parsed.scheme != "https" or parsed.netloc != _RELEASE_HOST or parsed.fragment:
-                        raise CardError("card_source_invalid")
-                async with session.get(destination, allow_redirects=False) as response:
-                    raw = await _read_body(response)
+                _, raw = await _fetch_github_release_asset(
+                    session, url, card["repository"], asset,
+                )
             else:
                 raise CardError("card_source_invalid")
     except (ClientError, TimeoutError, OSError) as error:
@@ -174,9 +201,11 @@ def _require_digest(raw: bytes, digest: str) -> bytes:
 def owned_file(root: Path, url: str) -> Path:
     """Resolve a Hub-managed asset URL without following links outside its root."""
     relative = url.removeprefix(f"{CARD_PREFIX}/")
-    target = root / relative
-    resolved = target.resolve()
-    if relative == url or resolved == root or not resolved.is_relative_to(root) or resolved != target:
+    if relative == url or not relative or ".." in Path(relative).parts:
+        raise CardError("card_ownership_conflict")
+    root_resolved = root.resolve()
+    target = (root_resolved / relative).resolve()
+    if target == root_resolved or not target.is_relative_to(root_resolved):
         raise CardError("card_ownership_conflict")
     return target
 
@@ -209,7 +238,12 @@ def write_asset(root: Path, url: str, release: dict, raw: bytes) -> None:
             file.write(raw)
             file.flush()
             os.fsync(file.fileno())
-        os.link(stage, target)
+        try:
+            os.link(stage, target)
+        except OSError:
+            # Windows often disallows hard links; atomic replace still keeps one digest path.
+            os.replace(stage, target)
+            stage = None
     finally:
         if stage is not None:
             stage.unlink(missing_ok=True)

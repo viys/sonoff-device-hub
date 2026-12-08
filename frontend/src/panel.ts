@@ -577,11 +577,15 @@ class DeviceHubPanel extends LitElement {
         <div>
           <b>${card.title}</b>
           <div class="card-meta">
-            ${card.installed_tag || card.candidate_tag ?
-              html`<span class="muted">${card.installed_tag ?? card.candidate_tag}</span>` : null}
-            <span class="muted">${t.cardCommunity}</span>
-            <a class="upstream" href=${`https://github.com/${card.repository}`}
-              target="_blank" rel="noopener noreferrer">${t.cardContribute}</a>
+            ${card.source === "github_release" ? html`
+              ${card.installed_tag || card.candidate_tag ?
+                html`<span class="muted">${card.installed_tag ?? card.candidate_tag}</span>` : null}
+              ${card.repository ? html`
+                <span class="muted">${t.cardCommunity}</span>
+                <a class="upstream" href=${`https://github.com/${card.repository}`}
+                  target="_blank" rel="noopener noreferrer">${t.cardContribute}</a>
+              ` : null}
+            ` : null}
           </div>
           ${card.state === "external" ? html`<p>${t.cardExternal}</p>` : null}
           ${card.state === "conflict" ? html`<p>${t.cardConflict}</p>` : null}

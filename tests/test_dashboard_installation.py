@@ -13,7 +13,9 @@ from homeassistant.components.lovelace.resources import ResourceStorageCollectio
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.sonoff_device_hub.card_asset import CardError, asset_url, fetch_release, resolve_candidate
+from custom_components.sonoff_device_hub.card_asset import (
+    CardError, asset_url, fetch_release, resolve_candidate, write_asset,
+)
 from custom_components.sonoff_device_hub.dashboard_cards import DashboardCards
 
 
@@ -120,6 +122,21 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(CardError, "card_ownership_conflict"):
             await self.cards.async_change(CARD["id"], self.resolve, digest=FIRST["sha256"])
 
+    async def test_orphan_hub_resource_is_reclaimed(self):
+        """Reclaim Hub card URLs after the ownership journal was cleared."""
+        url = f"/sonoff_device_hub_cards/test-card/{FIRST['sha256']}/test-card.js"
+        await self.collection.async_create_item({"res_type": "module", "url": url})
+        await self.hass.async_add_executor_job(write_asset, self.cards.root, url, FIRST, RAW)
+        self.assertEqual(self.cards.items, {})
+        item, = await self.cards.async_list([CARD])
+        self.assertEqual(item["state"], "installed")
+        self.assertTrue(item["owned"])
+        self.assertEqual(item["source"], "github_release")
+        self.assertIn(CARD["id"], self.cards.items)
+        await self.cards.async_change(CARD["id"], AsyncMock(return_value=None), remove=True)
+        self.assertEqual(self.collection.async_items(), [])
+        self.assertEqual(self.cards.items, {})
+
     async def test_resource_edited_by_user_remains_intact(self):
         """An HA resource with a changed URL can no longer be mutated by Hub."""
         await self.cards.async_change(CARD["id"], self.resolve, digest=FIRST["sha256"])
@@ -170,17 +187,25 @@ class DashboardSourceTests(unittest.IsolatedAsyncioTestCase):
                 allow_redirects=False,
             )
 
-            response.status = 302
-            response.headers = {
-                "Location": "https://release-assets.githubusercontent.com/download/v1/test-card.js",
-            }
-            upstream = {**CARD}
-            # First call: latest redirect; second: asset body
+            hop = SimpleNamespace(
+                status=302, content_length=0, headers={
+                    "Location": "https://github.com/owner/test-card/releases/download/v1.0.0/test-card.js",
+                },
+                content=SimpleNamespace(iter_chunked=chunks),
+            )
+            cdn = SimpleNamespace(
+                status=302, content_length=0, headers={
+                    "Location": "https://release-assets.githubusercontent.com/download/v1.0.0/test-card.js",
+                },
+                content=SimpleNamespace(iter_chunked=chunks),
+            )
             body = SimpleNamespace(status=200, content_length=len(RAW), headers={},
                                    content=SimpleNamespace(iter_chunked=chunks))
-            session.get.return_value.__aenter__.side_effect = [response, body]
+            upstream = {**CARD}
+            # latest → github tag URL → CDN → asset body
+            session.get.return_value.__aenter__.side_effect = [hop, cdn, body]
             candidate = await resolve_candidate(upstream)
-            self.assertEqual(candidate["tag"], "v1")
+            self.assertEqual(candidate["tag"], "v1.0.0")
             self.assertEqual(candidate["sha256"], FIRST["sha256"])
 
             session.get.return_value.__aenter__.side_effect = None
@@ -188,8 +213,12 @@ class DashboardSourceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await fetch_release(local, FIRST), RAW)
             with self.assertRaisesRegex(CardError, "card_digest_mismatch"):
                 await fetch_release(local, SECOND)
-            body.status = 302
-            body.headers = {"Location": "https://example.com/test-card.js"}
+            session.get.return_value.__aenter__.side_effect = [
+                SimpleNamespace(
+                    status=302, headers={"Location": "https://example.com/test-card.js"},
+                    content=SimpleNamespace(iter_chunked=chunks),
+                ),
+            ]
             with self.assertRaisesRegex(CardError, "card_source_invalid"):
                 await fetch_release(CARD, FIRST)
             session.get.side_effect = TimeoutError
