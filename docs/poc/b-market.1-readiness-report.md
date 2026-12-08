@@ -1,5 +1,7 @@
 # B-market.1 发布准备报告
 
+> 历史验证记录。下文已退役的脚本可在 Hub 提交 `3a0c0bc0aee52b050d001bde15e86af805cc1add` 和 Extensions 提交 `20ce1170305f27301f5d0d31a48a28cc0b90e201` 中查阅。复现需使用报告对应的固件、镜像与应用版本。现行测试见 [测试说明](../../tests/README.md)。
+
 2026-12-02（Asia/Shanghai）。**BM01–BM03 PASS，公开发布 BLOCKED，BM04–BM08 NOT RUN。**
 
 应用仓库 `origin` 为 `https://github.com/viys/sonoff-device-hub.git`。从干净的工作区执行 `git fetch origin`、`git switch poc/p0-b-local` 和 `git pull --ff-only`，确认基线为 `3eff07ec2ac959d0bbd72e741bb8628554f90cee`。B-local 签收仍有效。工作范围依据 [B-market 开发合同](b-market-development-contract.md)。
@@ -50,7 +52,7 @@ npm.cmd run build
 npm.cmd test
 Pop-Location
 python -m compileall -q scripts custom_components
-node --check tests/ha-local.mjs
+node --check tests/ha/hub-installation.mjs
 git diff --check
 python scripts/package_marketplace.py $v --output build/b-market.1
 python -m zipfile -l "build/b-market.1/$v/sonoff_device_hub.zip"
@@ -62,7 +64,7 @@ Get-FileHash "build/b-market.1/$v/sonoff_device_hub.zip"
 ```powershell
 $root = (Resolve-Path build/b-market.1).Path
 $image = 'docker.io/homeassistant/home-assistant@sha256:c6c1ca9931036bf3a2c4cc088d8db25dfea3b33935a5ecc83c40349462e2f69e'
-Copy-Item hacs.json,tests/marketplace_package.py $root
+Copy-Item hacs.json,tests/legacy/marketplace_release_candidate_checks.py $root
 Copy-Item build/p0-b/sonoff-device-hub-0.1.0-local.zip "$root/b-local-wrapper.zip"
 docker run --rm --network none --pull never --mount "type=bind,source=$root,target=/evidence,readonly" --entrypoint python $image /evidence/marketplace_package.py
 
@@ -76,7 +78,7 @@ docker cp "$root/configuration.yaml" "${name}:/config/configuration.yaml"
 docker cp "$root/package-0.1.0/custom_components" "${name}:/config/"
 docker start $name
 $env:HUB_TEST_PHASE = 'b-market.1'
-node tests/ha-local.mjs
+node tests/ha/hub-installation.mjs
 docker logs $name
 ```
 

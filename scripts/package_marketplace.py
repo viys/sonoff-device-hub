@@ -27,6 +27,7 @@ RUNTIME_FILES = (
     "manifest.json",
     "panel.py",
     "panel_artifact.py",
+    "quirk_config.py",
     "quirk_file.py",
     "quirk_ha.py",
     "quirk_lifecycle.py",

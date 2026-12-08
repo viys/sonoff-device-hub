@@ -34,7 +34,8 @@ _BLUEPRINT_ACTION = probatio.All(str, probatio.Match(r"^(import|remove)\Z"))
 _QUIRK_ACTION = probatio.All(str, probatio.Match(r"^(install|update|remove)\Z"))
 _QUIRK_ERRORS = {
     "compatibility_unknown", "incompatible_device", "invalid_operation", "invalid_plan", "journal_unavailable",
-    "operation_pending", "ownership_conflict", "quirks_not_configured", "recovery_required", "target_changed",
+    "operation_pending", "ownership_conflict", "quirks_not_configured", "quirks_restart_required",
+    "quirks_config_unavailable", "recovery_required", "target_changed",
     "unidentified_quirk", "unreviewed_code", "verification_pending", "version_conflict", "built_in_quirk_conflict",
     "custom_quirk_conflict", "legacy_revision", "no_update",
 }

@@ -21,7 +21,7 @@ class DeviceHubPanel extends LitElement {
     devices: { state: true }, blueprints: { state: true },
     device: { state: true }, deviceMatches: { state: true },
     blueprintStatuses: { state: true },
-    announcement: { state: true }, refreshing: { state: true },
+    announcement: { state: true }, refreshing: { state: true }, menuOpen: { state: true },
     blueprintBusy: { state: true },
     installed: { state: true },
     quirk: { state: true }, quirkPlan: { state: true }, quirkWorking: { state: true }, quirkError: { state: true },
@@ -42,17 +42,76 @@ class DeviceHubPanel extends LitElement {
       line-height: 1.5;
     }
 
-    main { box-sizing: border-box; max-width: 40rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    main {
+      box-sizing: border-box;
+      width: 100%;
+      max-width: min(56rem, 100%);
+      margin-inline: auto;
+      padding: clamp(0.85rem, 2vw, 2rem) clamp(0.85rem, 3vw, 2.5rem);
+    }
     h1, h2, h3, p { margin: 0; }
-    h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; font-weight: 620; }
-    h2 { font-size: 1.15rem; font-weight: 600; }
-    h3 { font-size: 1rem; margin: 1.35rem 0 0.55rem; }
-    header, .actions, .catalog-meta { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
+    h1 { font-size: clamp(1.35rem, 2.2vw + 0.85rem, 2rem); line-height: 1.2; font-weight: 620; }
+    h2 { font-size: clamp(1.05rem, 0.4vw + 1rem, 1.25rem); font-weight: 600; }
+    h3 { font-size: clamp(1.1rem, 0.35vw + 1.05rem, 1.25rem); font-weight: 600; margin: 1.35rem 0 0.55rem; }
+    header, .actions { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
     header { align-items: flex-start; justify-content: space-between; }
+    .brand-text {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.2rem 0.65rem;
+    }
     .actions { align-items: center; }
-    .version, .muted, .catalog-meta, .summary { color: var(--hub-secondary); }
-    .version { display: block; margin-block: 0.25rem; }
+    .version, .muted, .summary { color: var(--hub-secondary); }
+    .version { font-size: 0.95rem; font-weight: 500; }
     .summary { margin-top: 0.35rem; font-size: 0.95rem; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .menu { position: relative; }
+    .menu-toggle {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      border: 0;
+      background: transparent;
+      font-size: 1.35rem;
+      line-height: 1;
+      letter-spacing: 0.05em;
+      color: var(--hub-secondary);
+    }
+    .menu-toggle:hover:not(:disabled) { color: var(--hub-ink); border-color: transparent; }
+    .menu-panel {
+      position: absolute;
+      inset-inline-end: 0;
+      top: calc(100% + 0.25rem);
+      z-index: 2;
+      min-width: 12.5rem;
+      padding: 0.35rem;
+      border: 1px solid var(--hub-edge);
+      border-radius: 0.55rem;
+      background: var(--hub-surface);
+      box-shadow: 0 0.35rem 1rem #0002;
+      display: grid;
+      gap: 0.15rem;
+    }
+    .menu-panel button {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      min-height: 2.5rem;
+    }
+    .menu-panel button:hover:not(:disabled) { background: var(--primary-background-color, #0001); }
 
     button, input {
       font: inherit;
@@ -72,37 +131,36 @@ class DeviceHubPanel extends LitElement {
     button:disabled { opacity: 0.6; cursor: wait; }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--hub-accent); outline-offset: 2px; }
     button.primary {
-      background: var(--hub-ink);
-      color: var(--primary-background-color, #fff);
-      border-color: var(--hub-ink);
+      background: var(--hub-accent);
+      color: var(--text-primary-color, #fff);
+      border-color: var(--hub-accent);
     }
     button.link {
       border: 0;
       background: transparent;
       color: var(--hub-accent);
-      min-height: 2.25rem;
+      font-size: clamp(1.05rem, 0.3vw + 1rem, 1.15rem);
+      font-weight: 550;
+      min-height: 2.5rem;
       padding-inline: 0;
     }
 
-    .catalog {
-      margin-block: 1.2rem;
-      border: 1px solid var(--hub-edge);
-      border-inline-start: 3px solid var(--hub-accent);
-      border-radius: 0.45rem;
-      background: var(--hub-surface);
-      padding: 0.8rem 1rem;
+    .catalog-foot {
+      margin-top: 1.75rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--hub-edge);
+      font-size: 0.9rem;
+      color: var(--hub-secondary);
+      text-align: start;
     }
-    .catalog[data-state=stale], .catalog[data-state=missing] {
-      border-inline-start-color: var(--warning-color, #c47817);
+    .catalog-foot[data-state=stale], .catalog-foot[data-state=missing] {
+      color: var(--warning-color, #c47817);
     }
-    .catalog-meta { margin-top: 0.25rem; font-size: 0.9rem; }
     .notice { min-height: 1.6rem; margin-block: 0.35rem; }
 
     .search { margin-block: 1rem; }
-    .search label { display: block; font-weight: 550; }
     .search input {
       width: 100%;
-      margin-top: 0.3rem;
       min-height: 2.65rem;
       border: 1px solid var(--hub-edge);
       background: var(--hub-surface);
@@ -113,23 +171,66 @@ class DeviceHubPanel extends LitElement {
     .entry, .card {
       width: 100%;
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.35rem 0.75rem;
+      gap: 0.75rem 1rem;
       justify-content: space-between;
-      align-items: flex-start;
-    }
-    .card {
+      align-items: center;
       box-sizing: border-box;
-      padding: 0.9rem 1rem;
+    }
+    .entry { flex-wrap: nowrap; }
+    .card {
+      flex-wrap: wrap;
+      align-items: flex-start;
+      padding: clamp(0.8rem, 1.5vw, 1.05rem) clamp(0.85rem, 1.8vw, 1.15rem);
       border: 1px solid var(--hub-edge);
       border-radius: 0.6rem;
       background: var(--hub-surface);
     }
-    .entry b, .card b { display: block; }
-    .entry span, .card, dd { min-width: 0; overflow-wrap: anywhere; }
+    .card > div:first-child { flex: 1 1 12rem; min-width: 0; }
+    .entry-body { flex: 1 1 auto; min-width: 0; }
+    .entry-body b, .card b { display: block; }
+    .entry-body .muted {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .entry-chevron { flex: 0 0 auto; color: var(--hub-secondary); line-height: 1; }
+    .card, dd { min-width: 0; overflow-wrap: anywhere; }
     .update { color: var(--hub-accent); font-style: normal; }
     .fixture { font-size: 0.85rem; color: var(--hub-secondary); margin-top: 0.25rem; }
-    .card .actions { margin-top: 0.65rem; width: 100%; justify-content: flex-end; }
+    .card .actions {
+      margin-top: 0.65rem;
+      width: 100%;
+      justify-content: flex-end;
+      flex: 1 1 auto;
+    }
+    .device-hero { margin-top: 0.75rem; }
+
+    @media (min-width: 48rem) {
+      .card {
+        flex-wrap: nowrap;
+        align-items: center;
+      }
+      .card .actions {
+        margin-top: 0;
+        width: auto;
+        flex: 0 0 auto;
+        justify-content: flex-end;
+      }
+      .entries {
+        display: grid;
+        gap: 0.55rem;
+      }
+      .entries li { margin: 0; }
+    }
+
+    @media (max-width: 30rem) {
+      .brand-text { gap: 0.1rem 0.45rem; }
+      .version { font-size: 0.9rem; }
+      .catalog-foot { font-size: 0.85rem; }
+      .menu-toggle { min-width: 2.5rem; min-height: 2.5rem; }
+    }
+
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
   `;
 
@@ -146,6 +247,7 @@ class DeviceHubPanel extends LitElement {
   declare private blueprintStatuses: Record<string, BlueprintLifecycleStatus>;
   declare private announcement?: Label;
   declare private refreshing: boolean;
+  declare private menuOpen: boolean;
   declare private blueprintBusy: boolean;
   declare private installed: InstalledBlueprint[];
   declare private quirk?: QuirkStatus;
@@ -169,6 +271,7 @@ class DeviceHubPanel extends LitElement {
     this.deviceMatches = [];
     this.blueprintStatuses = {};
     this.refreshing = false;
+    this.menuOpen = false;
     this.blueprintBusy = false;
     this.installed = [];
     this.quirkWorking = false;
@@ -276,6 +379,7 @@ class DeviceHubPanel extends LitElement {
   /** Refresh the cached catalog, then read the verified browse state again. */
   private refresh = async () => {
     if (!this.hass || this.refreshing) return;
+    this.menuOpen = false;
     const sequence = this.sequence;
     const marker = ++this.refreshMarker;
     this.refreshing = true;
@@ -296,6 +400,7 @@ class DeviceHubPanel extends LitElement {
   /** Request only the Hub's authenticated diagnostics, with a local Blob download. */
   private download = async () => {
     if (!this.hass) return;
+    this.menuOpen = false;
     try {
       const response = await this.hass.fetchWithAuth("/api/sonoff_device_hub/diagnostics");
       if (!response.ok) throw new Error("download");
@@ -394,6 +499,8 @@ class DeviceHubPanel extends LitElement {
         this.quirkPlan = undefined;
         const code = errorCode(error);
         this.quirkError = code === "custom_quirk_conflict" || code === "built_in_quirk_conflict" ? "quirkConflict" :
+          code === "quirks_restart_required" ? "quirkRestartRequired" :
+          code === "quirks_config_unavailable" ? "quirkConfigUnavailable" :
           "quirkFailed";
       }
     } finally {
@@ -456,18 +563,19 @@ class DeviceHubPanel extends LitElement {
     const canStage = item.state === "idle" && !plan;
     const present = !!item.installed_version;
     const titles = { install: t.quirkInstall, update: t.quirkUpdate, remove: t.quirkRemove };
+    const message = this.quirkError ? t[this.quirkError] :
+      item.state === "recovery_required" ? t.quirkRecovery :
+      item.state === "busy" ? t.quirkBusy :
+      item.legacy_installed ? t.quirkLegacy : "";
     return html`
       <section aria-label=${t.quirks}>
         <h3>${t.quirks}</h3>
         <div class="card">
           <span>
-            <b>${item.extension_id}</b>
-            <span class="muted">${present ? t.quirkInstalled : t.quirkNotInstalled}</span>
-            ${item.update_available ? html`<div class="update">${t.updateAvailable}</div>` : null}
+            <b>${present ? t.quirkInstalled : t.quirkNotInstalled}</b>
+            ${item.update_available ? html`<span class="muted update">${t.updateAvailable}</span>` : null}
+            ${message ? html`<p role="status" class="notice">${message}</p>` : null}
           </span>
-          <p role="status" class="notice">${this.quirkError ? t[this.quirkError] :
-            item.state === "recovery_required" ? t.quirkRecovery : item.state === "busy" ? t.quirkBusy :
-            item.legacy_installed ? t.quirkLegacy : ""}</p>
           <div class="actions">
             ${canStage && !present ?
               html`<button class="primary" ?disabled=${this.quirkWorking}
@@ -500,12 +608,12 @@ class DeviceHubPanel extends LitElement {
     if (!device) return null;
     return html`
       <button class="link" @click=${() => this.backToList()}>← ${t.backToDevices}</button>
-      <header style="margin-top: 0.75rem">
+      <div class="card device-hero">
         <div>
           <h2>${device.name}</h2>
           <p class="muted">${device.model ?? t.unknown} · ${device.integration.toUpperCase()}</p>
         </div>
-      </header>
+      </div>
       ${this.detailLoading ? html`<p class="muted">${t.loading}</p>` : html`
         ${this.renderBlueprints()}
         ${this.renderQuirkSection()}
@@ -523,23 +631,23 @@ class DeviceHubPanel extends LitElement {
       [item.name, item.model ?? ""].some((text) => text.toLowerCase().includes(term)));
     const updates = this.devices.filter((item) => item.update_available).length;
     return html`
-      <h1>${t.devices}</h1>
+      <h2>${t.devices}</h2>
       <p class="summary">${this.devices.length} ${t.deviceSummary}${updates ?
-        html` · ${updates} ${t.updatesSummary}` : null}</p>
+        html` · <span class="update">${updates} ${t.updatesSummary}</span>` : null}</p>
       <div class="search">
-        <label for="query">${t.deviceSearch}</label>
+        <label class="sr-only" for="query">${t.deviceSearch}</label>
         <input id="query" type="search" .value=${this.query} placeholder=${t.deviceSearch}
           @input=${(event: InputEvent) => { this.query = (event.target as HTMLInputElement).value; }}>
       </div>
       ${deviceRows.length ? html`<ul class="entries">${deviceRows.map((item) => html`
         <li><button class="entry card" @click=${() => this.openDevice(item)}>
-          <span>
+          <span class="entry-body">
             <b>${item.name}</b>
             <span class="muted">${item.model ?? t.unknown} · ${item.integration.toUpperCase()}</span>
-            <span class="muted">${item.compatible_count} ${t.extensionCount}</span>
-            ${item.update_available ? html`<div class="update">· ${t.updateAvailable}</div>` : null}
+            <span class="muted">${item.compatible_count} ${t.extensionCount}${item.update_available ?
+              html` · <span class="update">${t.updateAvailable}</span>` : null}</span>
           </span>
-          <span aria-hidden="true">›</span>
+          <span class="entry-chevron" aria-hidden="true">›</span>
         </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noDevices}</p>`}
     `;
   }
@@ -551,12 +659,26 @@ class DeviceHubPanel extends LitElement {
     return html`
       <main>
         <header>
-          <div><h1>${t.title}</h1>${this.hub && this.show === "ready" ?
-            html`<span class="version">${this.hub.app_version}</span>` : null}</div>
-          ${this.show === "ready" ? html`<div class="actions">
-            <button ?disabled=${this.refreshing} @click=${this.refresh}>${t.refresh}</button>
-            <button @click=${this.download}>${t.download}</button>
-          </div>` : null}
+          <div class="brand-text">
+            <h1>${t.title}</h1>
+            ${this.hub && this.show === "ready" ?
+              html`<span class="version">v${this.hub.app_version}</span>` : null}
+          </div>
+          ${this.show === "ready" ? html`
+            <div class="menu">
+              <button class="menu-toggle" type="button" aria-haspopup="menu"
+                aria-expanded=${this.menuOpen ? "true" : "false"}
+                aria-label=${t.moreActions}
+                @click=${() => { this.menuOpen = !this.menuOpen; }}>⋮</button>
+              ${this.menuOpen ? html`
+                <div class="menu-panel" role="menu">
+                  <button role="menuitem" type="button" ?disabled=${this.refreshing}
+                    @click=${this.refresh}>${t.refresh}</button>
+                  <button role="menuitem" type="button" @click=${this.download}>${t.download}</button>
+                </div>
+              ` : null}
+            </div>
+          ` : null}
         </header>
         <div role="status" class="notice">
           ${this.show !== "ready" ? t[this.show] :
@@ -564,16 +686,13 @@ class DeviceHubPanel extends LitElement {
         </div>
         ${this.show === "error" ? html`<button @click=${this.load}>${t.retry}</button>` : null}
         ${this.show === "ready" && catalog ? html`
-          <section class="catalog" data-state=${catalog.freshness} aria-live="polite">
-            <strong>${t[catalog.freshness]}</strong>
-            ${catalog.safe_error ? html`<p>${t.freshnessError}</p>` : null}
-            <div class="catalog-meta">
-              <span>${t.lastChecked} ${this.date(catalog.last_checked_at)}</span>
-              ${catalog.revision !== null ? html`<span>${t.revision} ${catalog.revision}</span>` : null}
-            </div>
-            ${this.blueprints.some((item) => item.test_only) ? html`<div class="fixture">${t.synthetic}</div>` : null}
-          </section>
           ${this.page === "detail" ? this.renderDetail() : this.renderList()}
+          <footer class="catalog-foot" data-state=${catalog.freshness} aria-live="polite">
+            ${t[catalog.freshness]}
+            ${catalog.last_checked_at ? html` · ${this.date(catalog.last_checked_at)}` : null}
+            ${catalog.safe_error ? html` · ${t.freshnessError}` : null}
+            ${this.blueprints.some((item) => item.test_only) ? html` · ${t.synthetic}` : null}
+          </footer>
         ` : null}
       </main>
     `;

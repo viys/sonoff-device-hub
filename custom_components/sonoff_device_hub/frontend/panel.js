@@ -636,6 +636,8 @@ var we = {
 	quirkBusy: "A different administrator or Quirk has a pending change.",
 	quirkFailed: "The Quirk operation could not be completed.",
 	quirkConflict: "A custom ZHA quirk already matches this device. Remove it from the custom quirks folder, then retry.",
+	quirkRestartRequired: "Custom quirks path was added to configuration.yaml. Restart Home Assistant, then Install again.",
+	quirkConfigUnavailable: "Could not update configuration.yaml for ZHA custom quirks. Add custom_quirks_path under zha manually.",
 	quirkNotInstalled: "Not installed",
 	quirkInstalled: "Installed",
 	quirkLegacy: "This older installation can be uninstalled.",
@@ -643,6 +645,7 @@ var we = {
 	reconnecting: "Reconnecting to Home Assistant…",
 	error: "Unable to load Device Hub data.",
 	retry: "Retry",
+	moreActions: "More actions",
 	download: "Download diagnostics",
 	downloadError: "Unable to download diagnostics.",
 	refresh: "Refresh catalog",
@@ -696,6 +699,7 @@ var De = class extends q {
 		blueprintStatuses: { state: !0 },
 		announcement: { state: !0 },
 		refreshing: { state: !0 },
+		menuOpen: { state: !0 },
 		blueprintBusy: { state: !0 },
 		installed: { state: !0 },
 		quirk: { state: !0 },
@@ -718,17 +722,76 @@ var De = class extends q {
       line-height: 1.5;
     }
 
-    main { box-sizing: border-box; max-width: 40rem; margin: auto; padding: clamp(1rem, 3vw, 2.5rem); }
+    main {
+      box-sizing: border-box;
+      width: 100%;
+      max-width: min(56rem, 100%);
+      margin-inline: auto;
+      padding: clamp(0.85rem, 2vw, 2rem) clamp(0.85rem, 3vw, 2.5rem);
+    }
     h1, h2, h3, p { margin: 0; }
-    h1 { font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.2; font-weight: 620; }
-    h2 { font-size: 1.15rem; font-weight: 600; }
-    h3 { font-size: 1rem; margin: 1.35rem 0 0.55rem; }
-    header, .actions, .catalog-meta { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
+    h1 { font-size: clamp(1.35rem, 2.2vw + 0.85rem, 2rem); line-height: 1.2; font-weight: 620; }
+    h2 { font-size: clamp(1.05rem, 0.4vw + 1rem, 1.25rem); font-weight: 600; }
+    h3 { font-size: clamp(1.1rem, 0.35vw + 1.05rem, 1.25rem); font-weight: 600; margin: 1.35rem 0 0.55rem; }
+    header, .actions { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
     header { align-items: flex-start; justify-content: space-between; }
+    .brand-text {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.2rem 0.65rem;
+    }
     .actions { align-items: center; }
-    .version, .muted, .catalog-meta, .summary { color: var(--hub-secondary); }
-    .version { display: block; margin-block: 0.25rem; }
+    .version, .muted, .summary { color: var(--hub-secondary); }
+    .version { font-size: 0.95rem; font-weight: 500; }
     .summary { margin-top: 0.35rem; font-size: 0.95rem; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    .menu { position: relative; }
+    .menu-toggle {
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      padding: 0;
+      display: grid;
+      place-items: center;
+      border: 0;
+      background: transparent;
+      font-size: 1.35rem;
+      line-height: 1;
+      letter-spacing: 0.05em;
+      color: var(--hub-secondary);
+    }
+    .menu-toggle:hover:not(:disabled) { color: var(--hub-ink); border-color: transparent; }
+    .menu-panel {
+      position: absolute;
+      inset-inline-end: 0;
+      top: calc(100% + 0.25rem);
+      z-index: 2;
+      min-width: 12.5rem;
+      padding: 0.35rem;
+      border: 1px solid var(--hub-edge);
+      border-radius: 0.55rem;
+      background: var(--hub-surface);
+      box-shadow: 0 0.35rem 1rem #0002;
+      display: grid;
+      gap: 0.15rem;
+    }
+    .menu-panel button {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      min-height: 2.5rem;
+    }
+    .menu-panel button:hover:not(:disabled) { background: var(--primary-background-color, #0001); }
 
     button, input {
       font: inherit;
@@ -748,37 +811,36 @@ var De = class extends q {
     button:disabled { opacity: 0.6; cursor: wait; }
     button:focus-visible, input:focus-visible { outline: 2px solid var(--hub-accent); outline-offset: 2px; }
     button.primary {
-      background: var(--hub-ink);
-      color: var(--primary-background-color, #fff);
-      border-color: var(--hub-ink);
+      background: var(--hub-accent);
+      color: var(--text-primary-color, #fff);
+      border-color: var(--hub-accent);
     }
     button.link {
       border: 0;
       background: transparent;
       color: var(--hub-accent);
-      min-height: 2.25rem;
+      font-size: clamp(1.05rem, 0.3vw + 1rem, 1.15rem);
+      font-weight: 550;
+      min-height: 2.5rem;
       padding-inline: 0;
     }
 
-    .catalog {
-      margin-block: 1.2rem;
-      border: 1px solid var(--hub-edge);
-      border-inline-start: 3px solid var(--hub-accent);
-      border-radius: 0.45rem;
-      background: var(--hub-surface);
-      padding: 0.8rem 1rem;
+    .catalog-foot {
+      margin-top: 1.75rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--hub-edge);
+      font-size: 0.9rem;
+      color: var(--hub-secondary);
+      text-align: start;
     }
-    .catalog[data-state=stale], .catalog[data-state=missing] {
-      border-inline-start-color: var(--warning-color, #c47817);
+    .catalog-foot[data-state=stale], .catalog-foot[data-state=missing] {
+      color: var(--warning-color, #c47817);
     }
-    .catalog-meta { margin-top: 0.25rem; font-size: 0.9rem; }
     .notice { min-height: 1.6rem; margin-block: 0.35rem; }
 
     .search { margin-block: 1rem; }
-    .search label { display: block; font-weight: 550; }
     .search input {
       width: 100%;
-      margin-top: 0.3rem;
       min-height: 2.65rem;
       border: 1px solid var(--hub-edge);
       background: var(--hub-surface);
@@ -789,23 +851,66 @@ var De = class extends q {
     .entry, .card {
       width: 100%;
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.35rem 0.75rem;
+      gap: 0.75rem 1rem;
       justify-content: space-between;
-      align-items: flex-start;
-    }
-    .card {
+      align-items: center;
       box-sizing: border-box;
-      padding: 0.9rem 1rem;
+    }
+    .entry { flex-wrap: nowrap; }
+    .card {
+      flex-wrap: wrap;
+      align-items: flex-start;
+      padding: clamp(0.8rem, 1.5vw, 1.05rem) clamp(0.85rem, 1.8vw, 1.15rem);
       border: 1px solid var(--hub-edge);
       border-radius: 0.6rem;
       background: var(--hub-surface);
     }
-    .entry b, .card b { display: block; }
-    .entry span, .card, dd { min-width: 0; overflow-wrap: anywhere; }
+    .card > div:first-child { flex: 1 1 12rem; min-width: 0; }
+    .entry-body { flex: 1 1 auto; min-width: 0; }
+    .entry-body b, .card b { display: block; }
+    .entry-body .muted {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .entry-chevron { flex: 0 0 auto; color: var(--hub-secondary); line-height: 1; }
+    .card, dd { min-width: 0; overflow-wrap: anywhere; }
     .update { color: var(--hub-accent); font-style: normal; }
     .fixture { font-size: 0.85rem; color: var(--hub-secondary); margin-top: 0.25rem; }
-    .card .actions { margin-top: 0.65rem; width: 100%; justify-content: flex-end; }
+    .card .actions {
+      margin-top: 0.65rem;
+      width: 100%;
+      justify-content: flex-end;
+      flex: 1 1 auto;
+    }
+    .device-hero { margin-top: 0.75rem; }
+
+    @media (min-width: 48rem) {
+      .card {
+        flex-wrap: nowrap;
+        align-items: center;
+      }
+      .card .actions {
+        margin-top: 0;
+        width: auto;
+        flex: 0 0 auto;
+        justify-content: flex-end;
+      }
+      .entries {
+        display: grid;
+        gap: 0.55rem;
+      }
+      .entries li { margin: 0; }
+    }
+
+    @media (max-width: 30rem) {
+      .brand-text { gap: 0.1rem 0.45rem; }
+      .version { font-size: 0.9rem; }
+      .catalog-foot { font-size: 0.85rem; }
+      .menu-toggle { min-width: 2.5rem; min-height: 2.5rem; }
+    }
+
     @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
   `;
 	connection;
@@ -813,7 +918,7 @@ var De = class extends q {
 	selection = 0;
 	refreshMarker = 0;
 	constructor() {
-		super(), this.show = "loading", this.page = "list", this.query = "", this.devices = [], this.blueprints = [], this.deviceMatches = [], this.blueprintStatuses = {}, this.refreshing = !1, this.blueprintBusy = !1, this.installed = [], this.quirkWorking = !1, this.detailLoading = !1;
+		super(), this.show = "loading", this.page = "list", this.query = "", this.devices = [], this.blueprints = [], this.deviceMatches = [], this.blueprintStatuses = {}, this.refreshing = !1, this.menuOpen = !1, this.blueprintBusy = !1, this.installed = [], this.quirkWorking = !1, this.detailLoading = !1;
 	}
 	connectedCallback() {
 		super.connectedCallback(), this.syncConnection();
@@ -868,6 +973,7 @@ var De = class extends q {
 	};
 	refresh = async () => {
 		if (!this.hass || this.refreshing) return;
+		this.menuOpen = !1;
 		let e = this.sequence, t = ++this.refreshMarker;
 		this.refreshing = !0, this.announcement = void 0;
 		try {
@@ -881,15 +987,18 @@ var De = class extends q {
 		}
 	};
 	download = async () => {
-		if (this.hass) try {
-			let e = await this.hass.fetchWithAuth("/api/sonoff_device_hub/diagnostics");
-			if (!e.ok) throw Error("download");
-			let t = await e.blob();
-			if (t.size > 262144 || !t.type.includes("application/json")) throw Error("format");
-			let n = /filename="(sonoff-device-hub-diagnostics-[0-9]{8}T[0-9]{6}Z\.json)"/.exec(e.headers.get("Content-Disposition") || "")?.[1], r = URL.createObjectURL(t), i = document.createElement("a");
-			i.href = r, i.download = n || "sonoff-device-hub-diagnostics.json", i.click(), setTimeout(() => URL.revokeObjectURL(r), 0);
-		} catch {
-			this.announcement = "downloadError";
+		if (this.hass) {
+			this.menuOpen = !1;
+			try {
+				let e = await this.hass.fetchWithAuth("/api/sonoff_device_hub/diagnostics");
+				if (!e.ok) throw Error("download");
+				let t = await e.blob();
+				if (t.size > 262144 || !t.type.includes("application/json")) throw Error("format");
+				let n = /filename="(sonoff-device-hub-diagnostics-[0-9]{8}T[0-9]{6}Z\.json)"/.exec(e.headers.get("Content-Disposition") || "")?.[1], r = URL.createObjectURL(t), i = document.createElement("a");
+				i.href = r, i.download = n || "sonoff-device-hub-diagnostics.json", i.click(), setTimeout(() => URL.revokeObjectURL(r), 0);
+			} catch {
+				this.announcement = "downloadError";
+			}
 		}
 	};
 	backToList() {
@@ -937,7 +1046,7 @@ var De = class extends q {
 				if (t === this.selection) {
 					this.quirkPlan = void 0;
 					let t = Z(e);
-					this.quirkError = t === "custom_quirk_conflict" || t === "built_in_quirk_conflict" ? "quirkConflict" : "quirkFailed";
+					this.quirkError = t === "custom_quirk_conflict" || t === "built_in_quirk_conflict" ? "quirkConflict" : t === "quirks_restart_required" ? "quirkRestartRequired" : t === "quirks_config_unavailable" ? "quirkConfigUnavailable" : "quirkFailed";
 				}
 			} finally {
 				t === this.selection && (this.quirkWorking = !1);
@@ -988,17 +1097,16 @@ var De = class extends q {
 			install: t.quirkInstall,
 			update: t.quirkUpdate,
 			remove: t.quirkRemove
-		};
+		}, o = this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : "";
 		return I`
       <section aria-label=${t.quirks}>
         <h3>${t.quirks}</h3>
         <div class="card">
           <span>
-            <b>${e.extension_id}</b>
-            <span class="muted">${i ? t.quirkInstalled : t.quirkNotInstalled}</span>
-            ${e.update_available ? I`<div class="update">${t.updateAvailable}</div>` : null}
+            <b>${i ? t.quirkInstalled : t.quirkNotInstalled}</b>
+            ${e.update_available ? I`<span class="muted update">${t.updateAvailable}</span>` : null}
+            ${o ? I`<p role="status" class="notice">${o}</p>` : null}
           </span>
-          <p role="status" class="notice">${this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : ""}</p>
           <div class="actions">
             ${r && !i ? I`<button class="primary" ?disabled=${this.quirkWorking}
                 @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
@@ -1026,12 +1134,12 @@ var De = class extends q {
 		let e = this.text, t = this.device;
 		return t ? I`
       <button class="link" @click=${() => this.backToList()}>← ${e.backToDevices}</button>
-      <header style="margin-top: 0.75rem">
+      <div class="card device-hero">
         <div>
           <h2>${t.name}</h2>
           <p class="muted">${t.model ?? e.unknown} · ${t.integration.toUpperCase()}</p>
         </div>
-      </header>
+      </div>
       ${this.detailLoading ? I`<p class="muted">${e.loading}</p>` : I`
         ${this.renderBlueprints()}
         ${this.renderQuirkSection()}
@@ -1042,10 +1150,10 @@ var De = class extends q {
 	renderList() {
 		let e = this.text, t = this.query.trim().toLowerCase(), n = this.devices.filter((e) => [e.name, e.model ?? ""].some((e) => e.toLowerCase().includes(t))), r = this.devices.filter((e) => e.update_available).length;
 		return I`
-      <h1>${e.devices}</h1>
-      <p class="summary">${this.devices.length} ${e.deviceSummary}${r ? I` · ${r} ${e.updatesSummary}` : null}</p>
+      <h2>${e.devices}</h2>
+      <p class="summary">${this.devices.length} ${e.deviceSummary}${r ? I` · <span class="update">${r} ${e.updatesSummary}</span>` : null}</p>
       <div class="search">
-        <label for="query">${e.deviceSearch}</label>
+        <label class="sr-only" for="query">${e.deviceSearch}</label>
         <input id="query" type="search" .value=${this.query} placeholder=${e.deviceSearch}
           @input=${(e) => {
 			this.query = e.target.value;
@@ -1053,13 +1161,12 @@ var De = class extends q {
       </div>
       ${n.length ? I`<ul class="entries">${n.map((t) => I`
         <li><button class="entry card" @click=${() => this.openDevice(t)}>
-          <span>
+          <span class="entry-body">
             <b>${t.name}</b>
             <span class="muted">${t.model ?? e.unknown} · ${t.integration.toUpperCase()}</span>
-            <span class="muted">${t.compatible_count} ${e.extensionCount}</span>
-            ${t.update_available ? I`<div class="update">· ${e.updateAvailable}</div>` : null}
+            <span class="muted">${t.compatible_count} ${e.extensionCount}${t.update_available ? I` · <span class="update">${e.updateAvailable}</span>` : null}</span>
           </span>
-          <span aria-hidden="true">›</span>
+          <span class="entry-chevron" aria-hidden="true">›</span>
         </button></li>`)}</ul>` : I`<p>${t ? e.noSearch : e.noDevices}</p>`}
     `;
 	}
@@ -1068,27 +1175,40 @@ var De = class extends q {
 		return I`
       <main>
         <header>
-          <div><h1>${e.title}</h1>${this.hub && this.show === "ready" ? I`<span class="version">${this.hub.app_version}</span>` : null}</div>
-          ${this.show === "ready" ? I`<div class="actions">
-            <button ?disabled=${this.refreshing} @click=${this.refresh}>${e.refresh}</button>
-            <button @click=${this.download}>${e.download}</button>
-          </div>` : null}
+          <div class="brand-text">
+            <h1>${e.title}</h1>
+            ${this.hub && this.show === "ready" ? I`<span class="version">v${this.hub.app_version}</span>` : null}
+          </div>
+          ${this.show === "ready" ? I`
+            <div class="menu">
+              <button class="menu-toggle" type="button" aria-haspopup="menu"
+                aria-expanded=${this.menuOpen ? "true" : "false"}
+                aria-label=${e.moreActions}
+                @click=${() => {
+			this.menuOpen = !this.menuOpen;
+		}}>⋮</button>
+              ${this.menuOpen ? I`
+                <div class="menu-panel" role="menu">
+                  <button role="menuitem" type="button" ?disabled=${this.refreshing}
+                    @click=${this.refresh}>${e.refresh}</button>
+                  <button role="menuitem" type="button" @click=${this.download}>${e.download}</button>
+                </div>
+              ` : null}
+            </div>
+          ` : null}
         </header>
         <div role="status" class="notice">
           ${this.show === "ready" ? this.refreshing ? e.refreshing : this.announcement ? e[this.announcement] : "" : e[this.show]}
         </div>
         ${this.show === "error" ? I`<button @click=${this.load}>${e.retry}</button>` : null}
         ${this.show === "ready" && t ? I`
-          <section class="catalog" data-state=${t.freshness} aria-live="polite">
-            <strong>${e[t.freshness]}</strong>
-            ${t.safe_error ? I`<p>${e.freshnessError}</p>` : null}
-            <div class="catalog-meta">
-              <span>${e.lastChecked} ${this.date(t.last_checked_at)}</span>
-              ${t.revision === null ? null : I`<span>${e.revision} ${t.revision}</span>`}
-            </div>
-            ${this.blueprints.some((e) => e.test_only) ? I`<div class="fixture">${e.synthetic}</div>` : null}
-          </section>
           ${this.page === "detail" ? this.renderDetail() : this.renderList()}
+          <footer class="catalog-foot" data-state=${t.freshness} aria-live="polite">
+            ${e[t.freshness]}
+            ${t.last_checked_at ? I` · ${this.date(t.last_checked_at)}` : null}
+            ${t.safe_error ? I` · ${e.freshnessError}` : null}
+            ${this.blueprints.some((e) => e.test_only) ? I` · ${e.synthetic}` : null}
+          </footer>
         ` : null}
       </main>
     `;

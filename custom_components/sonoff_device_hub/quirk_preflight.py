@@ -57,13 +57,24 @@ def check_zha_versions() -> None:
         raise QuirkPreflightError("unsupported_zha_version") from None
 
 
-def configured_directory(value: str | None) -> Path:
-    """Use the operator-configured existing directory without following links."""
+def quirk_directory_path(value: str | None) -> Path:
+    """Validate an absolute configured path; existence is optional at bind time."""
     if not value:
         raise QuirkPreflightError("quirks_not_configured")
     directory = Path(value)
     if not directory.is_absolute() or ".." in directory.parts:
         raise QuirkPreflightError("quirks_not_configured")
+    try:
+        if directory.exists() and (not directory.is_dir() or directory.resolve(strict=True) != directory):
+            raise QuirkPreflightError("quirks_not_configured")
+    except OSError:
+        raise QuirkPreflightError("quirks_not_configured") from None
+    return directory
+
+
+def configured_directory(value: str | None) -> Path:
+    """Use the operator-configured existing directory without following links."""
+    directory = quirk_directory_path(value)
     try:
         if not directory.is_dir() or directory.resolve(strict=True) != directory:
             raise QuirkPreflightError("quirks_not_configured")

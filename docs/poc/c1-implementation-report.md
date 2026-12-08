@@ -1,5 +1,7 @@
 # SONOFF Device Hub P0-C1 实施报告
 
+> 历史验证记录。下文已退役的脚本可在 Hub 提交 `3a0c0bc0aee52b050d001bde15e86af805cc1add` 和 Extensions 提交 `20ce1170305f27301f5d0d31a48a28cc0b90e201` 中查阅。复现需使用报告对应的固件、镜像与应用版本。现行测试见 [测试说明](../../tests/README.md)。
+
 依据 [C1 开发合同](c1-development-contract.md)、[Registry Schema](../architecture/c1-registry-schema.md)、[C1 界面和 API](../architecture/c1-ui.md) 与 [诊断规范](../architecture/diagnostics.md)，实现 SONOFF 设备只读发现、蓝图元数据浏览和 Hub 诊断。应用与扩展仍分别维护，目录刷新和扩展版本发现独立于应用发布。C1 产品界面仅提供英文，通过同一份类型化文案表读取 HA locale，未支持的 locale 回退到英文。
 
 ## 基线和产物
@@ -28,10 +30,10 @@
 ## 验证方式
 
 - Git 检查使用 `git status --short --branch`、`git fetch origin`、`git pull --ff-only` 和 `git merge-base --is-ancestor <指定提交> HEAD`。
-- 在固定 HA 镜像中以 `--network none` 和只读工作区运行 `python /workspace/sonoff-device-hub-extensions/tests/fixtures/registry/generate.py --check`、`python /workspace/sonoff-device-hub-extensions/tests/fixtures/registry/verify.py --application /workspace/sonoff-device-hub` 和 `python /workspace/sonoff-device-hub/tests/c1_units.py`。Python 入口的 `PYTHONPATH` 为 `/workspace/sonoff-device-hub`。[Python 与固定夹具日志](../../build/p0-c1/python-checks.log)
+- 在固定 HA 镜像中以 `--network none` 和只读工作区运行 `python /workspace/sonoff-device-hub-extensions/tests/fixtures/registry/generate.py --check`、`python /workspace/sonoff-device-hub-extensions/tests/fixtures/registry/verify.py --application /workspace/sonoff-device-hub` 和 `python /workspace/sonoff-device-hub/tests/legacy/catalog_snapshot_checks.py`。Python 入口的 `PYTHONPATH` 为 `/workspace/sonoff-device-hub`。[Python 与固定夹具日志](../../build/p0-c1/python-checks.log)
 - 从应用的 `frontend` 目录运行 `npm.cmd run typecheck`、`npm.cmd run lint`、`npm.cmd run build` 和 `npm.cmd test`。[前端检查日志](../../build/p0-c1/frontend-checks.log)
-- 从应用根目录运行 `python scripts/package_marketplace.py 0.1.1 --output build/p0-c1/package`，验证 ZIP 清单、许可证、CRC、归档字节和 SHA-256。把 ZIP 解压到一次性容器配置卷的 `custom_components/sonoff_device_hub`，单独添加 `tests/c1_fixture` 与 v1、v2、malformed 测试目录文件。[打包日志](../../build/p0-c1/package.log) · [本地 ZIP 摘要](../../build/p0-c1/package/0.1.1/SHA256SUMS.txt)
-- 独立 HA 使用容器和命名卷 `sonoff-hub-c1-20261202`，端口绑定到 `127.0.0.1:18127`。测试配置启用 `frontend`、`config`、`c1_fixture` 和 Hub INFO 级原生日志。测试脚本 `node tests/c1-ha.mjs` 创建一次性测试用户，经真实 HA WebSocket、HTTP 和 Chrome 操作。合成集成供给固定快照和 HA 注册表记录。[HA 测试记录](../../build/p0-c1/ha-c1.log)
+- 从应用根目录运行 `python scripts/package_marketplace.py 0.1.1 --output build/p0-c1/package`，验证 ZIP 清单、许可证、CRC、归档字节和 SHA-256。把 ZIP 解压到一次性容器配置卷的 `custom_components/sonoff_device_hub`，单独添加 `tests/ha/fixtures/catalog_discovery_fixture` 与 v1、v2、malformed 测试目录文件。[打包日志](../../build/p0-c1/package.log) · [本地 ZIP 摘要](../../build/p0-c1/package/0.1.1/SHA256SUMS.txt)
+- 独立 HA 使用容器和命名卷 `sonoff-hub-c1-20261202`，端口绑定到 `127.0.0.1:18127`。测试配置启用 `frontend`、`config`、`c1_fixture` 和 Hub INFO 级原生日志。测试脚本 `node tests/ha/catalog-discovery.mjs` 创建一次性测试用户，经真实 HA WebSocket、HTTP 和 Chrome 操作。合成集成供给固定快照和 HA 注册表记录。[HA 测试记录](../../build/p0-c1/ha-c1.log)
 
 ## 验证中发现的接口差异
 

@@ -2,7 +2,7 @@
 
 A Home Assistant integration for discovering, installing, and managing extensions for SONOFF devices.
 
-> **Project status:** B-market accepted; C1–C4 acceptance preview 0.1.2 exists. v0.8 design revision pending implementation; no formal listing.
+> **Project status:** This branch contains the device-first Hub UI. The integration manifest declares version 0.1.2. Formal Marketplace listing is pending.
 
 SONOFF Device Hub is dedicated to SONOFF devices in Home Assistant. Its modular, data-driven core avoids per-model application changes. Other brands may participate in SONOFF automations, but are not independent supported products.
 
@@ -10,7 +10,7 @@ SONOFF Device Hub is dedicated to SONOFF devices in Home Assistant. Its modular,
 
 Only Blueprint Manager, ZHA Quirk Manager and Device Panels (first: ZBL Weekly Schedule), with necessary discovery/catalog support, are in MVP 1.0. All other features in the table are long-term planning only. See [MVP scope](docs/architecture/mvp-scope.md).
 
-| Feature | Planned capability |
+| Feature | Scope |
 | --- | --- |
 | Device discovery | Recommend compatible extensions for existing devices |
 | ZHA Quirks | Install and manage device support extensions |
@@ -22,7 +22,7 @@ Only Blueprint Manager, ZHA Quirk Manager and Device Panels (first: ZBL Weekly S
 | Presets and tools | Configuration templates and diagnostics |
 | Firmware resources | Authorized OTA discovery and management, subject to validation |
 
-Device management features are planned, not implemented. The minimal application is implemented and distribution tested. Installation mechanisms and supported versions require technical validation.
+The device list shows compatible Blueprints and ZHA Quirks.
 
 ## Architecture
 
@@ -41,14 +41,12 @@ The application and extension content are released independently. The core is mo
 
 | Repository | Purpose |
 | --- | --- |
-| [sonoff-device-hub](https://github.com/viys/sonoff-device-hub) | Application, frontend, backend, installers, SDK and schemas |
+| [sonoff-device-hub](https://github.com/viys/sonoff-device-hub) | Home Assistant integration, frontend, extension management and catalog schema |
 | [sonoff-device-hub-extensions](https://github.com/viys/sonoff-device-hub-extensions) | Maintained SONOFF extensions and curated catalog |
 
 ## Development
 
-See [v0.8 design](docs/architecture/v0.8-product-design.md) and [revision contract](docs/poc/v0.8-revision-contract.md).
-
-See [PLAN.md](PLAN.md) for the full design, functional architecture and acceptance criteria, and [AGENTS.md](AGENTS.md) for development instructions. See the [architecture review](docs/architecture/review.md), [ADR register](docs/decisions/README.md) and [P0-B contract](docs/poc/p0-b-development-contract.md).
+See [AGENTS.md](AGENTS.md) for development conventions and [tests/README.md](tests/README.md) for the current test commands.
 
 ## Installation
 
@@ -61,7 +59,3 @@ Ideas and feedback are welcome through GitHub Issues. Contributions for SONOFF d
 ## License and affiliation
 
 See [LICENSE](LICENSE). SONOFF brand usage and any official affiliation are subject to confirmation; this repository does not claim official endorsement.
-
-## v0.8 governing design
-
-See [product design](docs/architecture/v0.8-product-design.md) and [revision contract](docs/poc/v0.8-revision-contract.md). Device-first management, independent Panels and single-PR Commit SHA Quirk revisions supersede earlier conflicting design. No implementation authorization.
