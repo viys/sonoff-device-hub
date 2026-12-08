@@ -60,10 +60,12 @@ class CachedCatalog:
         return sha256(self.raw).hexdigest()
 
 
-async def _fetch_json(url: str, *, etag: str | None = None) -> Response:
-    """GET one JSON document without credentials, redirects or compression."""
+async def _fetch_bytes(
+    url: str, *, etag: str | None = None, accept: str = "application/json",
+) -> Response:
+    """GET one body without credentials, redirects or compression."""
     headers = {
-        "Accept": "application/json",
+        "Accept": accept,
         "Accept-Encoding": "identity",
         "User-Agent": _USER_AGENT,
         "Cache-Control": "no-cache",
@@ -86,6 +88,11 @@ async def _fetch_json(url: str, *, etag: str | None = None) -> Response:
                 raise CatalogError("too_large")
             body.extend(chunk)
         return Response(response.status, response.headers.get("ETag"), bytes(body))
+
+
+async def _fetch_json(url: str, *, etag: str | None = None) -> Response:
+    """GET one JSON document without credentials, redirects or compression."""
+    return await _fetch_bytes(url, etag=etag, accept="application/json")
 
 
 def bind_catalog_fetch(source: ExtensionsSource) -> Callable[[str | None], Awaitable[Response]]:
@@ -277,22 +284,24 @@ class Registry:
         return CachedCatalog(raw, data, etag, checked, history)
 
     async def _pin_source(self) -> ExtensionsSource:
-        """Resolve a branch/tag ref to a commit SHA so raw CDN cannot serve a stale tree."""
+        """Resolve a branch/tag ref to a commit SHA so raw CDN cannot serve a stale tree.
+
+        Prefer the public commits Atom feed over the GitHub REST API — HA hosts often
+        share a public IP that already exhausted the unauthenticated API rate limit.
+        """
         source = self.source
-        if _COMMIT.fullmatch(source.ref):
+        if self._fetch_injected or _COMMIT.fullmatch(source.ref):
             return source
-        response = await _fetch_json(
-            f"https://api.github.com/repos/{source.repository}/commits/{source.ref}"
+        response = await _fetch_bytes(
+            f"https://github.com/{source.repository}/commits/{source.ref}.atom",
+            accept="application/atom+xml, application/xml;q=0.9, */*;q=0.8",
         )
         if response.status != 200:
             return source
-        try:
-            sha = str(json.loads(response.body.decode("utf-8"))["sha"])
-        except (UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+        match = re.search(rb"/commit/([0-9a-f]{40})", response.body)
+        if match is None:
             return source
-        if not _COMMIT.fullmatch(sha):
-            return source
-        return ExtensionsSource(source.repository, sha)
+        return ExtensionsSource(source.repository, match.group(1).decode("ascii"))
 
     async def _async_resolve_index(
         self, index_body: bytes, source: ExtensionsSource | None = None,
