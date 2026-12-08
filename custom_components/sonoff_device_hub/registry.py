@@ -118,6 +118,7 @@ class Registry:
         self.path = cache_path
         self.events = events
         self.source = source or ExtensionsSource.from_entry(None)
+        self._fetch_injected = fetch is not None
         self.fetch = fetch if fetch is not None else bind_catalog_fetch(self.source)
         self.catalog: CachedCatalog | None = None
         self.outcome = "idle"
