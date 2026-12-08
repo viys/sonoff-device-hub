@@ -174,3 +174,73 @@ test("device-first home opens a managed device detail without top-level extensio
     await browser.close();
   }
 });
+
+test("Dashboard card lifecycle stays on the device and handles external, failed and YAML installs", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage();
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.setContent("<sonoff-device-hub></sonoff-device-hub>");
+    await page.addScriptTag({ path: panelPath, type: "module" });
+    await page.evaluate(() => {
+      const panel = document.querySelector("sonoff-device-hub");
+      const pageOf = (items) => ({ items, next_cursor: null, inventory_revision: "fixture", catalog_revision: 1 });
+      const connection = Object.assign(new EventTarget(), { connected: true });
+      const state = { card: "external", failure: true };
+      window.dashboardFixture = state;
+      panel.hass = {
+        connection,
+        callWS: async (message) => {
+          switch (message.type) {
+            case "sonoff_device_hub/get_status": return {
+              api_version: 1, app_version: "0.2.0", readiness: "ready",
+              capabilities: ["status", "catalog", "discovery", "diagnostics"],
+            };
+            case "sonoff_device_hub/get_catalog_status": return {
+              revision: 1, freshness: "fresh", outcome: "updated", last_checked_at: null, generated_at: null, safe_error: null,
+            };
+            case "sonoff_device_hub/list_devices": return pageOf([{
+              id: "fixture-mqtt", name: "Bedroom valve", model: "TRV-ZBL", integration: "mqtt",
+              state: "compatible", reasons: [], compatible_count: 1,
+            }]);
+            case "sonoff_device_hub/list_dashboard_cards": return {
+              items: [{
+                id: "fixture-card", title: "Fixture schedule", element: "fixture-card",
+                author: "Fixture author", repository: "fixture/cards", state: state.card,
+                candidate_tag: state.card === "available" ? "v1" : null,
+                candidate_digest: state.card === "available" ? "a".repeat(64) : null,
+                installed_tag: null, previous_url: null, withdrawn: false,
+                owned: state.card === "yaml_pending",
+                resource_url: state.card === "yaml_pending" ? "/sonoff_device_hub_cards/fixture-card/fixture-card.js" : null,
+              }],
+              entity: "climate.bedroom_valve",
+            };
+            case "sonoff_device_hub/install_dashboard_card":
+              if (state.failure) throw new Error("Fixture download failure");
+              if (message.sha256 !== "a".repeat(64) || message.device_id !== "fixture-mqtt") {
+                throw new Error("Lost reviewed release binding");
+              }
+              state.card = "yaml_pending";
+              return { success: true };
+            case "sonoff_device_hub/get_quirk": return { quirk: null };
+            default: return pageOf([]);
+          }
+        },
+      };
+    });
+    await page.getByRole("button", { name: /Bedroom valve/ }).click();
+    await page.getByText("This card is already managed outside Hub.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Install", exact: true }).count(), 0);
+    await page.getByRole("button", { name: "← My Devices" }).click();
+    await page.evaluate(() => { window.dashboardFixture.card = "available"; });
+    await page.getByRole("button", { name: /Bedroom valve/ }).click();
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await page.getByRole("status").getByText("The card operation could not be completed.").waitFor();
+    await page.evaluate(() => { window.dashboardFixture.failure = false; });
+    await page.getByRole("button", { name: "Install", exact: true }).click();
+    await page.getByText(/Add this module under lovelace.resources/).waitFor();
+    assert.match(await page.locator("pre").innerText(), /type: module/);
+  } finally {
+    await browser.close();
+  }
+});

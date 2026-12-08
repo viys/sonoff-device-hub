@@ -513,6 +513,21 @@ function Y(e) {
 	return Array.isArray(e) && e.every((e) => typeof e == "string");
 }
 function ge(e) {
+	return J(e) && (e.entity === null || typeof e.entity == "string" && /^climate\.[a-z0-9_]+$/.test(e.entity)) && Array.isArray(e.items) && e.items.every((e) => J(e) && [
+		"id",
+		"title",
+		"element",
+		"author",
+		"repository"
+	].every((t) => typeof e[t] == "string") && [
+		"available",
+		"installed",
+		"external",
+		"yaml_pending",
+		"conflict"
+	].includes(String(e.state)) && ["candidate_tag", "installed_tag"].every((t) => e[t] === null || typeof e[t] == "string") && (e.candidate_digest === null || typeof e.candidate_digest == "string" && /^[a-f0-9]{64}$/.test(e.candidate_digest)) && ["resource_url", "previous_url"].every((t) => e[t] === null || typeof e[t] == "string" && e[t].startsWith("/sonoff_device_hub_cards/")) && typeof e.owned == "boolean" && typeof e.withdrawn == "boolean");
+}
+function _e(e) {
 	return J(e) && e.api_version === 1 && e.readiness === "ready" && typeof e.app_version == "string" && Y(e.capabilities) && [
 		"status",
 		"catalog",
@@ -520,7 +535,7 @@ function ge(e) {
 		"diagnostics"
 	].every((t) => e.capabilities.includes(t));
 }
-function _e(e) {
+function ve(e) {
 	if (!J(e)) return !1;
 	let t = e.quirk, n = /^[a-f0-9]{40}([a-f0-9]{24})?$/;
 	return t === null || J(t) && typeof t.extension_id == "string" && typeof t.available_version == "string" && n.test(t.available_version) && typeof t.legacy_installed == "boolean" && typeof t.update_available == "boolean" && typeof t.device_id == "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(t.device_id) && typeof t.device_model == "string" && t.device_model.length > 0 && (t.installed_version === null || typeof t.installed_version == "string" && n.test(t.installed_version)) && [
@@ -535,7 +550,7 @@ function _e(e) {
 		"remove"
 	].includes(String(t.pending_action)));
 }
-function ve(e) {
+function ye(e) {
 	return J(e) && typeof e.plan_id == "string" && /^[a-f0-9]{32}$/.test(e.plan_id) && [
 		"install",
 		"update",
@@ -556,14 +571,14 @@ function X(e) {
 		"rate_limited"
 	].includes(String(e.outcome)) && (e.safe_error === null || typeof e.safe_error == "string") && [e.last_checked_at, e.generated_at].every((e) => e === null || typeof e == "string" && Number.isFinite(Date.parse(e)));
 }
-function ye(e) {
+function be(e) {
 	return J(e) && typeof e.id == "string" && typeof e.name == "string" && (e.model === null || typeof e.model == "string") && (e.integration === "zha" || e.integration === "mqtt") && [
 		"compatible",
 		"incompatible",
 		"unknown"
 	].includes(String(e.state)) && Y(e.reasons) && Number.isSafeInteger(e.compatible_count) && Number(e.compatible_count) >= 0 && (e.update_available === void 0 || typeof e.update_available == "boolean");
 }
-function be(e) {
+function xe(e) {
 	return J(e) && typeof e.id == "string" && typeof e.name == "string" && typeof e.publisher == "string" && (e.license === void 0 || e.license === null || typeof e.license == "string") && typeof e.repository == "string" && typeof e.test_only == "boolean" && Y(e.models) && J(e.selection) && [
 		"available",
 		"unavailable",
@@ -571,16 +586,16 @@ function be(e) {
 		"revoked"
 	].includes(String(e.selection.state)) && (e.selection.version === null || typeof e.selection.version == "string");
 }
-function xe(e) {
+function Se(e) {
 	return J(e) && typeof e.imported == "boolean" && (e.path === null || typeof e.path == "string") && (e.source_url === null || typeof e.source_url == "string") && e.remove_in_settings === !0;
 }
-function Se(e) {
+function Ce(e) {
 	return J(e) && Array.isArray(e.items) && e.items.length <= 33 && e.items.every((e) => J(e) && typeof e.extension_id == "string" && (e.imported === void 0 || typeof e.imported == "boolean"));
 }
 function Z(e) {
 	return J(e) && typeof e.code == "string" ? e.code : void 0;
 }
-function Ce(e) {
+function we(e) {
 	let t = `/config/blueprint/dashboard/import?blueprint_url=${encodeURIComponent(e)}`;
 	window.history.pushState(null, "", t), window.dispatchEvent(new CustomEvent("location-changed", {
 		detail: { replace: !1 },
@@ -621,7 +636,7 @@ async function $(e, t, n, r = {}) {
 	throw Error("format");
 }
 // src/strings.ts
-var we = {
+var Te = {
 	devices: "My Devices",
 	blueprints: "Blueprints",
 	title: "SONOFF Device Hub",
@@ -677,14 +692,27 @@ var we = {
 	updateInSettings: "Already imported. Update or remove it in Settings → Automations & Scenes → Blueprints.",
 	removeInSettings: "Remove this blueprint in Home Assistant Blueprint settings.",
 	blueprintFailed: "The blueprint could not be opened for import.",
-	blueprintStale: "The catalog must be verified online before importing."
-}, Te = /* @__PURE__ */ new Map([["en", we]]);
-function Ee(e) {
+	blueprintStale: "The catalog must be verified online before importing.",
+	dashboardCards: "Dashboard cards",
+	installedCards: "Manage installed cards",
+	noCards: "No cards installed by Hub.",
+	cardFailed: "The card operation could not be completed.",
+	cardExternal: "This card is already managed outside Hub.",
+	cardConflict: "Dashboard resource or file ownership changed. Check Dashboard Resources.",
+	cardWithdrawn: "This installed release was withdrawn from the Extensions catalog.",
+	cardYamlAdd: "Add this module under lovelace.resources and reload Dashboard resources.",
+	cardYamlRemove: "Remove this resource from YAML and reload Dashboard resources.",
+	cardCommunity: "Community contribution",
+	cardContribute: "Contribution repository",
+	cardSetup: "Reload the browser, then add this card on a Dashboard.",
+	cardSetupDocs: "How to add cards"
+}, Ee = /* @__PURE__ */ new Map([["en", Te]]);
+function De(e) {
 	let t = e?.toLowerCase().replaceAll("_", "-");
-	return t && (Te.get(t) ?? Te.get(t.split("-")[0])) || we;
+	return t && (Ee.get(t) ?? Ee.get(t.split("-")[0])) || Te;
 }
 // src/panel.ts
-var De = class extends q {
+var Oe = class extends q {
 	static properties = {
 		hass: { attribute: !1 },
 		show: { state: !0 },
@@ -706,7 +734,10 @@ var De = class extends q {
 		quirkPlan: { state: !0 },
 		quirkWorking: { state: !0 },
 		quirkError: { state: !0 },
-		detailLoading: { state: !0 }
+		detailLoading: { state: !0 },
+		cards: { state: !0 },
+		cardEntity: { state: !0 },
+		cardBusy: { state: !0 }
 	};
 	static styles = o`
     :host {
@@ -874,8 +905,35 @@ var De = class extends q {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .card-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.15rem 0.75rem;
+      margin-top: 0.25rem;
+    }
+    a.upstream {
+      color: var(--hub-accent);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    a.upstream:hover { text-decoration: underline; }
+    a.upstream:focus-visible { outline: 2px solid var(--hub-accent); outline-offset: 2px; }
     .entry-chevron { flex: 0 0 auto; color: var(--hub-secondary); line-height: 1; }
-    .card, dd { min-width: 0; overflow-wrap: anywhere; }
+    .card > div:first-child, dd { min-width: 0; overflow-wrap: break-word; }
+    .card pre {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      margin: 0.55rem 0 0;
+      padding: 0.55rem 0.7rem;
+      box-sizing: border-box;
+      overflow-x: auto;
+      white-space: pre;
+      border-radius: 0.4rem;
+      background: var(--primary-background-color, #0002);
+      font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
     .update { color: var(--hub-accent); font-style: normal; }
     .fixture { font-size: 0.85rem; color: var(--hub-secondary); margin-top: 0.25rem; }
     .card .actions {
@@ -884,6 +942,7 @@ var De = class extends q {
       justify-content: flex-end;
       flex: 1 1 auto;
     }
+    .card .actions button { white-space: nowrap; flex: 0 0 auto; }
     .device-hero { margin-top: 0.75rem; }
 
     @media (min-width: 48rem) {
@@ -918,7 +977,7 @@ var De = class extends q {
 	selection = 0;
 	refreshMarker = 0;
 	constructor() {
-		super(), this.show = "loading", this.page = "list", this.query = "", this.devices = [], this.blueprints = [], this.deviceMatches = [], this.blueprintStatuses = {}, this.refreshing = !1, this.menuOpen = !1, this.blueprintBusy = !1, this.installed = [], this.quirkWorking = !1, this.detailLoading = !1;
+		super(), this.show = "loading", this.page = "list", this.query = "", this.devices = [], this.blueprints = [], this.deviceMatches = [], this.blueprintStatuses = {}, this.refreshing = !1, this.menuOpen = !1, this.blueprintBusy = !1, this.installed = [], this.quirkWorking = !1, this.detailLoading = !1, this.cards = [], this.cardEntity = null, this.cardBusy = !1;
 	}
 	connectedCallback() {
 		super.connectedCallback(), this.syncConnection();
@@ -930,7 +989,7 @@ var De = class extends q {
 		e.has("hass") && this.syncConnection();
 	}
 	get text() {
-		return Ee(this.hass?.locale?.language || this.hass?.language);
+		return De(this.hass?.locale?.language || this.hass?.language);
 	}
 	syncConnection() {
 		let e = this.isConnected ? this.hass?.connection : void 0;
@@ -948,7 +1007,7 @@ var De = class extends q {
 		let t = ++this.sequence;
 		this.selection += 1, this.show !== "ready" && (this.show = "loading");
 		try {
-			let n = await Q(e, "get_status", ge);
+			let n = await Q(e, "get_status", _e);
 			if (t !== this.sequence) return;
 			let r = await Q(e, "get_catalog_status", X);
 			for (let n = 0; r.outcome === "refreshing" && n < 44; n += 1) {
@@ -956,9 +1015,9 @@ var De = class extends q {
 				r = await Q(e, "get_catalog_status", X);
 			}
 			let [i, a, o] = await Promise.all([
-				$(e, "list_devices", ye),
-				$(e, "list_extensions", be),
-				Q(e, "list_blueprint_installations", Se).catch(() => ({ items: [] }))
+				$(e, "list_devices", be),
+				$(e, "list_extensions", xe),
+				Q(e, "list_blueprint_installations", Ce).catch(() => ({ items: [] }))
 			]);
 			if (t !== this.sequence) return;
 			this.hub = n, this.catalog = r, this.devices = i, this.blueprints = a, this.installed = o.items, this.quirkPlan = void 0, this.quirkWorking = !1, this.quirkError = void 0;
@@ -1007,19 +1066,19 @@ var De = class extends q {
 	async openDevice(e) {
 		if (!this.hass) return;
 		let t = ++this.selection;
-		this.page = "detail", this.device = e, this.deviceMatches = [], this.blueprintStatuses = {}, this.quirk = void 0, this.quirkPlan = void 0, this.quirkError = void 0, this.detailLoading = !0, this.announcement = void 0;
+		this.page = "detail", this.device = e, this.cards = [], this.cardEntity = null, this.deviceMatches = [], this.blueprintStatuses = {}, this.quirk = void 0, this.quirkPlan = void 0, this.quirkError = void 0, this.detailLoading = !0, this.announcement = void 0;
 		try {
-			let n = await $(this.hass, "list_extensions", be, { device_id: e.id });
+			let [n] = await Promise.all([$(this.hass, "list_extensions", xe, { device_id: e.id }), this.loadDashboardCards(e.id, t).catch(() => {})]);
 			if (t !== this.selection) return;
 			this.deviceMatches = n;
 			let r = {};
 			if (await Promise.all(n.filter((e) => !e.test_only).map(async (e) => {
 				try {
-					r[e.id] = await Q(this.hass, "get_blueprint_lifecycle", xe, { extension_id: e.id });
+					r[e.id] = await Q(this.hass, "get_blueprint_lifecycle", Se, { extension_id: e.id });
 				} catch {}
 			})), t !== this.selection) return;
 			this.blueprintStatuses = r;
-			let i = await Q(this.hass, "get_quirk", _e).catch(() => ({ quirk: null }));
+			let i = await Q(this.hass, "get_quirk", ve).catch(() => ({ quirk: null }));
 			if (t !== this.selection) return;
 			this.quirk = i.quirk?.device_id === e.id ? i.quirk : void 0;
 		} catch (e) {
@@ -1028,6 +1087,91 @@ var De = class extends q {
 			t === this.selection && (this.detailLoading = !1);
 		}
 	}
+	async loadDashboardCards(e, t = this.selection) {
+		if (!this.hass) return;
+		let n = await Q(this.hass, "list_dashboard_cards", ge, e ? { device_id: e } : {});
+		t === this.selection && (this.cards = n.items, this.cardEntity = n.entity);
+	}
+	async showInstalledCards() {
+		this.menuOpen = !1, this.page = "cards", this.cards = [], this.cardEntity = null;
+		let e = ++this.selection;
+		try {
+			await this.loadDashboardCards(void 0, e);
+		} catch {
+			this.selection === e && (this.announcement = "cardFailed");
+		}
+	}
+	async changeDashboardCard(e, t) {
+		if (!this.hass || this.cardBusy) return;
+		let n = this.page === "detail" ? this.device?.id : void 0;
+		if (!t && (!n || !e.candidate_digest)) return;
+		let r = t ? this.text.quirkRemove : e.installed_tag ? this.text.quirkUpdate : this.text.quirkInstall;
+		if (!window.confirm(`${r} ${e.title} ${t ? "" : e.candidate_tag ?? ""}?`)) return;
+		let i = this.selection;
+		this.cardBusy = !0, this.announcement = void 0;
+		try {
+			await this.hass.callWS(t ? {
+				type: "sonoff_device_hub/remove_dashboard_card",
+				card_id: e.id
+			} : {
+				type: "sonoff_device_hub/install_dashboard_card",
+				card_id: e.id,
+				device_id: n,
+				sha256: e.candidate_digest
+			});
+		} catch {
+			this.selection === i && (this.announcement = "cardFailed");
+		} finally {
+			this.selection === i && await this.loadDashboardCards(n, i).catch(() => {
+				this.announcement = "cardFailed";
+			}), this.cardBusy = !1;
+		}
+	}
+	renderDashboardCards() {
+		if (!this.cards.length) return null;
+		let e = this.text;
+		return I`<section aria-label=${e.dashboardCards}>
+      <h3>${e.dashboardCards}</h3>
+      ${this.cards.map((t) => I`<article class="card">
+        <div>
+          <b>${t.title}</b>
+          <div class="card-meta">
+            ${t.installed_tag || t.candidate_tag ? I`<span class="muted">${t.installed_tag ?? t.candidate_tag}</span>` : null}
+            <span class="muted">${e.cardCommunity}</span>
+            <a class="upstream" href=${`https://github.com/${t.repository}`}
+              target="_blank" rel="noopener noreferrer">${e.cardContribute}</a>
+          </div>
+          ${t.state === "external" ? I`<p>${e.cardExternal}</p>` : null}
+          ${t.state === "conflict" ? I`<p>${e.cardConflict}</p>` : null}
+          ${t.withdrawn ? I`<p>${e.cardWithdrawn}</p>` : null}
+          ${t.state === "yaml_pending" ? I`
+            ${t.previous_url ? I`<p>${e.cardYamlRemove} <code>${t.previous_url}</code></p>` : null}
+            ${t.resource_url ? I`<p>${e.cardYamlAdd}</p><pre>${`- url: ${t.resource_url}\n  type: module`}</pre>` : null}
+          ` : null}
+          ${t.state === "installed" ? I`
+            <p>${e.cardSetup}
+              <a class="upstream" href="https://www.home-assistant.io/dashboards/cards/#adding-cards-to-your-dashboard"
+                target="_blank" rel="noopener noreferrer">${e.cardSetupDocs}</a>
+            </p>
+          ` : null}
+        </div>
+        <div class="actions">
+          ${t.state === "yaml_pending" ? I`
+            <button @click=${() => this.loadDashboardCards(this.page === "detail" ? this.device?.id : void 0)}>
+              ${e.retry}
+            </button>` : null}
+          ${this.page === "detail" && t.candidate_digest ? I`
+            <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(t, !1)}>
+              ${t.installed_tag ? e.quirkUpdate : e.quirkInstall}
+            </button>` : null}
+          ${t.owned && t.state !== "yaml_pending" ? I`
+            <button ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(t, !0)}>
+              ${e.quirkRemove}
+            </button>` : null}
+        </div>
+      </article>`)}
+    </section>`;
+	}
 	async changeQuirk(e) {
 		if (!this.hass || !this.quirk || this.quirkWorking) return;
 		let t = this.selection, n = this.quirkPlan;
@@ -1035,11 +1179,11 @@ var De = class extends q {
 			this.quirkWorking = !0, this.quirkError = void 0;
 			try {
 				if (e === "install" || e === "update" || e === "remove") {
-					let n = await Q(this.hass, "prepare_quirk", ve, { action: e });
+					let n = await Q(this.hass, "prepare_quirk", ye, { action: e });
 					t === this.selection && (this.quirkPlan = n);
 					return;
 				}
-				let r = await Q(this.hass, "approve_quirk", _e, { plan_id: n.plan_id });
+				let r = await Q(this.hass, "approve_quirk", ve, { plan_id: n.plan_id });
 				if (t !== this.selection) return;
 				this.quirk = r.quirk ?? void 0, this.quirkPlan = void 0;
 			} catch (e) {
@@ -1058,7 +1202,7 @@ var De = class extends q {
 		if (t && !this.blueprintBusy) {
 			this.announcement = void 0;
 			try {
-				Ce(t);
+				we(t);
 			} catch {
 				this.announcement = "blueprintFailed";
 			}
@@ -1143,7 +1287,8 @@ var De = class extends q {
       ${this.detailLoading ? I`<p class="muted">${e.loading}</p>` : I`
         ${this.renderBlueprints()}
         ${this.renderQuirkSection()}
-        ${!this.deviceMatches.length && !this.quirk ? I`<p class="muted">${e.noDevices}</p>` : null}
+        ${this.renderDashboardCards()}
+        ${!this.deviceMatches.length && !this.quirk && !this.cards.length ? I`<p class="muted">${e.noDevices}</p>` : null}
       `}
     ` : null;
 	}
@@ -1192,6 +1337,7 @@ var De = class extends q {
                   <button role="menuitem" type="button" ?disabled=${this.refreshing}
                     @click=${this.refresh}>${e.refresh}</button>
                   <button role="menuitem" type="button" @click=${this.download}>${e.download}</button>
+                  <button role="menuitem" type="button" @click=${this.showInstalledCards}>${e.installedCards}</button>
                 </div>
               ` : null}
             </div>
@@ -1202,7 +1348,10 @@ var De = class extends q {
         </div>
         ${this.show === "error" ? I`<button @click=${this.load}>${e.retry}</button>` : null}
         ${this.show === "ready" && t ? I`
-          ${this.page === "detail" ? this.renderDetail() : this.renderList()}
+          ${this.page === "cards" ? I`
+            <button class="link" @click=${() => this.backToList()}>← ${e.backToDevices}</button>
+            ${this.renderDashboardCards() ?? I`<p>${e.noCards}</p>`}
+          ` : this.page === "detail" ? this.renderDetail() : this.renderList()}
           <footer class="catalog-foot" data-state=${t.freshness} aria-live="polite">
             ${e[t.freshness]}
             ${t.last_checked_at ? I` · ${this.date(t.last_checked_at)}` : null}
@@ -1214,4 +1363,4 @@ var De = class extends q {
     `;
 	}
 };
-customElements.get("sonoff-device-hub") || customElements.define("sonoff-device-hub", De);
+customElements.get("sonoff-device-hub") || customElements.define("sonoff-device-hub", Oe);

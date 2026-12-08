@@ -6,13 +6,13 @@ import logging
 from pathlib import Path
 from secrets import token_bytes
 from time import monotonic
-from typing import Protocol
 
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 
 from .blueprint_lifecycle import BlueprintLifecycle
-from .const import DOMAIN
+from .const import DEFAULT_EXTENSIONS_REPOSITORY, DOMAIN
+from .dashboard_cards import DashboardCards
 from .discovery import DiscoveryView, build_view, read_inventory
 from .events import EventLog
 from .extensions_source import ExtensionsSource
@@ -25,21 +25,8 @@ from .registry import Registry, bind_catalog_fetch
 API_VERSION = 1
 CAPABILITIES = ["status", "catalog", "discovery", "diagnostics"]
 DIAGNOSTIC_BYTES = 256 * 1024
-DEVICE_PANEL_CHANGED = f"{DOMAIN}_device_panel_changed"
 FIRST_WAVE_QUIRK_DIR = "sonoff/tp_wgzba"
 _LOGGER = logging.getLogger(__name__)
-
-
-class DevicePanelMount(Protocol):
-    """An administrator-selected, already verified local extension mount."""
-
-    revision: str
-    device_id: str
-    command_scope: str
-
-    async def async_close(self) -> None:
-        """Revoke the extension bindings on Hub unload."""
-        ...
 
 
 class Runtime:
@@ -61,9 +48,8 @@ class Runtime:
             source=self.source,
         )
         self.blueprints = BlueprintLifecycle(hass, self.registry, version)
+        self.cards = DashboardCards(hass)
         self.quirks: QuirkLifecycle | None = None
-        self.device_panel: DevicePanelMount | None = None
-        self.device_panel_mount_id: str | None = None
         self.reviewed_quirk: ReviewedQuirkBinding | None = None
         self.cursor_key = token_bytes(32)
         self._last_counts = None
@@ -159,24 +145,6 @@ class Runtime:
         if await self.quirks.async_settle_after_restart():
             self.events.record("quirk_transition")
 
-    def attach_device_panel(self, mount: DevicePanelMount) -> None:
-        """Expose a reviewed local mount to this Hub entry and notify open panels."""
-        if self.device_panel is not None:
-            raise ValueError("panel_conflict")
-        self.device_panel = mount
-        # The same package and device can be attached again with a fresh approval runtime.
-        self.device_panel_mount_id = token_bytes(16).hex()
-        self.hass.bus.async_fire(DEVICE_PANEL_CHANGED)
-
-    async def async_detach_device_panel(self) -> None:
-        """Hide the mount before awaiting extension cleanup."""
-        mount = self.device_panel
-        if mount is not None:
-            self.device_panel = None
-            self.device_panel_mount_id = None
-            self.hass.bus.async_fire(DEVICE_PANEL_CHANGED)
-            await mount.async_close()
-
     async def async_view(self) -> tuple[DiscoveryView, int | None]:
         """Read HA locally and compute matching from one captured catalog revision."""
         current = self.registry.catalog
@@ -195,6 +163,41 @@ class Runtime:
             # Only safe aggregate values reach the ring and HA logger.
             self.events.record("match_counts", counts={**view.counts, **view.counts["reason_counts"]})
         return view, data["revision"] if data else None
+
+    async def async_card_catalog(self, device_id: str | None) -> list[dict]:
+        """Resolve card bindings from the trusted Extensions repository only."""
+        if self.source.repository.casefold() != DEFAULT_EXTENSIONS_REPOSITORY.casefold():
+            return []
+        while True:
+            current = self.registry.catalog
+            if current is None:
+                return []
+            # Resolve authoring defaults into operation metadata after catalog validation.
+            cards = [
+                {**card, "element": card.get("element", card["id"]),
+                 "repository": card.get("repository", self.source.repository),
+                 "source": "git" if "branch" in card else "github_release" if "repository" in card else "extensions",
+                 "ref": self.source.ref, "releases": [
+                    {**release, "asset": card.get("asset", card.get("path", f"{card['id']}.js").rsplit("/", 1)[-1]),
+                     "sequence": sequence,
+                     "tag": release.get("tag") or f"{card['branch']}@{release['commit'][:8]}",
+                     "withdrawn": release.get("withdrawn", False)}
+                    for sequence, release in enumerate(card["releases"], 1)
+                ]}
+                for card in current.data["dashboard"]
+            ]
+            if device_id is None:
+                return cards
+            view, _ = await self.async_view()
+            # Keep matching and reviewed releases in the same catalog snapshot.
+            if current is not self.registry.catalog:
+                continue
+            device = next((device for device in view.devices if device["id"] == device_id), None)
+            ids = {
+                item["id"] for item in device["applicable_extensions"]
+                if item["type"] == "dashboard_card" and item["state"] == "compatible"
+            } if device else set()
+            return [card for card in cards if card["id"] in ids]
 
     async def async_diagnostics(self) -> dict:
         """Export allowlisted data, excluding HA wrapper and registry identity."""

@@ -34,7 +34,7 @@ SAFE_ERRORS = frozenset({
     "timeout", "offline", "http_status", "unexpected_encoding", "missing_cache",
     "invalid_json", "duplicate_key", "too_deep", "too_large", "invalid_schema",
     "duplicate_id", "invalid_artifact_url", "invalid_repository", "publisher_mismatch",
-    "dangling_reference", "missing_release", "inverted_bounds", "revocation_digest",
+    "dangling_reference", "missing_release", "inverted_bounds", "revocation_digest", "release_mutated",
     "invalid_timestamp", "older_revision", "same_revision", "digest_mutation",
     "revision_kind_mismatch", "schema_rollback", "quirk_history_changed",
     "quirk_sequence_rollback", "quirk_revocation_removed",

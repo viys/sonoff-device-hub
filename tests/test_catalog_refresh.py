@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 from custom_components.sonoff_device_hub.discovery import LocalDevice, build_view
 from custom_components.sonoff_device_hub.events import EventLog
 from custom_components.sonoff_device_hub.registry import Registry, Response
+from custom_components.sonoff_device_hub.registry_schema import CATALOG_SCHEMA_VERSION
 
 
 DEVICE = {
@@ -56,7 +57,10 @@ class CatalogRefreshTests(unittest.IsolatedAsyncioTestCase):
 
     def publish(self, revision, device_ids=("tp-wgzba",)):
         """Serve the revision and device IDs from the configured catalog endpoint."""
-        body = json.dumps({"revision": revision, "devices": list(device_ids)}).encode()
+        body = json.dumps({
+            "schema_version": CATALOG_SCHEMA_VERSION,
+            "revision": revision, "devices": list(device_ids),
+        }).encode()
         self.fetch_index.return_value = Response(200, f'"{revision}"', body)
 
     async def test_resolved_catalog_matches_zha_and_mqtt(self):
@@ -106,3 +110,20 @@ class CatalogRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await restarted.async_refresh())["revision"], 2)
         self.fetch_index.assert_awaited_with('"2"')
         self.fetch_device.assert_awaited_once()
+
+    async def test_previous_format_cache_is_rebuilt(self):
+        """Load a real prior cache envelope and replace it from a current index."""
+        self.publish(2)
+        await self.registry.async_refresh()
+        cache = json.loads(self.path.read_bytes())
+        snapshot = json.loads(cache["wire"])
+        snapshot.pop("schema_version")
+        snapshot.pop("dashboard")
+        cache["wire"] = json.dumps(snapshot)
+        self.path.write_text(json.dumps(cache), encoding="utf-8")
+        restarted = Registry(FakeHass(), self.path, EventLog(), self.fetch_index)
+        self.addAsyncCleanup(restarted.async_close)
+        await restarted.async_load()
+        self.assertIsNone(restarted.catalog)
+        self.assertEqual((await restarted.async_refresh())["schema_version"], CATALOG_SCHEMA_VERSION)
+        self.fetch_index.assert_awaited_with(None)

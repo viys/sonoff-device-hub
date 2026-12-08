@@ -1,61 +1,25 @@
 # SONOFF Device Hub
 
-A Home Assistant integration for discovering, installing, and managing extensions for SONOFF devices.
+SONOFF Device Hub is a Home Assistant integration that helps you find and manage Blueprints, ZHA Quirks, and curated Dashboard cards for your SONOFF devices. Select a device to see the extensions that apply to it.
 
-> **Project status:** This branch contains the device-first Hub UI. The integration manifest declares version 0.1.2. Formal Marketplace listing is pending.
+## What you can do
 
-SONOFF Device Hub is dedicated to SONOFF devices in Home Assistant. Its modular, data-driven core avoids per-model application changes. Other brands may participate in SONOFF automations, but are not independent supported products.
+- **Find compatible extensions.** Browse SONOFF devices already connected through ZHA or Zigbee2MQTT. Availability depends on the device and integration.
+- **Import Blueprints.** Open a compatible automation template from the device page and import it into Home Assistant. Create automations and manage imported Blueprints in **Settings → Automations & Scenes → Blueprints**.
+- **Manage ZHA Quirks.** Install, update, or uninstall Hub-managed custom Quirks for matched ZHA devices. Follow any restart instructions shown in the Hub.
+- **Install Dashboard cards.** Install the weekly schedule card from a Zigbee2MQTT TRV-ZBL device page. Hub verifies the approved file and registers it for UI-managed resources. For YAML-managed resources, follow the instructions shown in Hub. Reload your browser and add the card to a dashboard. Use **Manage installed cards** in the Hub menu to remove a card after its device is gone.
+- **Refresh the catalog and download diagnostics.** Both actions are available from the Hub menu.
 
-## MVP 1.0 and future planning
+## Open the Hub
 
-Only Blueprint Manager, ZHA Quirk Manager and Device Panels (first: ZBL Weekly Schedule), with necessary discovery/catalog support, are in MVP 1.0. All other features in the table are long-term planning only. See [MVP scope](docs/architecture/mvp-scope.md).
+After installing the integration, go to **Settings → Devices & Services → Add Integration** and select **SONOFF Device Hub**. Then open **SONOFF Device Hub** from the sidebar using an administrator account.
 
-| Feature | Scope |
-| --- | --- |
-| Device discovery | Recommend compatible extensions for existing devices |
-| ZHA Quirks | Install and manage device support extensions |
-| Blueprints | Discover, import and update automation templates |
-| Device panels | Advanced device configuration, including schedule editors |
-| Z2M converters | Manage supported external converters |
-| Dashboard cards | Device-specific visualization and controls |
-| Device packs | Group compatible extensions |
-| Presets and tools | Configuration templates and diagnostics |
-| Firmware resources | Authorized OTA discovery and management, subject to validation |
-
-The device list shows compatible Blueprints and ZHA Quirks.
-
-## Architecture
-
-```mermaid
-flowchart TD
-    M[Home Assistant Marketplace] -->|Application distribution| H[SONOFF Device Hub]
-    H -->|Runtime catalog refresh| R[Extensions repository: registry]
-    R --> E[SONOFF extensions]
-    E -. Versioned artifacts .-> H
-    H --> A[Home Assistant / ZHA / Zigbee2MQTT]
-```
-
-The application and extension content are released independently. The core is modular and data-driven; the remote registry is maintained in the extensions repository.
-
-## Repositories
-
-| Repository | Purpose |
-| --- | --- |
-| [sonoff-device-hub](https://github.com/viys/sonoff-device-hub) | Home Assistant integration, frontend, extension management and catalog schema |
-| [sonoff-device-hub-extensions](https://github.com/viys/sonoff-device-hub-extensions) | Maintained SONOFF extensions and curated catalog |
+Hub reads the device catalog and extension files from the [SONOFF Device Hub Extensions repository](https://github.com/viys/sonoff-device-hub-extensions).
 
 ## Development
 
-See [AGENTS.md](AGENTS.md) for development conventions and [tests/README.md](tests/README.md) for the current test commands.
+See [AGENTS.md](AGENTS.md) for contributor conventions and the [test guide](tests/README.md) for test commands.
 
-## Installation
+## License
 
-Test releases 0.1.0 and 0.1.1 validated via Marketplace Add from link; these are technical test releases, not MVP. The intended distribution channel is Home Assistant Marketplace; listing approval has not been obtained.
-
-## Contributing
-
-Ideas and feedback are welcome through GitHub Issues. Contributions for SONOFF devices are welcome subject to review and licensing; no public extension marketplace is planned.
-
-## License and affiliation
-
-See [LICENSE](LICENSE). SONOFF brand usage and any official affiliation are subject to confirmation; this repository does not claim official endorsement.
+[Apache License 2.0](LICENSE).

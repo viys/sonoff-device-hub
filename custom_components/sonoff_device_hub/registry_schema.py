@@ -11,6 +11,7 @@ from referencing import Registry as SchemaRegistry, Resource
 
 MAX_BODY = 1024 * 1024
 MAX_DEPTH = 20
+CATALOG_SCHEMA_VERSION = 4
 SHA256 = re.compile(r"[a-f0-9]{64}")
 # Full git commit (40) or content SHA-256 used as quirk version identity (64).
 GIT_COMMIT = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
@@ -18,6 +19,7 @@ MAX_SEQUENCE = 9007199254740991
 _BLUEPRINT_PATH = re.compile(r"^[a-z0-9]+(?:/[A-Za-z0-9._-]+)+\.ya?ml$")
 _QUIRK_PATH = re.compile(r"^[a-z0-9]+(?:/[a-z0-9_-]+)+$")
 _DEVICE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_CARD_REF = re.compile(r"^(upstream|local)/([a-z0-9]+(?:-[a-z0-9]+)*)$")
 
 
 class CatalogError(ValueError):
@@ -61,7 +63,7 @@ def _check_depth(text: str) -> None:
 
 
 def _schema_path(path: Path | None = None) -> Path:
-    return path or Path(__file__).with_name("registry-v3.schema.json")
+    return path or Path(__file__).with_name("registry-v4.schema.json")
 
 
 def _validator_for(schema_path: Path, def_name: str) -> Draft202012Validator:
@@ -86,9 +88,26 @@ def load_device_validator(path: Path | None = None) -> Draft202012Validator:
     return _validator_for(_schema_path(path), "device")
 
 
+def load_card_validator(path: Path | None = None) -> Draft202012Validator:
+    return _validator_for(_schema_path(path), "card")
+
+
 def load_validator(path: Path | None = None) -> Draft202012Validator:
     """Default Hub validator: resolved catalog with full device objects."""
     return load_resolved_validator(path)
+
+
+def parse_card_ref(ref: str) -> tuple[str, str]:
+    """Split a device dashboard path into (kind, card_id)."""
+    match = _CARD_REF.fullmatch(ref)
+    if match is None:
+        raise CatalogError("invalid_schema")
+    return match.group(1), match.group(2)
+
+
+def card_id_from_ref(ref: str) -> str:
+    """Return the card id segment of an upstream|local path reference."""
+    return parse_card_ref(ref)[1]
 
 
 def numeric_version(value: str) -> tuple[int, int, int]:
@@ -105,6 +124,34 @@ def _unique(records: list[dict], *keys: str) -> dict:
             raise CatalogError("duplicate_id")
         result[identity] = item
     return result
+
+
+def _card_index(cards: list[dict]) -> dict:
+    """Validate dispatch identities and publication ordering for each card."""
+    indexed = _unique(cards, "id")
+    _unique([{"element": card.get("element", card["id"])} for card in cards], "element")
+    for card in cards:
+        _unique(card["releases"], "commit" if "branch" in card else "tag")
+    return indexed
+
+
+def validate_card_history(previous: dict, candidate: dict) -> None:
+    """Reject release rewrites, removal, and reversal of a withdrawal."""
+    current = _card_index(candidate["dashboard"])
+    for old_card in previous["dashboard"]:
+        card = current.get(old_card["id"])
+        if card is None or any(
+            card.get(key) != old_card.get(key) for key in ("repository", "element", "asset", "branch", "path")
+        ):
+            raise CatalogError("release_mutated")
+        if len(card["releases"]) < len(old_card["releases"]):
+            raise CatalogError("release_mutated")
+        # Keeping the published prefix makes the array order an immutable release sequence.
+        for old, release in zip(old_card["releases"], card["releases"]):
+            if any(release.get(key) != old.get(key) for key in ("tag", "commit", "sha256")) or (
+                old.get("withdrawn") and not release.get("withdrawn")
+            ):
+                raise CatalogError("release_mutated")
 
 
 def quirk_update_available(installed_sequence: int | None, installed_digest: str,
@@ -224,6 +271,21 @@ def validate_device(raw: bytes, expected_id: str, validator: Draft202012Validato
     for quirk_path in data.get("quirks", []):
         if not _QUIRK_PATH.fullmatch(quirk_path) or ".." in quirk_path.split("/"):
             raise CatalogError("invalid_schema")
+    for ref in data.get("dashboard", []):
+        parse_card_ref(ref)
+    return data
+
+
+def validate_card(raw: bytes, expected_id: str, validator: Draft202012Validator | None = None) -> dict:
+    """Validate one authoring card record fetched by device path reference."""
+    data = _decode(raw)
+    try:
+        (validator or load_card_validator()).validate(data)
+    except ValidationError:
+        raise CatalogError("invalid_schema") from None
+    if data["id"] != expected_id:
+        raise CatalogError("dangling_reference")
+    _card_index([data])
     return data
 
 
@@ -235,7 +297,20 @@ def validate_resolved(data: dict, validator: Draft202012Validator | None = None)
     except ValidationError:
         raise CatalogError("invalid_schema") from None
     indexed = _unique(data["devices"], "id")
-    _unique([rule for device in indexed.values() for rule in device["match_rules"]], "id")
+    cards = _card_index(data["dashboard"])
+    referenced = set()
+    rules = []
+    for device in indexed.values():
+        rules.extend(device["match_rules"])
+        for ref in device.get("dashboard", []):
+            card_id = card_id_from_ref(ref)
+            if card_id not in cards:
+                raise CatalogError("dangling_reference")
+            referenced.add(card_id)
+    # A missing reference in either direction is a publishing error.
+    if referenced != cards.keys():
+        raise CatalogError("dangling_reference")
+    _unique(rules, "id")
     return data
 
 

@@ -21,11 +21,20 @@ export interface HubStatus {
   readiness: "ready";
   capabilities: string[];
 }
-export interface DevicePanel {
-  revision: string;
-  device_id: string;
-  command_scope: string;
-  mount_id: string;
+export interface DashboardCard {
+  id: string;
+  title: string;
+  element: string;
+  author: string;
+  repository: string;
+  state: "available" | "installed" | "external" | "yaml_pending" | "conflict";
+  candidate_digest: string | null;
+  candidate_tag: string | null;
+  installed_tag: string | null;
+  resource_url: string | null;
+  previous_url: string | null;
+  owned: boolean;
+  withdrawn: boolean;
 }
 export type QuirkAction = "install" | "update" | "remove";
 export interface QuirkStatus {
@@ -107,22 +116,25 @@ function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
+/** Verify the dashboard card response before exposing install actions. */
+export function isDashboardCards(value: unknown): value is { items: DashboardCard[]; entity: string | null } {
+  return record(value) && (value.entity === null || (typeof value.entity === "string" &&
+    /^climate\.[a-z0-9_]+$/.test(value.entity))) && Array.isArray(value.items) && value.items.every((item) =>
+    record(item) && ["id", "title", "element", "author", "repository"].every((key) => typeof item[key] === "string") &&
+    ["available", "installed", "external", "yaml_pending", "conflict"].includes(String(item.state)) &&
+    ["candidate_tag", "installed_tag"].every((key) => item[key] === null || typeof item[key] === "string") &&
+    (item.candidate_digest === null || (typeof item.candidate_digest === "string" &&
+      /^[a-f0-9]{64}$/.test(item.candidate_digest))) &&
+    ["resource_url", "previous_url"].every((key) => item[key] === null || (typeof item[key] === "string" &&
+      item[key].startsWith("/sonoff_device_hub_cards/"))) &&
+    typeof item.owned === "boolean" && typeof item.withdrawn === "boolean");
+}
+
 /** Keep untrusted or incomplete version contracts outside panel state. */
 export function isHubStatus(value: unknown): value is HubStatus {
   return record(value) && value.api_version === 1 && value.readiness === "ready" &&
     typeof value.app_version === "string" && strings(value.capabilities) &&
     ["status", "catalog", "discovery", "diagnostics"].every((feature) => (value.capabilities as string[]).includes(feature));
-}
-
-/** Accept only a device binding and the digest used to build the fixed local module path. */
-export function isDevicePanel(value: unknown): value is { panel: DevicePanel | null } {
-  if (!record(value)) return false;
-  const panel = value.panel;
-  return panel === null || (record(panel) &&
-    typeof panel.revision === "string" && /^[0-9a-f]{64}$/.test(panel.revision) &&
-    typeof panel.mount_id === "string" && /^[0-9a-f]{32}$/.test(panel.mount_id) &&
-    typeof panel.device_id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(panel.device_id) &&
-    typeof panel.command_scope === "string" && /^[a-z][a-z0-9_]{0,47}$/.test(panel.command_scope));
 }
 
 /** Validate the reviewed Quirk and its restorable lifecycle state. */

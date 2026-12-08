@@ -20,8 +20,9 @@ from .events import EventLog, SAFE_ERRORS
 from .extensions_source import ExtensionsSource, SourceError
 from .registry_schema import (
     CatalogError, MAX_BODY, SHA256,
-    load_device_validator, load_index_validator, load_validator,
-    validate_device, validate_index, validate_resolved, validate_snapshot,
+    card_id_from_ref, load_card_validator, load_device_validator, load_index_validator, load_validator,
+    validate_card, validate_card_history, validate_device, validate_index, validate_resolved,
+    validate_snapshot,
 )
 
 HTTP_TIMEOUT = 20
@@ -117,6 +118,7 @@ class Registry:
         self._validator = await self.hass.async_add_executor_job(load_validator)
         self._index_validator = await self.hass.async_add_executor_job(load_index_validator)
         self._device_validator = await self.hass.async_add_executor_job(load_device_validator)
+        self._card_validator = await self.hass.async_add_executor_job(load_card_validator)
         try:
             self.catalog = await self.hass.async_add_executor_job(self._read_cache)
         except (OSError, CatalogError):
@@ -144,7 +146,11 @@ class Registry:
 
         try:
             envelope = json.loads(content)
-            if set(envelope) != {"schema", "wire", "etag", "checked", "history"} or envelope["schema"] != 1:
+            if (
+                set(envelope) != {"schema", "wire", "etag", "checked", "history", "source"}
+                or envelope["schema"] != 1
+                or envelope["source"] != self.source.catalog_url
+            ):
                 raise ValueError
             raw = envelope["wire"].encode("utf-8")
             data = validate_snapshot(raw, self._validator)
@@ -170,6 +176,7 @@ class Registry:
         """Persist a private cache atomically without logging a local path."""
         content = json.dumps({
             "schema": 1, "wire": catalog.raw.decode("utf-8"),
+            "source": self.source.catalog_url,
             "etag": catalog.etag, "checked": catalog.checked.isoformat(),
             "history": catalog.history,
         }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -199,7 +206,7 @@ class Registry:
             age = datetime.now(UTC) - current.checked
             freshness = "fresh" if self.error is None and timedelta() <= age < FRESH_FOR else "stale"
         return {
-            "schema_version": None,
+            "schema_version": current.data["schema_version"] if current else None,
             "revision": current.data["revision"] if current else None,
             "freshness": freshness,
             "outcome": self.outcome,
@@ -254,6 +261,7 @@ class Registry:
                 raise CatalogError("older_revision")
             if data["revision"] == old and raw != previous.raw:
                 raise CatalogError("same_revision")
+            validate_card_history(previous.data, data)
 
         history = dict(previous.history) if previous else {}
         if len(history) > MAX_HISTORY:
@@ -262,10 +270,11 @@ class Registry:
         return CachedCatalog(raw, data, etag, checked, history)
 
     async def _async_resolve_index(self, index_body: bytes) -> dict:
-        """Expand slim index device ids into full devices/<id>.json records."""
+        """Expand slim index device ids, then dashboard path refs, into a resolved catalog."""
         index = validate_index(index_body, self._index_validator)
         devices = []
         device_validator = getattr(self, "_device_validator", None)
+        card_validator = getattr(self, "_card_validator", None)
         for device_id in index["devices"]:
             try:
                 url = self.source.device_url(device_id)
@@ -275,7 +284,28 @@ class Registry:
             if response.status != 200:
                 raise CatalogError("artifact_unavailable")
             devices.append(validate_device(response.body, device_id, device_validator))
-        return {"revision": index["revision"], "devices": devices}
+
+        refs: list[str] = []
+        seen: set[str] = set()
+        for device in devices:
+            for ref in device.get("dashboard", []):
+                if ref in seen:
+                    continue
+                seen.add(ref)
+                refs.append(ref)
+
+        cards = []
+        for ref in refs:
+            card_id = card_id_from_ref(ref)
+            try:
+                url = self.source.card_record_url(ref)
+            except SourceError as error:
+                raise CatalogError(str(error) or "invalid_schema") from error
+            response = await _fetch_json(url)
+            if response.status != 200:
+                raise CatalogError("artifact_unavailable")
+            cards.append(validate_card(response.body, card_id, card_validator))
+        return {**index, "devices": devices, "dashboard": cards}
 
     async def _refresh(self) -> dict:
         """Validate, expand devices, persist, then expose the result of one refresh."""

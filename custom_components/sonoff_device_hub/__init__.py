@@ -38,6 +38,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
     version = str(integration.version)
     runtime = Runtime(hass, version, ExtensionsSource.from_entry(entry))
     await runtime.registry.async_load()
+    await runtime.cards.async_load()
     try:
         await runtime.blueprints.journal.async_load()
     except JournalError:
@@ -79,7 +80,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
         runtime = entry.runtime_data
         del entry.runtime_data
         frontend.async_remove_panel(hass, PANEL_PATH, warn_if_unknown=False)
-        await runtime.async_detach_device_panel()
+        await runtime.cards.async_close()
         await runtime.blueprints.async_close()
         await runtime.registry.async_close()
         runtime.events.record("unload")

@@ -41,6 +41,19 @@ const en = {
   removeInSettings: "Remove this blueprint in Home Assistant Blueprint settings.",
   blueprintFailed: "The blueprint could not be opened for import.",
   blueprintStale: "The catalog must be verified online before importing.",
+  dashboardCards: "Dashboard cards",
+  installedCards: "Manage installed cards",
+  noCards: "No cards installed by Hub.",
+  cardFailed: "The card operation could not be completed.",
+  cardExternal: "This card is already managed outside Hub.",
+  cardConflict: "Dashboard resource or file ownership changed. Check Dashboard Resources.",
+  cardWithdrawn: "This installed release was withdrawn from the Extensions catalog.",
+  cardYamlAdd: "Add this module under lovelace.resources and reload Dashboard resources.",
+  cardYamlRemove: "Remove this resource from YAML and reload Dashboard resources.",
+  cardCommunity: "Community contribution",
+  cardContribute: "Contribution repository",
+  cardSetup: "Reload the browser, then add this card on a Dashboard.",
+  cardSetupDocs: "How to add cards",
 } as const;
 
 export type Label = keyof typeof en;

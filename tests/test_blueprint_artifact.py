@@ -7,7 +7,7 @@ import unittest
 from custom_components.sonoff_device_hub.blueprint_artifact import ArtifactError, check_blueprint_source, verify_blueprint
 
 
-FIXTURES = Path(__file__).resolve().parents[2] / "sonoff-device-hub-extensions/tests/fixtures/blueprints"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "blueprints"
 INERT = (FIXTURES / "v1.yaml").read_bytes()
 
 

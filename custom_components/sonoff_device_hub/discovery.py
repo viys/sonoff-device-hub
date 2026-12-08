@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import DEFAULT_EXTENSIONS_REPO_NAME
 from .quirk_source import QuirkSourceError, quirk_extension_id
-from .registry_schema import blueprint_id, humanize_blueprint
+from .registry_schema import blueprint_id, card_id_from_ref, humanize_blueprint
 
 
 @dataclass(frozen=True)
@@ -182,6 +182,18 @@ def build_view(
     source, excluded = inventory
     data = catalog or {}
     catalog_devices, stem_devices, quirk_devices, rules = _index_catalog(data)
+    cards = {item["id"]: item for item in data.get("dashboard", [])}
+    card_rules: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+    # Derive card bindings from canonical identity and the integration that supplies its entities.
+    for catalog_device in catalog_devices.values():
+        for ref in catalog_device.get("dashboard", []):
+            card_id = card_id_from_ref(ref)
+            for integration in cards[card_id]["integrations"]:
+                manufacturer = catalog_device["manufacturer"]
+                field = "model_id" if integration == "mqtt" else "model"
+                card_rules[f"{integration}:{manufacturer}"].append((
+                    card_id, {"manufacturer": manufacturer, field: catalog_device["model"]},
+                ))
     models = {key: item["model"] for key, item in catalog_devices.items()}
     update_ids = updates or set()
     # Display name only; downloads use ExtensionsSource (const / config options).
@@ -239,7 +251,7 @@ def build_view(
     reasons = Counter()
     for device in source:
         rule_key = f"{device.integration}:{device.manufacturer}"
-        if device.manufacturer != "SONOFF" and rule_key not in rules:
+        if device.manufacturer != "SONOFF" and rule_key not in rules and rule_key not in card_rules:
             excluded += 1
             continue
         model, match_reason = _match(device, rules.get(rule_key, []))
@@ -247,8 +259,17 @@ def build_view(
         extension_count = 0
         if catalog_device is not None:
             extension_count = len(catalog_device.get("blueprints") or []) + len(catalog_device.get("quirks") or [])
+        # Evaluate each card independently. Different cards can match the same device.
+        candidates: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+        for card_id, predicates in card_rules.get(rule_key, []):
+            candidates[card_id].append((card_id, predicates))
+        card_matches = {
+            card_id for card_id, candidates_for_card in candidates.items()
+            if card_id in cards and _match(device, candidates_for_card)[0] is not None
+        }
+        extension_count += len(card_matches)
         # My Devices lists only catalog-managed identities with at least one extension.
-        if catalog is None or model is None or extension_count == 0:
+        if catalog is None or extension_count == 0:
             excluded += 1
             continue
         model_for_device[device.id] = model
@@ -265,6 +286,8 @@ def build_view(
             else:
                 extension_state = "incompatible"
             applicable.append({"id": item["id"], "type": item["type"], "state": extension_state})
+        applicable.extend({"id": card_id, "type": "dashboard_card", "state": "compatible"}
+                          for card_id in card_matches)
         reasons[reason] += 1
         devices.append({
             "id": device.id,

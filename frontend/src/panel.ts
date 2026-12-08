@@ -2,15 +2,15 @@ import { LitElement, css, html, type PropertyValues } from "lit";
 
 import {
   call, errorCode, isBlueprint, isBlueprintLifecycle,
-  isCatalog, isDevice, isHubStatus, isInstalledBlueprints, isQuirkPlan, isQuirkStatus, list,
+  isCatalog, isDashboardCards, isDevice, isHubStatus, isInstalledBlueprints, isQuirkPlan, isQuirkStatus, list,
   openHaBlueprintImport,
   type Blueprint, type BlueprintLifecycleStatus, type Catalog, type Connection,
-  type Device, type HomeAssistant, type HubStatus,
+  type DashboardCard, type Device, type HomeAssistant, type HubStatus,
   type InstalledBlueprint, type QuirkPlan, type QuirkStatus,
 } from "./api";
 import { labelsFor, type Label } from "./strings";
 
-type Page = "list" | "detail";
+type Page = "list" | "detail" | "cards";
 type Show = "loading" | "ready" | "reconnecting" | "error";
 
 class DeviceHubPanel extends LitElement {
@@ -26,6 +26,7 @@ class DeviceHubPanel extends LitElement {
     installed: { state: true },
     quirk: { state: true }, quirkPlan: { state: true }, quirkWorking: { state: true }, quirkError: { state: true },
     detailLoading: { state: true },
+    cards: { state: true }, cardEntity: { state: true }, cardBusy: { state: true },
   };
 
   static styles = css`
@@ -194,8 +195,35 @@ class DeviceHubPanel extends LitElement {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .card-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.15rem 0.75rem;
+      margin-top: 0.25rem;
+    }
+    a.upstream {
+      color: var(--hub-accent);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    a.upstream:hover { text-decoration: underline; }
+    a.upstream:focus-visible { outline: 2px solid var(--hub-accent); outline-offset: 2px; }
     .entry-chevron { flex: 0 0 auto; color: var(--hub-secondary); line-height: 1; }
-    .card, dd { min-width: 0; overflow-wrap: anywhere; }
+    .card > div:first-child, dd { min-width: 0; overflow-wrap: break-word; }
+    .card pre {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      margin: 0.55rem 0 0;
+      padding: 0.55rem 0.7rem;
+      box-sizing: border-box;
+      overflow-x: auto;
+      white-space: pre;
+      border-radius: 0.4rem;
+      background: var(--primary-background-color, #0002);
+      font: 0.85rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
     .update { color: var(--hub-accent); font-style: normal; }
     .fixture { font-size: 0.85rem; color: var(--hub-secondary); margin-top: 0.25rem; }
     .card .actions {
@@ -204,6 +232,7 @@ class DeviceHubPanel extends LitElement {
       justify-content: flex-end;
       flex: 1 1 auto;
     }
+    .card .actions button { white-space: nowrap; flex: 0 0 auto; }
     .device-hero { margin-top: 0.75rem; }
 
     @media (min-width: 48rem) {
@@ -255,6 +284,9 @@ class DeviceHubPanel extends LitElement {
   declare private quirkWorking: boolean;
   declare private quirkError?: Label;
   declare private detailLoading: boolean;
+  declare private cards: DashboardCard[];
+  declare private cardEntity: string | null;
+  declare private cardBusy: boolean;
   private connection?: Connection;
   private sequence = 0;
   private selection = 0;
@@ -276,6 +308,9 @@ class DeviceHubPanel extends LitElement {
     this.installed = [];
     this.quirkWorking = false;
     this.detailLoading = false;
+    this.cards = [];
+    this.cardEntity = null;
+    this.cardBusy = false;
   }
 
   /** Resume listening when HA reattaches the panel. */
@@ -440,6 +475,8 @@ class DeviceHubPanel extends LitElement {
     const selection = ++this.selection;
     this.page = "detail";
     this.device = device;
+    this.cards = [];
+    this.cardEntity = null;
     this.deviceMatches = [];
     this.blueprintStatuses = {};
     this.quirk = undefined;
@@ -448,7 +485,10 @@ class DeviceHubPanel extends LitElement {
     this.detailLoading = true;
     this.announcement = undefined;
     try {
-      const matches = await list(this.hass, "list_extensions", isBlueprint, { device_id: device.id });
+      const [matches] = await Promise.all([
+        list(this.hass, "list_extensions", isBlueprint, { device_id: device.id }),
+        this.loadDashboardCards(device.id, selection).catch(() => {}),
+      ]);
       if (selection !== this.selection) return;
       this.deviceMatches = matches;
       const statuses: Record<string, BlueprintLifecycleStatus> = {};
@@ -474,6 +514,104 @@ class DeviceHubPanel extends LitElement {
     } finally {
       if (selection === this.selection) this.detailLoading = false;
     }
+  }
+
+  /** Read applicable cards or the global list of Hub-owned installations. */
+  private async loadDashboardCards(deviceId?: string, selection = this.selection) {
+    if (!this.hass) return;
+    const result = await call(this.hass, "list_dashboard_cards", isDashboardCards,
+      deviceId ? { device_id: deviceId } : {});
+    if (selection === this.selection) {
+      this.cards = result.items;
+      this.cardEntity = result.entity;
+    }
+  }
+
+  /** Recover an installation even after its device or catalog binding is gone. */
+  private async showInstalledCards() {
+    this.menuOpen = false;
+    this.page = "cards";
+    this.cards = [];
+    this.cardEntity = null;
+    const selection = ++this.selection;
+    try {
+      await this.loadDashboardCards(undefined, selection);
+    } catch {
+      if (this.selection === selection) this.announcement = "cardFailed";
+    }
+  }
+
+  /** Confirm the exact version displayed and reload the current card state. */
+  private async changeDashboardCard(card: DashboardCard, remove: boolean) {
+    if (!this.hass || this.cardBusy) return;
+    const deviceId = this.page === "detail" ? this.device?.id : undefined;
+    if (!remove && (!deviceId || !card.candidate_digest)) return;
+    const action = remove ? this.text.quirkRemove : card.installed_tag ? this.text.quirkUpdate : this.text.quirkInstall;
+    if (!window.confirm(`${action} ${card.title} ${remove ? "" : card.candidate_tag ?? ""}?`)) return;
+    const selection = this.selection;
+    this.cardBusy = true;
+    this.announcement = undefined;
+    try {
+      await this.hass.callWS(remove
+        ? { type: "sonoff_device_hub/remove_dashboard_card", card_id: card.id }
+        : { type: "sonoff_device_hub/install_dashboard_card", card_id: card.id,
+          device_id: deviceId, sha256: card.candidate_digest });
+    } catch {
+      if (this.selection === selection) this.announcement = "cardFailed";
+    } finally {
+      if (this.selection === selection) {
+        await this.loadDashboardCards(deviceId, selection).catch(() => { this.announcement = "cardFailed"; });
+      }
+      this.cardBusy = false;
+    }
+  }
+
+  /** Use the same actions and status in device and installed-card views. */
+  private renderDashboardCards() {
+    if (!this.cards.length) return null;
+    const t = this.text;
+    return html`<section aria-label=${t.dashboardCards}>
+      <h3>${t.dashboardCards}</h3>
+      ${this.cards.map((card) => html`<article class="card">
+        <div>
+          <b>${card.title}</b>
+          <div class="card-meta">
+            ${card.installed_tag || card.candidate_tag ?
+              html`<span class="muted">${card.installed_tag ?? card.candidate_tag}</span>` : null}
+            <span class="muted">${t.cardCommunity}</span>
+            <a class="upstream" href=${`https://github.com/${card.repository}`}
+              target="_blank" rel="noopener noreferrer">${t.cardContribute}</a>
+          </div>
+          ${card.state === "external" ? html`<p>${t.cardExternal}</p>` : null}
+          ${card.state === "conflict" ? html`<p>${t.cardConflict}</p>` : null}
+          ${card.withdrawn ? html`<p>${t.cardWithdrawn}</p>` : null}
+          ${card.state === "yaml_pending" ? html`
+            ${card.previous_url ? html`<p>${t.cardYamlRemove} <code>${card.previous_url}</code></p>` : null}
+            ${card.resource_url ? html`<p>${t.cardYamlAdd}</p><pre>${`- url: ${card.resource_url}\n  type: module`}</pre>` : null}
+          ` : null}
+          ${card.state === "installed" ? html`
+            <p>${t.cardSetup}
+              <a class="upstream" href="https://www.home-assistant.io/dashboards/cards/#adding-cards-to-your-dashboard"
+                target="_blank" rel="noopener noreferrer">${t.cardSetupDocs}</a>
+            </p>
+          ` : null}
+        </div>
+        <div class="actions">
+          ${card.state === "yaml_pending" ? html`
+            <button @click=${() => this.loadDashboardCards(this.page === "detail" ? this.device?.id : undefined)}>
+              ${t.retry}
+            </button>` : null}
+          ${this.page === "detail" && card.candidate_digest ? html`
+            <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(card, false)}>
+              ${card.installed_tag ? t.quirkUpdate : t.quirkInstall}
+            </button>` : null}
+          ${card.owned && card.state !== "yaml_pending" ? html`
+            <button ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(card, true)}>
+              ${t.quirkRemove}
+            </button>` : null}
+        </div>
+      </article>`)}
+    </section>`;
   }
 
   /** Install / Update / Uninstall from file presence — no restart gate for Hub UI. */
@@ -617,7 +755,8 @@ class DeviceHubPanel extends LitElement {
       ${this.detailLoading ? html`<p class="muted">${t.loading}</p>` : html`
         ${this.renderBlueprints()}
         ${this.renderQuirkSection()}
-        ${!this.deviceMatches.length && !this.quirk ?
+        ${this.renderDashboardCards()}
+        ${!this.deviceMatches.length && !this.quirk && !this.cards.length ?
           html`<p class="muted">${t.noDevices}</p>` : null}
       `}
     `;
@@ -675,6 +814,7 @@ class DeviceHubPanel extends LitElement {
                   <button role="menuitem" type="button" ?disabled=${this.refreshing}
                     @click=${this.refresh}>${t.refresh}</button>
                   <button role="menuitem" type="button" @click=${this.download}>${t.download}</button>
+                  <button role="menuitem" type="button" @click=${this.showInstalledCards}>${t.installedCards}</button>
                 </div>
               ` : null}
             </div>
@@ -686,7 +826,10 @@ class DeviceHubPanel extends LitElement {
         </div>
         ${this.show === "error" ? html`<button @click=${this.load}>${t.retry}</button>` : null}
         ${this.show === "ready" && catalog ? html`
-          ${this.page === "detail" ? this.renderDetail() : this.renderList()}
+          ${this.page === "cards" ? html`
+            <button class="link" @click=${() => this.backToList()}>← ${t.backToDevices}</button>
+            ${this.renderDashboardCards() ?? html`<p>${t.noCards}</p>`}
+          ` : this.page === "detail" ? this.renderDetail() : this.renderList()}
           <footer class="catalog-foot" data-state=${catalog.freshness} aria-live="polite">
             ${t[catalog.freshness]}
             ${catalog.last_checked_at ? html` · ${this.date(catalog.last_checked_at)}` : null}

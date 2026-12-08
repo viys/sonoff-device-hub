@@ -8,12 +8,15 @@ from uuid import UUID
 import probatio
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 
 from .blueprint_artifact import ArtifactError
 from .blueprint_ha import BlueprintHAError
 from .blueprint_journal import JournalError
 from .blueprint_lifecycle import LifecycleError
 from .blueprint_target import TargetError
+from .card_asset import CardError
 from .const import DOMAIN
 from .events import SAFE_ERRORS
 from .quirk_preflight import QuirkPreflightError
@@ -30,6 +33,8 @@ _EXTENSION = probatio.All(
     ),
 )
 _OPERATION = probatio.All(str, probatio.Match(r"^[a-f0-9]{32}\Z"))
+_CARD = probatio.All(str, probatio.Match(r"^[a-z0-9][a-z0-9-]{0,63}\Z"))
+_DIGEST = probatio.All(str, probatio.Match(r"^[a-f0-9]{64}\Z"))
 _BLUEPRINT_ACTION = probatio.All(str, probatio.Match(r"^(import|remove)\Z"))
 _QUIRK_ACTION = probatio.All(str, probatio.Match(r"^(install|update|remove)\Z"))
 _QUIRK_ERRORS = {
@@ -96,12 +101,35 @@ async def _handle(
     elif suffix == "refresh_catalog":
         reply = await runtime.registry.async_refresh(manual=True)
         await runtime.async_bind_reviewed_quirk()
-    elif suffix == "get_device_panel":
-        mount = runtime.device_panel
-        reply = {"panel": {
-            "revision": mount.revision, "device_id": mount.device_id, "command_scope": mount.command_scope,
-            "mount_id": runtime.device_panel_mount_id,
-        } if mount else None}
+    elif suffix in {"list_dashboard_cards", "install_dashboard_card", "remove_dashboard_card"}:
+        device_id = msg.get("device_id")
+
+        async def resolve_card():
+            """Recheck the selected device and approved card before committing."""
+            if device_id is None and suffix == "install_dashboard_card":
+                return None
+            cards = await runtime.async_card_catalog(device_id)
+            return next((item for item in cards if item["id"] == msg["card_id"]), None)
+
+        try:
+            if suffix == "list_dashboard_cards":
+                cards = await runtime.async_card_catalog(device_id)
+                items = await runtime.cards.async_list(cards, installed_only=device_id is None)
+                # Suggest a config only when the selected device has one enabled climate entity.
+                climates = [
+                    entry.entity_id for entry in er.async_entries_for_device(er.async_get(hass), device_id)
+                    if entry.domain == "climate" and entry.disabled_by is None
+                ] if device_id else []
+                reply = {"items": items, "entity": climates[0] if len(climates) == 1 else None}
+            else:
+                await runtime.cards.async_change(
+                    msg["card_id"], resolve_card, digest=msg.get("sha256"), remove=suffix == "remove_dashboard_card",
+                )
+                reply = {"success": True}
+        except (CardError, HomeAssistantError, OSError) as error:
+            code = str(error) if isinstance(error, CardError) else "card_operation_failed"
+            connection.send_error(message_id, code, "Dashboard card operation could not be completed")
+            return
     elif suffix.endswith("_quirk"):
         try:
             reply = await _quirk(runtime, connection.user.id, suffix, msg)
@@ -211,13 +239,15 @@ def register_commands(hass: HomeAssistant) -> None:
     commands = {
         "get_status": {},
         "get_catalog_status": {},
-        "get_device_panel": {},
         "get_quirk": {},
         "prepare_quirk": {"action": _QUIRK_ACTION},
         "approve_quirk": {"plan_id": _OPERATION},
         "verify_quirk": {"operation_id": _OPERATION},
         "rollback_quirk": {"operation_id": _OPERATION},
         "refresh_catalog": {},
+        "list_dashboard_cards": device,
+        "install_dashboard_card": {"device_id": _DEVICE, "card_id": _CARD, "sha256": _DIGEST},
+        "remove_dashboard_card": {"card_id": _CARD},
         "list_devices": page,
         "list_extensions": {**page, **device},
         "get_extension": {"extension_id": _EXTENSION, **device},

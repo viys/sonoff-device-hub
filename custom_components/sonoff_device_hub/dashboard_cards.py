@@ -1,0 +1,294 @@
+"""Own local Dashboard cards and reconcile resource changes after restart."""
+
+import asyncio
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace.const import LOVELACE_DATA, MODE_STORAGE
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import Store
+
+from .card_asset import CARD_PREFIX, CardError, asset_url, fetch_release, owned_file, verify_file, write_asset
+from .const import DOMAIN
+
+_ROUTE_READY = f"{DOMAIN}.card_route"
+
+
+class DashboardCards:
+    """Serialize HA resource writes across all devices linked to a card."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Keep reviewed assets separate from third-party and user files."""
+        self.hass = hass
+        self.root = Path(hass.config.path("www", DOMAIN, "cards"))
+        self.store: Store[dict] = Store(hass, 1, f"{DOMAIN}.dashboard_cards", atomic_writes=True)
+        self.items: dict[str, dict] = {}
+        self.lock = asyncio.Lock()
+        self.closed = False
+
+    async def async_load(self) -> None:
+        """Load the journal and register a route even on HA without /local."""
+        self.items = await self.store.async_load() or {}
+        if not self.hass.data.get(_ROUTE_READY):
+            await self.hass.async_add_executor_job(self.root.mkdir, 0o755, True, True)
+            await self.hass.http.async_register_static_paths([
+                StaticPathConfig(CARD_PREFIX, str(self.root), False),
+            ])
+            self.hass.data[_ROUTE_READY] = True
+
+    async def async_close(self) -> None:
+        """Wait for in-flight changes before an entry can be reloaded."""
+        self.closed = True
+        async with self.lock:
+            pass
+
+    async def _save(self, card_id: str, item: dict | None) -> None:
+        """Commit a changed journal record before publishing it in memory."""
+        next_items = dict(self.items)
+        if item is None:
+            next_items.pop(card_id, None)
+        else:
+            next_items[card_id] = item
+        await self.store.async_save(next_items)
+        self.items = next_items
+
+    async def _resources(self):
+        """Resolve the live collection because HA can reload YAML resources."""
+        lovelace = self.hass.data.get(LOVELACE_DATA)
+        if lovelace is None:
+            raise CardError("card_resources_unavailable")
+        await lovelace.resources.async_get_info()
+        return lovelace.resources, lovelace.resource_mode == MODE_STORAGE
+
+    async def _file_exists(self, target: dict | None) -> bool:
+        """Check the locally served asset against the recorded release."""
+        return target is not None and await self.hass.async_add_executor_job(
+            verify_file, self.root, target["url"], target["release"],
+        )
+
+    async def _clean_file(self, target: dict | None, collection) -> None:
+        """Remove a verified file only when no HA resource references it."""
+        if target is None:
+            return
+        if any(self._path(row["url"]) == target["url"] for row in collection.async_items()):
+            return
+        if await self._file_exists(target):
+            path = await self.hass.async_add_executor_job(owned_file, self.root, target["url"])
+            await self.hass.async_add_executor_job(path.unlink, True)
+
+    @staticmethod
+    def _path(url: str) -> str:
+        """Compare local resource paths while ignoring browser version queries."""
+        return unquote(urlsplit(url).path)
+
+    @staticmethod
+    def _row(collection, resource_id: str | None):
+        """Find an owned storage entry by the ID assigned by HA."""
+        return next(
+            (row for row in collection.async_items() if resource_id and row.get("id") == resource_id), None,
+        )
+
+    async def _persist_resources(self, collection) -> None:
+        """Flush HA storage before advancing the card journal."""
+        await collection.store.async_save({"items": collection.async_items()})
+
+    async def _settle(self, card_id: str, item: dict, collection, storage: bool) -> dict | None:
+        """Resolve an interrupted operation from HA resource state and local digests."""
+        pending = item.get("pending")
+        if pending is None:
+            return item
+        active = item["active"]
+        target = pending["target"]
+        mode = pending["mode"]
+        if storage != (mode == "storage"):
+            raise CardError("card_ownership_conflict")
+        rows = collection.async_items()
+        if mode == "yaml":
+            # YAML staging waits for the new resource and for removal of the prior one.
+            if active and any(self._path(row["url"]) == active["url"] for row in rows):
+                return item
+            if target and not any(
+                self._path(row["url"]) == target["url"] and row["type"] == "module" for row in rows
+            ):
+                if not await self._file_exists(target):
+                    settled = {**item, "pending": None} if active else None
+                    await self._save(card_id, settled)
+                    return settled
+                return item
+            resource_id = None
+        else:
+            row = self._row(collection, item["resource_id"])
+            if row is None and target and not item["resource_id"]:
+                # A new storage resource may exist before create returned its ID.
+                row = next((row for row in rows if row["url"] == target["url"]), None)
+            if target and (row is None or row["url"] != target["url"] or row["type"] != "module"):
+                if row and (active is None or row["url"] != active["url"] or row["type"] != "module"):
+                    raise CardError("card_ownership_conflict")
+                await self._clean_file(target, collection)
+                settled = {**item, "pending": None} if active else None
+                await self._save(card_id, settled)
+                return settled
+            if target is None and row is not None:
+                # Resource removal did not commit. Leave the previous version usable.
+                if active is None or row["url"] != active["url"] or row["type"] != "module":
+                    raise CardError("card_ownership_conflict")
+                settled = {**item, "pending": None}
+                await self._save(card_id, settled)
+                return settled
+            resource_id = row.get("id") if row else None
+        if target and not await self._file_exists(target):
+            raise CardError("card_ownership_conflict")
+        if mode == "storage":
+            await self._persist_resources(collection)
+        await self._clean_file(active, collection)
+        settled = {**item, "active": target, "resource_id": resource_id, "pending": None} if target else None
+        await self._save(card_id, settled)
+        return settled
+
+    def _describe(self, card: dict, item: dict | None, collection) -> dict:
+        """Expose one shared card state with safe install and setup information."""
+        releases = card.get("releases", [])
+        release = max((release for release in releases if not release["withdrawn"]),
+                      key=lambda release: release["sequence"], default=None)
+        active = item["active"] if item else None
+        pending = item.get("pending") if item else None
+        known_paths = {asset_url(card["id"], entry) for entry in releases}
+        known_files = {entry["asset"] for entry in releases}
+        if active:
+            known_paths.add(active["url"])
+            known_files.add(active["release"]["asset"])
+        external = any(
+            (path := self._path(row["url"])).rsplit("/", 1)[-1] in known_files and path not in known_paths
+            for row in collection.async_items()
+        )
+        if item is None:
+            external |= any(self._path(row["url"]) in known_paths for row in collection.async_items())
+        available = release is not None and (
+            active is None or (
+                release["sequence"] > active["release"]["sequence"] and release["sha256"] != active["release"]["sha256"]
+            )
+        )
+        return {
+            "id": card["id"], "title": card["title"], "element": card["element"],
+            "author": card["author"], "repository": card["repository"],
+            "state": ("yaml_pending" if pending else "external" if external else "installed" if active else "available"),
+            "installed_tag": active["release"]["tag"] if active else None,
+            "candidate_digest": release["sha256"] if release and available and not external and pending is None else None,
+            "candidate_tag": release["tag"] if release and available and not external and pending is None else None,
+            "resource_url": pending["target"]["url"] if pending and pending["target"] else None,
+            "previous_url": active["url"] if active else None,
+            "owned": item is not None,
+            "withdrawn": bool(active and any(
+                entry["sha256"] == active["release"]["sha256"] and entry["withdrawn"] for entry in releases
+            )),
+        }
+
+    async def async_list(self, cards: list[dict], *, installed_only: bool = False) -> list[dict]:
+        """Read state and settle pending work when the resource collection is available."""
+        async with self.lock:
+            collection, storage = await self._resources()
+            by_id = {card["id"]: card for card in cards}
+            if installed_only:
+                by_id = {card_id: by_id.get(card_id, item["card"]) for card_id, item in self.items.items()}
+            result = []
+            for card_id, card in by_id.items():
+                item = self.items.get(card_id)
+                if item is not None:
+                    try:
+                        item = await self._settle(card_id, item, collection, storage)
+                        if item and item["active"] and not await self._file_exists(item["active"]):
+                            raise CardError("card_ownership_conflict")
+                        if storage and item and item["active"]:
+                            row = self._row(collection, item["resource_id"])
+                            if row is None or row["url"] != item["active"]["url"] or row["type"] != "module":
+                                raise CardError("card_ownership_conflict")
+                    except (CardError, HomeAssistantError, OSError):
+                        result.append({**self._describe(card, self.items.get(card_id), collection),
+                                       "state": "conflict", "candidate_digest": None, "candidate_tag": None})
+                        continue
+                if item is not None or not installed_only:
+                    result.append(self._describe(card, item, collection))
+            return result
+
+    async def async_change(
+        self, card_id: str, resolve_card, *, digest: str | None = None, remove: bool = False,
+    ) -> dict:
+        """Apply a confirmed catalog release or remove a Hub-owned card."""
+        async with self.lock:
+            if self.closed:
+                raise CardError("card_resources_unavailable")
+            card = await resolve_card()
+            collection, storage = await self._resources()
+            item = self.items.get(card_id)
+            if item:
+                item = await self._settle(card_id, item, collection, storage)
+            if item and item.get("pending"):
+                pending_target = item["pending"]["target"]
+                if not remove or pending_target is None or any(
+                    self._path(row["url"]) == pending_target["url"] for row in collection.async_items()
+                ):
+                    raise CardError("card_operation_pending")
+                # Allow cancelling a staged YAML asset before users add its resource.
+                previous_card = item["card"]
+                await self._clean_file(pending_target, collection)
+                item = {**item, "pending": None} if item["active"] else None
+                await self._save(card_id, item)
+                if item is None:
+                    return self._describe(card or previous_card, item, collection)
+            if remove and item is None:
+                raise CardError("card_ownership_conflict")
+            if card is None:
+                if not remove:
+                    raise CardError("card_incompatible")
+                card = item["card"]
+            active = item["active"] if item else None
+            resource_id = item["resource_id"] if item else None
+            if storage and item is not None:
+                row = self._row(collection, resource_id)
+                if row is None and remove:
+                    resource_id = None
+                elif row is None or row["url"] != active["url"] or row["type"] != "module":
+                    raise CardError("card_ownership_conflict")
+            target = None
+            raw = None
+            if not remove:
+                status = self._describe(card, item, collection)
+                if active and digest == active["release"]["sha256"] and await self._file_exists(active):
+                    return status
+                if status["state"] == "external" or status["candidate_digest"] != digest or digest is None:
+                    raise CardError("card_ownership_conflict")
+                release = next(r for r in card["releases"] if r["tag"] == status["candidate_tag"])
+                target = {"url": asset_url(card_id, release), "release": release}
+                raw = await fetch_release(card, release)
+                # A catalog refresh or a device change can happen during the download.
+                current = await resolve_card()
+                if current != card:
+                    raise CardError("card_incompatible")
+                if self._describe(card, item, collection)["state"] == "external":
+                    raise CardError("card_ownership_conflict")
+            entry = {
+                "card": {key: card[key] for key in ("id", "title", "element", "author", "repository")},
+                "active": active, "resource_id": resource_id,
+                "pending": {"mode": "storage" if storage else "yaml", "target": target},
+            }
+            await self._save(card_id, entry)
+            if target:
+                await self.hass.async_add_executor_job(write_asset, self.root, target["url"], target["release"], raw)
+            if storage:
+                # Another installer or an HA administrator may edit resources while staging.
+                if resource_id:
+                    row = self._row(collection, resource_id)
+                    if row is None or row["url"] != active["url"] or row["type"] != "module":
+                        raise CardError("card_ownership_conflict")
+                if target and self._describe(card, item, collection)["state"] == "external":
+                    raise CardError("card_ownership_conflict")
+                if target and resource_id:
+                    await collection.async_update_item(resource_id, {"url": target["url"]})
+                elif target:
+                    await collection.async_create_item({"res_type": "module", "url": target["url"]})
+                elif resource_id:
+                    await collection.async_delete_item(resource_id)
+            item = await self._settle(card_id, entry, collection, storage)
+            return self._describe(card, item, collection)

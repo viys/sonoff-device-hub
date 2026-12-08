@@ -20,6 +20,7 @@ _PATH = re.compile(r"^[A-Za-z0-9_]+(?:/[A-Za-z0-9._-]+)+\.ya?ml$")
 _QUIRK_DIR = re.compile(r"^[a-z0-9]+(?:/[a-z0-9_-]+)+$")
 _DEVICE_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _JSON_PATH = re.compile(r"^[A-Za-z0-9_]+(?:/[A-Za-z0-9._-]+)+\.json$")
+_CARD_REF = re.compile(r"^(upstream|local)/([a-z0-9]+(?:-[a-z0-9]+)*)$")
 
 
 class SourceError(ValueError):
@@ -118,6 +119,21 @@ class ExtensionsSource:
         if not _DEVICE_ID.fullmatch(device_id):
             raise SourceError("invalid_source_path")
         path = f"devices/{device_id}.json"
+        if not _JSON_PATH.fullmatch(path):
+            raise SourceError("invalid_source_path")
+        return f"https://raw.githubusercontent.com/{self.repository}/{self.ref}/{path}"
+
+    def card_record_url(self, ref: str) -> str:
+        """Raw URL for a device dashboard path: upstream|local/<card-id>."""
+        match = _CARD_REF.fullmatch(ref)
+        if match is None:
+            raise SourceError("invalid_source_path")
+        kind, card_id = match.group(1), match.group(2)
+        path = (
+            f"dashboard/upstream/{card_id}.json"
+            if kind == "upstream"
+            else f"dashboard/local/{card_id}/card.json"
+        )
         if not _JSON_PATH.fullmatch(path):
             raise SourceError("invalid_source_path")
         return f"https://raw.githubusercontent.com/{self.repository}/{self.ref}/{path}"
