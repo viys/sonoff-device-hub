@@ -52,7 +52,7 @@ class DeviceHubPanel extends LitElement {
     h1, h2, h3, p { margin: 0; }
     h1 { font-size: clamp(1.35rem, 2.2vw + 0.85rem, 2rem); line-height: 1.2; font-weight: 620; }
     h2 { font-size: clamp(1.05rem, 0.4vw + 1rem, 1.25rem); font-weight: 600; }
-    h3 { font-size: 1rem; margin: 1.35rem 0 0.55rem; }
+    h3 { font-size: clamp(1.1rem, 0.35vw + 1.05rem, 1.25rem); font-weight: 600; margin: 1.35rem 0 0.55rem; }
     header, .actions { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
     header { align-items: flex-start; justify-content: space-between; }
     .brand-text {
@@ -139,7 +139,9 @@ class DeviceHubPanel extends LitElement {
       border: 0;
       background: transparent;
       color: var(--hub-accent);
-      min-height: 2.25rem;
+      font-size: clamp(1.05rem, 0.3vw + 1rem, 1.15rem);
+      font-weight: 550;
+      min-height: 2.5rem;
       padding-inline: 0;
     }
 
@@ -497,6 +499,8 @@ class DeviceHubPanel extends LitElement {
         this.quirkPlan = undefined;
         const code = errorCode(error);
         this.quirkError = code === "custom_quirk_conflict" || code === "built_in_quirk_conflict" ? "quirkConflict" :
+          code === "quirks_restart_required" ? "quirkRestartRequired" :
+          code === "quirks_config_unavailable" ? "quirkConfigUnavailable" :
           "quirkFailed";
       }
     } finally {

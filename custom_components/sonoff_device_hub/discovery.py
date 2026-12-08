@@ -202,11 +202,12 @@ def build_view(
         })
         relevant.update(device_ids)
         available.update(device_ids)
+        model_labels = [models[key] for key in device_ids]
         summary = {
             "id": identity,
-            "name": humanize_blueprint(relative),
+            "name": humanize_blueprint(relative, model_labels),
             "selection": selected,
-            "models": [models[key] for key in device_ids],
+            "models": model_labels,
             "publisher": "SONOFF",
             "test_only": False,
             "repository": repo_name,

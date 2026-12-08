@@ -135,8 +135,38 @@ def blueprint_id(relative: str) -> str:
     return Path(name).stem
 
 
-def humanize_blueprint(relative: str) -> str:
-    return blueprint_id(relative).replace("_", " ").strip().title()
+# Canonical model labels keyed by compact alnum form (tp_wgzba / tpwgzba / TP-WGZBA → tpwgzba).
+_KNOWN_MODELS = {
+    "tpwgzba": "TP-WGZBA",
+    "trvzbl": "TRV-ZBL",
+    "trvzbt": "TRV-ZBT",
+    "trvzb": "TRVZB",
+    "snzb02dr2": "SNZB-02DR2",
+    "snzb03pr2": "SNZB-03PR2",
+}
+
+
+def _compact_model(value: str) -> str:
+    """Normalize model / stem fragments for equality (ignore case, -, _)."""
+    return re.sub(r"[^a-z0-9]", "", value.lower())
+
+
+def humanize_blueprint(relative: str, models: list[str] | None = None) -> str:
+    """Local title from the YAML stem; preserve matched model ids (no network fetch)."""
+    stem = blueprint_id(relative)
+    labels = dict(_KNOWN_MODELS)
+    for model in models or ():
+        if isinstance(model, str) and model.strip():
+            labels[_compact_model(model)] = model.strip()
+    parts = stem.split("_")
+    for length in range(min(4, len(parts)), 0, -1):
+        chunk = "".join(parts[-length:])
+        label = labels.get(_compact_model(chunk))
+        if label is None:
+            continue
+        head = " ".join(parts[:-length]).strip().title()
+        return f"{head} {label}".strip() if head else label
+    return stem.replace("_", " ").strip().title()
 
 
 def normalize_device(data: dict) -> dict:

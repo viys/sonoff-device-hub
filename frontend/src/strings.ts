@@ -10,6 +10,8 @@ const en = {
   quirkBusy: "A different administrator or Quirk has a pending change.",
   quirkFailed: "The Quirk operation could not be completed.",
   quirkConflict: "A custom ZHA quirk already matches this device. Remove it from the custom quirks folder, then retry.",
+  quirkRestartRequired: "Custom quirks path was added to configuration.yaml. Restart Home Assistant, then Install again.",
+  quirkConfigUnavailable: "Could not update configuration.yaml for ZHA custom quirks. Add custom_quirks_path under zha manually.",
   quirkNotInstalled: "Not installed",
   quirkInstalled: "Installed",
   quirkLegacy: "This older installation can be uninstalled.",

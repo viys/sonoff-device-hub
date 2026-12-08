@@ -16,6 +16,7 @@ from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
+from .quirk_config import ensure_zha_custom_quirks_path
 from .quirk_file import QuirkFile
 from .quirk_ha import QuirkObservation, require_no_conflict
 from .quirk_preflight import MAX_QUIRK_BYTES, QuirkPreflightError, QuirkTarget, check_zha_versions, verify_reviewed_quirk
@@ -247,7 +248,15 @@ class QuirkLifecycle:
             state = self._current()
             if state["pending"] is not None:
                 raise QuirkPreflightError("operation_pending")
-            observation = self._observe(device_id)
+            try:
+                observation = self._observe(device_id)
+            except QuirkPreflightError as error:
+                if str(error) != "quirks_not_configured":
+                    raise
+                ensured = await self.hass.async_add_executor_job(ensure_zha_custom_quirks_path, self.hass)
+                if ensured.restart_required:
+                    raise QuirkPreflightError("quirks_restart_required") from None
+                observation = self._observe(device_id)
             plan = _Plan(owner, device_id, action, extension_id, observation, candidate, monotonic() + _PLAN_LIFETIME)
             before, after = await self.hass.async_add_executor_job(self._check_plan, plan, state["installed"])
             self._plans = {key: item for key, item in self._plans.items() if item.expires > monotonic()}

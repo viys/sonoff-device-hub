@@ -8,7 +8,8 @@ import re
 import stat
 from uuid import uuid4
 
-from .quirk_preflight import MAX_QUIRK_BYTES, QuirkPreflightError, configured_directory
+from .quirk_config import ensure_quirks_directory
+from .quirk_preflight import MAX_QUIRK_BYTES, QuirkPreflightError, quirk_directory_path
 
 
 _IDENTITY = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -22,7 +23,7 @@ class QuirkFile:
         """Bind to operator configuration and generate a unique Python module name."""
         if len(extension_id) > 129 or not _IDENTITY.fullmatch(extension_id) or not _DIGEST.fullmatch(digest):
             raise QuirkPreflightError("invalid_request")
-        self.directory = configured_directory(str(directory))
+        self.directory = quirk_directory_path(str(directory))
         name = extension_id.replace(".", "__").replace("-", "_")
         # Native Python bytecode is version-specific, even for rapid same-size updates.
         self.filename = f"sonoff_hub_{name}_{digest}.py"
@@ -78,6 +79,7 @@ class QuirkFile:
         """Expose verified bytes to native ZHA without overwriting an existing module."""
         if not data or len(data) > MAX_QUIRK_BYTES or sha256(data).hexdigest() != self.digest:
             raise QuirkPreflightError("hash_mismatch")
+        self.directory = ensure_quirks_directory(self.directory)
         with self._open_directory() as directory:
             name = f".hub-quirk-{uuid4().hex}.pending"
             descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640, dir_fd=directory)

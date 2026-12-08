@@ -636,6 +636,8 @@ var we = {
 	quirkBusy: "A different administrator or Quirk has a pending change.",
 	quirkFailed: "The Quirk operation could not be completed.",
 	quirkConflict: "A custom ZHA quirk already matches this device. Remove it from the custom quirks folder, then retry.",
+	quirkRestartRequired: "Custom quirks path was added to configuration.yaml. Restart Home Assistant, then Install again.",
+	quirkConfigUnavailable: "Could not update configuration.yaml for ZHA custom quirks. Add custom_quirks_path under zha manually.",
 	quirkNotInstalled: "Not installed",
 	quirkInstalled: "Installed",
 	quirkLegacy: "This older installation can be uninstalled.",
@@ -730,7 +732,7 @@ var De = class extends q {
     h1, h2, h3, p { margin: 0; }
     h1 { font-size: clamp(1.35rem, 2.2vw + 0.85rem, 2rem); line-height: 1.2; font-weight: 620; }
     h2 { font-size: clamp(1.05rem, 0.4vw + 1rem, 1.25rem); font-weight: 600; }
-    h3 { font-size: 1rem; margin: 1.35rem 0 0.55rem; }
+    h3 { font-size: clamp(1.1rem, 0.35vw + 1.05rem, 1.25rem); font-weight: 600; margin: 1.35rem 0 0.55rem; }
     header, .actions { display: flex; flex-wrap: wrap; gap: 0.55rem 1rem; }
     header { align-items: flex-start; justify-content: space-between; }
     .brand-text {
@@ -817,7 +819,9 @@ var De = class extends q {
       border: 0;
       background: transparent;
       color: var(--hub-accent);
-      min-height: 2.25rem;
+      font-size: clamp(1.05rem, 0.3vw + 1rem, 1.15rem);
+      font-weight: 550;
+      min-height: 2.5rem;
       padding-inline: 0;
     }
 
@@ -1042,7 +1046,7 @@ var De = class extends q {
 				if (t === this.selection) {
 					this.quirkPlan = void 0;
 					let t = Z(e);
-					this.quirkError = t === "custom_quirk_conflict" || t === "built_in_quirk_conflict" ? "quirkConflict" : "quirkFailed";
+					this.quirkError = t === "custom_quirk_conflict" || t === "built_in_quirk_conflict" ? "quirkConflict" : t === "quirks_restart_required" ? "quirkRestartRequired" : t === "quirks_config_unavailable" ? "quirkConfigUnavailable" : "quirkFailed";
 				}
 			} finally {
 				t === this.selection && (this.quirkWorking = !1);
@@ -1093,7 +1097,7 @@ var De = class extends q {
 			install: t.quirkInstall,
 			update: t.quirkUpdate,
 			remove: t.quirkRemove
-		};
+		}, o = this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : "";
 		return I`
       <section aria-label=${t.quirks}>
         <h3>${t.quirks}</h3>
@@ -1101,10 +1105,7 @@ var De = class extends q {
           <span>
             <b>${i ? t.quirkInstalled : t.quirkNotInstalled}</b>
             ${e.update_available ? I`<span class="muted update">${t.updateAvailable}</span>` : null}
-            ${(() => {
-			let n = this.quirkError ? t[this.quirkError] : e.state === "recovery_required" ? t.quirkRecovery : e.state === "busy" ? t.quirkBusy : e.legacy_installed ? t.quirkLegacy : "";
-			return n ? I`<p role="status" class="notice">${n}</p>` : null;
-		})()}
+            ${o ? I`<p role="status" class="notice">${o}</p>` : null}
           </span>
           <div class="actions">
             ${r && !i ? I`<button class="primary" ?disabled=${this.quirkWorking}
