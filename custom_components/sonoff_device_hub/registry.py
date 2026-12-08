@@ -31,6 +31,8 @@ MAX_CACHE = 5 * MAX_BODY
 FRESH_FOR = timedelta(hours=24)
 MANUAL_COOLDOWN = 10
 _ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]{0,254}"')
+_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+_USER_AGENT = "SONOFF-Device-Hub"
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,12 @@ class CachedCatalog:
 
 async def _fetch_json(url: str, *, etag: str | None = None) -> Response:
     """GET one JSON document without credentials, redirects or compression."""
-    headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
+    headers = {
+        "Accept": "application/json",
+        "Accept-Encoding": "identity",
+        "User-Agent": _USER_AGENT,
+        "Cache-Control": "no-cache",
+    }
     if etag is not None:
         headers["If-None-Match"] = etag
     async with ClientSession(
@@ -269,15 +276,36 @@ class Registry:
         self._untrusted_cache = False
         return CachedCatalog(raw, data, etag, checked, history)
 
-    async def _async_resolve_index(self, index_body: bytes) -> dict:
+    async def _pin_source(self) -> ExtensionsSource:
+        """Resolve a branch/tag ref to a commit SHA so raw CDN cannot serve a stale tree."""
+        source = self.source
+        if _COMMIT.fullmatch(source.ref):
+            return source
+        response = await _fetch_json(
+            f"https://api.github.com/repos/{source.repository}/commits/{source.ref}"
+        )
+        if response.status != 200:
+            return source
+        try:
+            sha = str(json.loads(response.body.decode("utf-8"))["sha"])
+        except (UnicodeError, json.JSONDecodeError, KeyError, TypeError, ValueError):
+            return source
+        if not _COMMIT.fullmatch(sha):
+            return source
+        return ExtensionsSource(source.repository, sha)
+
+    async def _async_resolve_index(
+        self, index_body: bytes, source: ExtensionsSource | None = None,
+    ) -> dict:
         """Expand slim index device ids, then dashboard path refs, into a resolved catalog."""
+        source = source or self.source
         index = validate_index(index_body, self._index_validator)
         devices = []
         device_validator = getattr(self, "_device_validator", None)
         card_validator = getattr(self, "_card_validator", None)
         for device_id in index["devices"]:
             try:
-                url = self.source.device_url(device_id)
+                url = source.device_url(device_id)
             except SourceError as error:
                 raise CatalogError(str(error) or "invalid_schema") from error
             response = await _fetch_json(url)
@@ -298,7 +326,7 @@ class Registry:
         for ref in refs:
             card_id = card_id_from_ref(ref)
             try:
-                url = self.source.card_record_url(ref)
+                url = source.card_record_url(ref)
             except SourceError as error:
                 raise CatalogError(str(error) or "invalid_schema") from error
             response = await _fetch_json(url)
@@ -316,10 +344,16 @@ class Registry:
         self.events.record("refresh_start", correlation=correlation)
         stage = "refresh_failure"
         try:
+            pinned = await self._pin_source()
+            fetch = (
+                self.fetch if pinned.ref == self.source.ref else bind_catalog_fetch(pinned)
+            )
+            # Branch etags do not apply to commit-pinned URLs; avoid a false 304.
+            conditional = previous.etag if previous and pinned.ref == self.source.ref else None
             async with asyncio.timeout(HTTP_TIMEOUT * 3):
-                response = await self.fetch(previous.etag if previous else None)
+                response = await fetch(conditional)
                 if response.status == 304 and previous is None:
-                    response = await self.fetch(None)
+                    response = await fetch(None)
 
             etag = response.etag if response.etag and _ETAG.fullmatch(response.etag) else None
             checked = datetime.now(UTC)
@@ -329,7 +363,7 @@ class Registry:
                 candidate = replace(previous, etag=etag or previous.etag, checked=checked)
             elif response.status == 200:
                 stage = "validation_rejected"
-                resolved = await self._async_resolve_index(response.body)
+                resolved = await self._async_resolve_index(response.body, source=pinned)
                 candidate = await self.hass.async_add_executor_job(
                     self._accept_resolved, resolved, etag, checked,
                 )
