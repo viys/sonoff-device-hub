@@ -142,6 +142,7 @@ _KNOWN_MODELS = {
     "trvzbt": "TRV-ZBT",
     "trvzb": "TRVZB",
     "snzb02dr2": "SNZB-02DR2",
+    "snzb02ul": "SNZB-02UL",
     "snzb03pr2": "SNZB-03PR2",
 }
 

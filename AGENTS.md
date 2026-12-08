@@ -13,6 +13,6 @@
 
 ## Tests and CI
 
-- Name tests, fixtures, and runners by behavior. Use names such as `test_quirk_config.py`, `test_blueprint_import.py`, and `quirk_restart_fixture`. A contributor should be able to tell what a test covers from its name and source.
+- Name tests, fixtures, and runners by behavior. Use names such as `test_quirk_config.py`, `test_blueprint_import.py`, and `standalone_zbl_panel_fixture`. A contributor should be able to tell what a test covers from its name and source.
 - When reorganizing tests, preserve feature and regression coverage. Update imports, fixture paths, test discovery, and CI commands together. Remove checks whose behavior was retired or whose coverage is duplicated elsewhere after verifying the scope.
 - Reuse a single set of checks for push, pull request, and manual runs. Use read-only permissions for normal CI. Run the relevant checks with `gh workflow run` and verify the result with `gh run watch --exit-status` or `gh pr checks --watch`. Report what passed and what remains unverified.

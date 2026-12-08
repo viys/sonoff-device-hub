@@ -1,5 +1,7 @@
 # P0-B（B-local）实施报告
 
+> 历史验证记录。下文已退役的脚本可在 Hub 提交 `3a0c0bc0aee52b050d001bde15e86af805cc1add` 和 Extensions 提交 `20ce1170305f27301f5d0d31a48a28cc0b90e201` 中查阅。复现需使用报告对应的固件、镜像与应用版本。现行测试见 [测试说明](../../tests/README.md)。
+
 - **验证日期** 2026-12-02（Asia/Shanghai）
 - **应用仓库本地评审分支** `poc/p0-b-local`
 - **实施提交** `1a0b419fc7158f45c9448ab350ca24f639a4cdc7`

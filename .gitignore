@@ -222,3 +222,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local planning files
+/findings.md
+/progress.md
+/task_plan.md

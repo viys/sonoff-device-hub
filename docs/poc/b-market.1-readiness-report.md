@@ -1,5 +1,7 @@
 # B-market.1 发布准备报告
 
+> 历史验证记录。下文已退役的脚本可在 Hub 提交 `3a0c0bc0aee52b050d001bde15e86af805cc1add` 和 Extensions 提交 `20ce1170305f27301f5d0d31a48a28cc0b90e201` 中查阅。复现需使用报告对应的固件、镜像与应用版本。现行测试见 [测试说明](../../tests/README.md)。
+
 2026-12-02（Asia/Shanghai）。**BM01–BM03 PASS，公开发布 BLOCKED，BM04–BM08 NOT RUN。**
 
 应用仓库 `origin` 为 `https://github.com/viys/sonoff-device-hub.git`。从干净的工作区执行 `git fetch origin`、`git switch poc/p0-b-local` 和 `git pull --ff-only`，确认基线为 `3eff07ec2ac959d0bbd72e741bb8628554f90cee`。B-local 签收仍有效。工作范围依据 [B-market 开发合同](b-market-development-contract.md)。

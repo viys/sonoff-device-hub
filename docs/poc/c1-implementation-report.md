@@ -1,5 +1,7 @@
 # SONOFF Device Hub P0-C1 实施报告
 
+> 历史验证记录。下文已退役的脚本可在 Hub 提交 `3a0c0bc0aee52b050d001bde15e86af805cc1add` 和 Extensions 提交 `20ce1170305f27301f5d0d31a48a28cc0b90e201` 中查阅。复现需使用报告对应的固件、镜像与应用版本。现行测试见 [测试说明](../../tests/README.md)。
+
 依据 [C1 开发合同](c1-development-contract.md)、[Registry Schema](../architecture/c1-registry-schema.md)、[C1 界面和 API](../architecture/c1-ui.md) 与 [诊断规范](../architecture/diagnostics.md)，实现 SONOFF 设备只读发现、蓝图元数据浏览和 Hub 诊断。应用与扩展仍分别维护，目录刷新和扩展版本发现独立于应用发布。C1 产品界面仅提供英文，通过同一份类型化文案表读取 HA locale，未支持的 locale 回退到英文。
 
 ## 基线和产物
