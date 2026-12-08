@@ -2,7 +2,7 @@
 
 A Home Assistant integration for discovering, installing, and managing extensions for SONOFF devices.
 
-> **Project status:** B-market accepted; C1–C4 acceptance preview 0.1.2 exists. v0.8 design revision pending implementation; no formal listing.
+> **Project status:** This branch contains the device-first Hub UI. The integration manifest declares version 0.1.2. Formal Marketplace listing is pending.
 
 SONOFF Device Hub is dedicated to SONOFF devices in Home Assistant. Its modular, data-driven core avoids per-model application changes. Other brands may participate in SONOFF automations, but are not independent supported products.
 
@@ -10,7 +10,7 @@ SONOFF Device Hub is dedicated to SONOFF devices in Home Assistant. Its modular,
 
 Only Blueprint Manager, ZHA Quirk Manager and Device Panels (first: ZBL Weekly Schedule), with necessary discovery/catalog support, are in MVP 1.0. All other features in the table are long-term planning only. See [MVP scope](docs/architecture/mvp-scope.md).
 
-| Feature | Planned capability |
+| Feature | Scope |
 | --- | --- |
 | Device discovery | Recommend compatible extensions for existing devices |
 | ZHA Quirks | Install and manage device support extensions |
@@ -22,7 +22,7 @@ Only Blueprint Manager, ZHA Quirk Manager and Device Panels (first: ZBL Weekly S
 | Presets and tools | Configuration templates and diagnostics |
 | Firmware resources | Authorized OTA discovery and management, subject to validation |
 
-Device management features are planned, not implemented. The minimal application is implemented and distribution tested. Installation mechanisms and supported versions require technical validation.
+The device list shows compatible Blueprints and ZHA Quirks. The independent Device Panel design and its validation status are documented in the [R2 and R4 report](docs/poc/v0.8-r2-r4-report.md).
 
 ## Architecture
 

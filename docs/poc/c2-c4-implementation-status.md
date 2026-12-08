@@ -16,7 +16,7 @@
 
 HA Core 2026.11.1 原生蓝图模型由 `components/blueprint/models.py` 提供，验证器和 reload 服务位于 `components/automation/{config,helpers,services}.py`。原生 `async_add_blueprint` 直接写目标，更新时调用自动化重载，具体实现见固定 Core 提交。Hub 使用原生校验、缓存和重载接口，另外验证受管文件路径、原子写入和恢复。未使用本地特权凭证或模拟 WebSocket 连接。[HA 源码](https://github.com/home-assistant/core/tree/d8a0dc698c8946b44e455d904000db563cfbf1ba/homeassistant/components) · [HA 蓝图发布说明](https://contributors.home-assistant.io/marketplace/guides/blueprints/)
 
-故障注入由 `pwsh -File tests/run-c2-crash-ha.ps1` 重现。测试绑定 `127.0.0.1:18131`；两次停止均使用一次性配置卷，验证后已移除容器和卷。[故障恢复及必填输入日志](../../build/p0-c2/ha-c2-crash.log)
+故障注入由 `pwsh -File tests/ha/run-blueprint-recovery.ps1` 重现。测试绑定 `127.0.0.1:18131`；两次停止均使用一次性配置卷，验证后已移除容器和卷。[故障恢复及必填输入日志](../../build/p0-c2/ha-c2-crash.log)
 
 真实蓝图候选为 `remote_temperature_link_trv_zbl.yaml`。用户已确认 SONOFF 再分发授权，许可条款或授权依据待补录。两版原始 Git blob 已固定供本地迁移验证。YAML 记录的作者为 Sonoff。原路径从 `a4072ac` 引入，最新固定提交之前最后一次修改为 `b30cca8`。[候选原件](https://github.com/viys/home-assistant-blueprints/blob/3b8936749029c89c3cad58dc9f9952f307a8fc18/automation/sonoff/remote_temperature_link_trv_zbl.yaml)
 
@@ -25,7 +25,7 @@ HA Core 2026.11.1 原生蓝图模型由 `components/blueprint/models.py` 提供�
 | 1.0.0 | `940847f63b0db01cd196f69f63503e973d5b5fe4` | 9455 | `5f6adfee8baf64a1619a5d1ad73eccf50c832671ea42409a0cb18f845a812363` |
 | 1.1.0 | `3b8936749029c89c3cad58dc9f9952f307a8fc18` | 9138 | `cbb19036f6ba92d3e1098a1b4290b16df4abd422c44ff4297dd61f47d055211e` |
 
-真实蓝图本地迁移验证 PASS。独立 HA 2026.11.1 在 `127.0.0.1:18132` 从固定的 Hub ZIP 启动。Hub 安装第一版，升级到第二版并恢复。原路径 `sonoff/remote_temperature_link_trv_zbl.yaml` 的文件摘要始终等于旧版。原路径和 Hub 受管路径各有一条禁用自动化，升级和恢复均保留实体及配置文件，且两条自动化均未触发。可用 `pwsh -File tests/run-c2-crash-ha.ps1 -RealBlueprint` 重现。脚本要求将表中的原始 Git blob 按顺序保存到 `build/p0-c2/real-blueprint/v1.yaml` 和 `v2.yaml`，并在启动前核对摘要。用户已确认再分发获授权，正式发布时使用的许可证或授权依据待补充。[真实蓝图迁移日志](../../build/p0-c2/ha-c2-migration.log) · [崩溃恢复和新增必填输入日志](../../build/p0-c2/ha-c2-crash.log)
+真实蓝图本地迁移验证 PASS。独立 HA 2026.11.1 在 `127.0.0.1:18132` 从固定的 Hub ZIP 启动。Hub 安装第一版，升级到第二版并恢复。原路径 `sonoff/remote_temperature_link_trv_zbl.yaml` 的文件摘要始终等于旧版。原路径和 Hub 受管路径各有一条禁用自动化，升级和恢复均保留实体及配置文件，且两条自动化均未触发。可用 `pwsh -File tests/ha/run-blueprint-recovery.ps1 -RealBlueprint` 重现。脚本要求将表中的原始 Git blob 按顺序保存到 `build/p0-c2/real-blueprint/v1.yaml` 和 `v2.yaml`，并在启动前核对摘要。用户已确认再分发获授权，正式发布时使用的许可证或授权依据待补充。[真实蓝图迁移日志](../../build/p0-c2/ha-c2-migration.log) · [崩溃恢复和新增必填输入日志](../../build/p0-c2/ha-c2-crash.log)
 
 ## C3 Quirk 和 C4 周计划
 
@@ -52,9 +52,9 @@ C3 另有可独立评估的 Apache-2.0 候选 `SNZB-03PR2`，位于本机 `viys/
 
 [C3 原生加载、预检与事务日志](../../build/p0-c3/lifecycle-tests.log) · [C3 隔离 HA 重启验证](../../build/p0-c3/ha-c3.log) · [C4 Zigpy、协议与 HA 权限日志](../../build/p0-c4/zha-transport-tests.log) · [C4 浏览器及 Hub 回归](../../build/p0-c4/panel-browser-tests.log) · [C4 手机视口截图](../../build/p0-c4/panel-mobile.png)
 
-在应用仓库执行 `pwsh -File tests/run-c3-ha.ps1` 可重现 C3 Hub 测试。固定镜像使用独立配置卷和 `127.0.0.1:18130`，测试完成后清理临时容器和配置卷。测试组件只提供受审合成产物和设备查找。安装、验证和回滚都经过 Hub 的管理员接口、实际 HA Store 和原生 ZHA 解析。[Hub 审批页](../../build/p0-c3/ha-hub-quirk-review.png) · [Hub 浏览器回归](../../build/p0-c3/hub-browser-regression.log)
+在应用仓库执行 `pwsh -File tests/ha/run-quirk-restart.ps1` 可重现 C3 Hub 测试。固定镜像使用独立配置卷和 `127.0.0.1:18130`，测试完成后清理临时容器和配置卷。测试组件只提供受审合成产物和设备查找。安装、验证和回滚都经过 Hub 的管理员接口、实际 HA Store 和原生 ZHA 解析。[Hub 审批页](../../build/p0-c3/ha-hub-quirk-review.png) · [Hub 浏览器回归](../../build/p0-c3/hub-browser-regression.log)
 
-在应用仓库执行 `pwsh -File tests/run-c4-ha.ps1` 可重现 C4 单侧栏测试。使用固定的 HA 2026.11.1 镜像、独立配置卷和 `127.0.0.1:18129`，设备为合成数据。测试宿主为两版前端准备独立摘要，校验失败时拒绝挂载。早期独立 HA 路由在浏览器仍停在该页时卸载，曾触发读取 `_panel_custom` 的异常。现在编辑器挂在 Hub 内，原页面收到扩展卸载事件后直接回到 My Devices，浏览器地址保持不变。[Hub 接入测试日志](../../build/p0-c4/ha-c4-hub.log) · [Hub 手机确认页](../../build/p0-c4/ha-hub-mobile.png) · [Hub 桌面深色界面](../../build/p0-c4/ha-hub-dark-desktop.png) · [早期独立路由测试日志](../../build/p0-c4/ha-c4.log)
+在应用仓库执行 `pwsh -File tests/ha/run-managed-zbl-panel.ps1` 可重现 C4 单侧栏测试。使用固定的 HA 2026.11.1 镜像、独立配置卷和 `127.0.0.1:18129`，设备为合成数据。测试宿主为两版前端准备独立摘要，校验失败时拒绝挂载。早期独立 HA 路由在浏览器仍停在该页时卸载，曾触发读取 `_panel_custom` 的异常。现在编辑器挂在 Hub 内，原页面收到扩展卸载事件后直接回到 My Devices，浏览器地址保持不变。[Hub 接入测试日志](../../build/p0-c4/ha-c4-hub.log) · [Hub 手机确认页](../../build/p0-c4/ha-hub-mobile.png) · [Hub 桌面深色界面](../../build/p0-c4/ha-hub-dark-desktop.png) · [早期独立路由测试日志](../../build/p0-c4/ha-c4.log)
 
 Hub 接入后，前端类型检查、Lint 和构建通过。C4 的 13 项离线测试及 3 项 Chrome 测试通过。C1/C2 共 23 项离线回归通过。[C1/C2 回归日志](../../build/p0-c4/hub-c1-c2-regression.log)
 

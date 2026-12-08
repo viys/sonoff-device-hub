@@ -67,7 +67,7 @@ npm.cmd run build
 npm.cmd test
 Pop-Location
 python -m compileall -q custom_components
-node --check tests/ha-local.mjs
+node --check tests/ha/hub-installation.mjs
 git diff --check
 ```
 
@@ -125,7 +125,7 @@ docker cp "$root/configuration.yaml" "${name}:/config/configuration.yaml"
 docker cp "$root/package-0.1.0/custom_components" "${name}:/config/"
 docker start $name
 docker exec $name python --version
-node tests/ha-local.mjs 2>&1 | Tee-Object -FilePath "$root/ha-local.log"
+node tests/ha/hub-installation.mjs 2>&1 | Tee-Object -FilePath "$root/ha-local.log"
 docker logs $name 2>&1 | Set-Content -Encoding utf8 "$root/docker-final.log"
 ```
 

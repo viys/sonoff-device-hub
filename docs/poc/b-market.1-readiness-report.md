@@ -50,7 +50,7 @@ npm.cmd run build
 npm.cmd test
 Pop-Location
 python -m compileall -q scripts custom_components
-node --check tests/ha-local.mjs
+node --check tests/ha/hub-installation.mjs
 git diff --check
 python scripts/package_marketplace.py $v --output build/b-market.1
 python -m zipfile -l "build/b-market.1/$v/sonoff_device_hub.zip"
@@ -62,7 +62,7 @@ Get-FileHash "build/b-market.1/$v/sonoff_device_hub.zip"
 ```powershell
 $root = (Resolve-Path build/b-market.1).Path
 $image = 'docker.io/homeassistant/home-assistant@sha256:c6c1ca9931036bf3a2c4cc088d8db25dfea3b33935a5ecc83c40349462e2f69e'
-Copy-Item hacs.json,tests/marketplace_package.py $root
+Copy-Item hacs.json,tests/legacy/marketplace_release_candidate_checks.py $root
 Copy-Item build/p0-b/sonoff-device-hub-0.1.0-local.zip "$root/b-local-wrapper.zip"
 docker run --rm --network none --pull never --mount "type=bind,source=$root,target=/evidence,readonly" --entrypoint python $image /evidence/marketplace_package.py
 
@@ -76,7 +76,7 @@ docker cp "$root/configuration.yaml" "${name}:/config/configuration.yaml"
 docker cp "$root/package-0.1.0/custom_components" "${name}:/config/"
 docker start $name
 $env:HUB_TEST_PHASE = 'b-market.1'
-node tests/ha-local.mjs
+node tests/ha/hub-installation.mjs
 docker logs $name
 ```
 
