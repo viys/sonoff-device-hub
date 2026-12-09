@@ -7,6 +7,7 @@ from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
+from .registry_schema import is_semver
 
 
 _STORE_KEY = f"{DOMAIN}.blueprint_lifecycle"
@@ -21,6 +22,20 @@ _TERMINAL = {"succeeded", "failed", "rolled_back", "recovery_required"}
 
 class JournalError(ValueError):
     """An unreadable or unconfirmed journal must block further mutation."""
+
+
+def _valid_installed(record: object) -> bool:
+    if not isinstance(record, dict) or not isinstance(record.get("digest"), str) or not _DIGEST.fullmatch(record["digest"]):
+        return False
+    version = record.get("version")
+    if not isinstance(version, str) or not (is_semver(version) or _DIGEST.fullmatch(version)):
+        return False
+    backup = record.get("backup")
+    if backup is None:
+        return True
+    return isinstance(backup, dict) and isinstance(backup.get("version"), str) and isinstance(
+        backup.get("digest"), str,
+    ) and _DIGEST.fullmatch(backup["digest"]) and isinstance(backup.get("content"), str)
 
 
 def _valid_result(entry: object) -> bool:
@@ -55,11 +70,7 @@ class BlueprintJournal:
                 or not isinstance(data["installed"], dict) or not isinstance(data["results"], list)
                 or len(data["installed"]) > MAX_INSTALLED
                 or len(data["results"]) > _HISTORY_LIMIT or not all(map(_valid_result, data["results"]))
-                or any(
-                    not isinstance(record, dict) or not isinstance(record.get("digest"), str)
-                    or not _DIGEST.fullmatch(record["digest"])
-                    for record in data["installed"].values()
-                )
+                or any(not _valid_installed(record) for record in data["installed"].values())
                 or data["pending"] is not None and not isinstance(data["pending"], dict)
             ):
                 raise JournalError("journal_unavailable")
@@ -94,6 +105,30 @@ class BlueprintJournal:
             raise JournalError("recovery_required")
         state["pending"] = pending
         await self._async_persist(state)
+
+    async def async_clear_orphaned_pending(self) -> bool:
+        """Drop a pending op that has no rollback payload so later plans are not blocked."""
+        state = self.state
+        pending = state["pending"]
+        if not isinstance(pending, dict):
+            return False
+        if pending.get("after_digest") is not None or pending.get("before_content") is not None:
+            return False
+        state["pending"] = None
+        await self._async_persist(state)
+        return True
+
+    async def async_discard_orphan_pending(self) -> bool:
+        """Drop a failed pending op that has no rollback payload so Hub is not stuck."""
+        state = self.state
+        pending = state["pending"]
+        if not isinstance(pending, dict):
+            return False
+        if pending.get("after_digest") is not None or pending.get("before_content") is not None:
+            return False
+        state["pending"] = None
+        await self._async_persist(state)
+        return True
 
     async def async_finish(self, result: dict, extension_id: str, record: dict | None, *, retain: bool = False) -> None:
         """Commit verified ownership and bounded results together with journal state."""

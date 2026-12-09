@@ -76,6 +76,28 @@
       "type": "string",
       "pattern": "^[a-f0-9]{64}$(?![\\s\\S])"
     },
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?![\\s\\S])"
+    },
+    "blueprintVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/blueprintPath" },
+        "version": { "$ref": "#/$defs/semver" }
+      },
+      "required": ["path", "version"]
+    },
+    "quirkVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "$ref": "#/$defs/quirkPath" },
+        "version": { "$ref": "#/$defs/semver" }
+      },
+      "required": ["path", "version"]
+    },
     "card": {
       "type": "object",
       "additionalProperties": false,
@@ -87,6 +109,7 @@
         "repository": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$(?![\\s\\S])" },
         "element": { "$ref": "#/$defs/slug" },
         "asset": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,95}\\.js$(?![\\s\\S])" },
+        "version": { "$ref": "#/$defs/semver" },
         "integrations": {
           "type": "array",
           "items": { "enum": ["mqtt", "zha"] },
@@ -159,9 +182,21 @@
           "maxItems": 500,
           "minItems": 1,
           "uniqueItems": true
+        },
+        "blueprints": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/blueprintPath" },
+          "additionalProperties": { "$ref": "#/$defs/semver" },
+          "maxProperties": 200
+        },
+        "quirks": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/quirkPath" },
+          "additionalProperties": { "$ref": "#/$defs/semver" },
+          "maxProperties": 200
         }
       },
-      "required": ["schema_version", "revision", "devices"]
+      "required": ["schema_version", "revision", "devices", "blueprints", "quirks"]
     },
     "resolvedCatalog": {
       "type": "object",
@@ -179,9 +214,19 @@
           "items": { "$ref": "#/$defs/device" },
           "maxItems": 500,
           "minItems": 1
+        },
+        "blueprints": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/blueprintVersion" },
+          "maxProperties": 200
+        },
+        "quirks": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/quirkVersion" },
+          "maxProperties": 200
         }
       },
-      "required": ["schema_version", "revision", "devices", "dashboard"]
+      "required": ["schema_version", "revision", "devices", "dashboard", "blueprints", "quirks"]
     }
   }
 }

@@ -1,7 +1,12 @@
 """Inspect native ZHA evidence on the pinned C3 baseline without device commands."""
 
+import ast
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
+import os
+import stat
+from typing import NamedTuple
 
 from homeassistant.components.zha.const import CONF_CUSTOM_QUIRKS_PATH, CONF_ENABLE_QUIRKS, DATA_ZHA
 from homeassistant.components.zha.helpers import async_get_zha_device_proxy
@@ -12,7 +17,10 @@ from zigpy.const import SIG_ENDPOINTS, SIG_EP_INPUT, SIG_EP_OUTPUT, SIG_EP_PROFI
 from zigpy.device import ZigbeeDevice
 from zigpy.zcl.clusters.general import Ota
 
-from .quirk_preflight import EndpointEvidence, QuirkPreflightError, QuirkTarget
+from .quirk_preflight import (
+    MAX_QUIRK_BYTES, EndpointEvidence, QuirkPreflightError, QuirkTarget,
+    configured_directory, custom_quirk_models, is_single_model_quirk,
+)
 
 
 @dataclass(frozen=True)
@@ -93,14 +101,126 @@ def observe_quirk(hass: HomeAssistant, device_id: str) -> QuirkObservation:
     )
 
 
+class QuirkBackup(NamedTuple):
+    """Bind the approved local source, backup name and exact bytes."""
+
+    source: str
+    destination: str
+    digest: str
+
+
+def _read_script(path: Path) -> bytes | None:
+    """Read a bounded regular file without following symlinks or opening a pipe."""
+    if path.is_symlink():
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            if stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raw = stream.read(MAX_QUIRK_BYTES + 1)
+                if 0 < len(raw) <= MAX_QUIRK_BYTES:
+                    return raw
+    except OSError:
+        pass
+    return None
+
+
+def plan_custom_quirk_backup(directory: Path, target: QuirkTarget, candidate: bytes) -> QuirkBackup | None:
+    """Inspect loadable scripts and select at most one provable, single-model conflict."""
+    root = configured_directory(str(directory))
+    identity = (target.manufacturer, target.model)
+    dependencies = set()
+    conflicts = []
+    for parent, folders, names in os.walk(root, followlinks=False):
+        folder = Path(parent)
+        # ZHA walks Python packages and top-level modules without loading backup files.
+        folders[:] = [name for name in folders if name.isidentifier() and (folder / name / "__init__.py").is_file()]
+        for name in sorted(names):
+            path = folder / name
+            if path.suffix != ".py" or name.startswith("."):
+                continue
+            raw = _read_script(path)
+            if raw is None:
+                continue
+            try:
+                tree = ast.parse(raw)
+            except (SyntaxError, UnicodeError, ValueError, RecursionError):
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module:
+                    dependencies.update(node.module.split("."))
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    dependencies.update(part for alias in node.names for part in alias.name.split("."))
+            if name.startswith("sonoff_hub_"):
+                continue
+            models = custom_quirk_models(tree)
+            if identity in models:
+                if (
+                    models != {identity} or folder != root or name == "__init__.py"
+                    or not path.stem.isidentifier() or not is_single_model_quirk(tree, identity)
+                ):
+                    raise QuirkPreflightError("custom_quirk_conflict")
+                conflicts.append((path, sha256(raw).hexdigest()))
+    if not conflicts:
+        return None
+    if len(conflicts) != 1:
+        raise QuirkPreflightError("custom_quirk_conflict")
+    path, digest = conflicts[0]
+    # The Hub entry must cover the same target without narrowing by filters or firmware.
+    reviewed = ast.parse(candidate)
+    if path.stem in dependencies or custom_quirk_models(reviewed) != {identity} or any(
+        isinstance(node, ast.Attribute) and ("filter" in node.attr or node.attr.startswith("firmware"))
+        for node in ast.walk(reviewed)
+    ):
+        raise QuirkPreflightError("custom_quirk_conflict")
+    destination = path.with_suffix(".back")
+    if os.path.lexists(destination):
+        destination = path.with_suffix(f".{digest[:12]}.back")
+    if os.path.lexists(destination):
+        raise QuirkPreflightError("custom_quirk_conflict")
+    return QuirkBackup(path.name, destination.name, digest)
+
+
+def move_quirk_backup(directory: Path, backup: QuirkBackup, *, restore: bool = False) -> None:
+    """Move only the approved bytes and preserve any competing destination file."""
+    root = configured_directory(str(directory))
+    source, destination = root / backup.source, root / backup.destination
+    if restore:
+        source, destination = destination, source
+        if not os.path.lexists(source):
+            return
+    raw = _read_script(source)
+    if raw is None or sha256(raw).hexdigest() != backup.digest:
+        raise QuirkPreflightError("target_changed")
+    try:
+        # A hard link reserves the destination atomically without replacing an existing backup.
+        os.link(source, destination, follow_symlinks=False)
+    except OSError:
+        raise QuirkPreflightError("target_changed") from None
+    linked = None
+    try:
+        linked = destination.lstat()
+        if not os.path.samestat(source.lstat(), linked) or _read_script(destination) != raw:
+            raise QuirkPreflightError("target_changed")
+        source.unlink()
+    except (OSError, QuirkPreflightError):
+        # Clean up only the link this operation created when the original remains active.
+        try:
+            if linked is not None and os.path.samestat(destination.lstat(), linked) and _read_script(destination) == raw:
+                destination.unlink()
+        except OSError:
+            pass
+        raise QuirkPreflightError("target_changed") from None
+
+
 def require_no_conflict(observation: QuirkObservation, package_root: Path, owned_file: Path | None = None) -> None:
-    """Protect a native or separately installed quirk that already matches the target."""
+    """Protect an already-matched built-in or custom quirk in paired-device operations."""
     for match in (observation.selected_source, observation.active_source):
         if match is None:
             continue
         source = Path(match).resolve()
-        if owned_file is not None and source == owned_file:
+        if owned_file is not None and source == Path(owned_file).resolve():
             continue
-        if source.is_relative_to(package_root):
+        if source.is_relative_to(Path(package_root).resolve()):
             raise QuirkPreflightError("built_in_quirk_conflict")
         raise QuirkPreflightError("custom_quirk_conflict")

@@ -1,10 +1,9 @@
 import { LitElement, css, html, type PropertyValues } from "lit";
 
 import {
-  call, errorCode, isBlueprint, isBlueprintLifecycle,
+  call, errorCode, isBlueprint, isBlueprintLifecycle, isBlueprintPlan, isBlueprintResult,
   isCatalog, isCatalogDeviceDetail, isDashboardCards, isDevice, isHubStatus, isInstalledBlueprints,
-  isQuirkPlan, isQuirkStatus, isSupportedDevice, list,
-  openHaBlueprintImport,
+  isQuirkPlan, isQuirkStatus, isSupportedDevice, list, openHaBlueprintImport,
   type Blueprint, type BlueprintLifecycleStatus, type Catalog, type CatalogDeviceDetail, type Connection,
   type DashboardCard, type Device, type HomeAssistant, type HubStatus,
   type InstalledBlueprint, type QuirkPlan, type QuirkStatus, type SupportedDevice,
@@ -493,26 +492,49 @@ class DeviceHubPanel extends LitElement {
   };
 
   /** Return to the searchable list without clearing the current filter. */
-  private backToList() {
-    this.selection += 1;
+  private async backToList() {
+    const selection = ++this.selection;
     this.page = "list";
     this.device = undefined;
     this.catalogDevice = undefined;
     this.catalogDetail = undefined;
     this.deviceMatches = [];
     this.blueprintStatuses = {};
+    this.blueprintBusy = false;
     this.quirk = undefined;
     this.quirkPlan = undefined;
     this.quirkWorking = false;
     this.quirkError = undefined;
     this.detailLoading = false;
     this.announcement = undefined;
+    // A detail action may have changed the badges in either list.
+    const hass = this.hass;
+    if (!hass || !this.connection?.connected) return;
+    try {
+      const [devices, supported] = await Promise.all([
+        list(hass, "list_devices", isDevice),
+        list(hass, "list_supported_devices", isSupportedDevice),
+      ]);
+      if (selection !== this.selection) return;
+      this.devices = devices;
+      this.supportedDevices = supported;
+    } catch {
+      if (selection === this.selection) this.announcement = "error";
+    }
   }
 
   /** Return from catalog detail to the Supported segment. */
   private backToSupported() {
     this.homeSegment = "supported";
     this.backToList();
+  }
+
+  /** Format installed/available SemVer for list and detail rows. */
+  private formatVersions(
+    installed: string | null | undefined, available: string | null | undefined, update: boolean,
+  ) {
+    if (update && installed && available) return `${installed} -> ${available}`;
+    return installed ?? available ?? null;
   }
 
   /** Open a managed device and load only its applicable blueprints and quirk. */
@@ -527,6 +549,7 @@ class DeviceHubPanel extends LitElement {
     this.cardEntity = null;
     this.deviceMatches = [];
     this.blueprintStatuses = {};
+    this.blueprintBusy = false;
     this.quirk = undefined;
     this.quirkPlan = undefined;
     this.quirkError = undefined;
@@ -578,6 +601,7 @@ class DeviceHubPanel extends LitElement {
     this.cardEntity = null;
     this.deviceMatches = [];
     this.blueprintStatuses = {};
+    this.blueprintBusy = false;
     this.quirk = undefined;
     this.quirkPlan = undefined;
     this.quirkError = undefined;
@@ -664,8 +688,10 @@ class DeviceHubPanel extends LitElement {
     const deviceId = this.page === "detail" ? this.device?.id : undefined;
     const catalogDeviceId = this.page === "catalog" ? this.catalogDevice?.id : undefined;
     // Install when not installed; Update only when a newer tip digest is already known.
+    const semverUpdate = card.source === "extensions" && !!card.update_available && card.owned;
     const canInstall = !remove && (
-      card.state === "available" || (!!card.candidate_digest && card.state === "installed" && card.owned)
+      card.state === "available" || semverUpdate
+      || (!!card.candidate_digest && card.state === "installed" && card.owned)
     );
     if (!remove && !canInstall) return;
     if (!remove && !deviceId && !catalogDeviceId) return;
@@ -710,6 +736,8 @@ class DeviceHubPanel extends LitElement {
             ${integrations?.length ? html`
               <span class="muted">${integrations.map((item) => item.toUpperCase()).join(" · ")}</span>
             ` : null}
+            ${this.formatVersions(card.installed_version, card.available_version, !!card.update_available)
+              ? html`<span class="muted">${this.formatVersions(card.installed_version, card.available_version, !!card.update_available)}</span>` : null}
             ${card.source === "github_release" ? html`
               ${card.installed_tag || card.candidate_tag ?
                 html`<span class="muted">${card.installed_tag ?? card.candidate_tag}</span>` : null}
@@ -743,7 +771,8 @@ class DeviceHubPanel extends LitElement {
               ${t.quirkInstall}
             </button>` : null}
           ${(this.page === "detail" || this.page === "catalog")
-            && card.state === "installed" && card.owned && !card.withdrawn && card.candidate_digest ? html`
+            && card.state === "installed" && card.owned && !card.withdrawn
+            && (card.candidate_digest || card.update_available) ? html`
             <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(card, false)}>
               ${t.quirkUpdate}
             </button>` : null}
@@ -757,28 +786,42 @@ class DeviceHubPanel extends LitElement {
     </section>`;
   }
 
-  /** Install / Update / Uninstall from file presence — no restart gate for Hub UI. */
+  /** Confirm install/removal in a dialog and present reviewed updates on the card. */
   private async changeQuirk(action: "install" | "update" | "remove" | "confirm") {
     if (!this.hass || !this.quirk || this.quirkWorking) return;
     if (this.page !== "catalog" && !this.device) return;
+    const installVersion = action === "install" ? this.quirk.available_version : null;
+    if (action === "install") {
+      const version = installVersion ? ` ${installVersion}` : "";
+      if (!window.confirm(`${this.text.quirkInstallFor} ${this.quirk.device_model}${version}?`)) return;
+    }
+    if (action === "remove" && !window.confirm(`${this.text.quirkRemoveFor} ${this.quirk.device_model}?`)) return;
     const selection = this.selection;
-    const plan = this.quirkPlan;
+    let plan = this.quirkPlan;
     const scope = this.page === "catalog"
       ? { extension_id: this.quirk.extension_id }
       : { device_id: this.device!.id };
-    if (action === "confirm" && !plan) return;
     this.quirkWorking = true;
     this.quirkError = undefined;
     try {
-      if (action === "install" || action === "update" || action === "remove") {
-        const response = await call(this.hass, "prepare_quirk", isQuirkPlan, {
+      if (action !== "confirm") {
+        plan = await call(this.hass, "prepare_quirk", isQuirkPlan, {
           action, ...scope,
         });
-        if (selection === this.selection) this.quirkPlan = response;
-        return;
+        if (selection !== this.selection) return;
+        if (plan.action !== action || (installVersion && plan.version !== installVersion)) throw new Error("format");
+        // Display the exact backup from preflight before allowing any file change.
+        if (action === "install" && plan.backup) {
+          if (!window.confirm(`${this.text.quirkBackup} ${plan.backup.source} → ${plan.backup.destination}?`)) return;
+        }
+        if (action === "update") {
+          this.quirkPlan = plan;
+          return;
+        }
       }
+      if (!plan) return;
       const response = await call(this.hass, "approve_quirk", isQuirkStatus, {
-        plan_id: plan!.plan_id, ...scope,
+        plan_id: plan.plan_id, ...scope,
       });
       if (selection !== this.selection) return;
       this.quirk = response.quirk ?? undefined;
@@ -797,7 +840,7 @@ class DeviceHubPanel extends LitElement {
     }
   }
 
-  /** Hand off to HA's official import dialog with the catalog URL prefilled. */
+  /** Hand off to HA's official import dialog (Import or Override / re-import) with catalog URL prefilled. */
   private openOfficialImport(extensionId: string) {
     const url = this.blueprintStatuses[extensionId]?.source_url;
     if (!url || this.blueprintBusy) return;
@@ -805,7 +848,43 @@ class DeviceHubPanel extends LitElement {
     try {
       openHaBlueprintImport(url);
     } catch {
-      this.announcement = "blueprintFailed";
+      this.announcement = "blueprintImportFailed";
+    }
+  }
+
+  /** Confirm deletion and refresh the target's local Blueprint status. */
+  private async deleteBlueprint(item: Blueprint) {
+    const hass = this.hass;
+    if (!hass || this.blueprintBusy || !window.confirm(`${this.text.blueprintRemove} ${item.name}?`)) return;
+    const selection = this.selection;
+    this.blueprintBusy = true;
+    this.announcement = undefined;
+    try {
+      const plan = await call(hass, "prepare_blueprint", isBlueprintPlan, {
+        action: "remove", extension_id: item.id,
+      });
+      if (selection !== this.selection) return;
+      if (plan.action !== "remove") throw new Error("format");
+      // Each plan has its own server-generated ID, which also makes retries idempotent.
+      const result = await call(hass, "approve_blueprint", isBlueprintResult, {
+        plan_id: plan.plan_id, idempotency_key: plan.plan_id,
+      });
+      if (selection !== this.selection) return;
+      if (result.state !== "succeeded") {
+        this.announcement = result.error === "blueprint_in_use" ? "blueprintInUse" : "blueprintFailed";
+        return;
+      }
+      this.installed = this.installed.filter((row) => row.extension_id !== item.id);
+      const status = await call(hass, "get_blueprint_lifecycle", isBlueprintLifecycle, {
+        extension_id: item.id,
+      });
+      if (selection === this.selection) this.blueprintStatuses = { ...this.blueprintStatuses, [item.id]: status };
+    } catch (error) {
+      if (selection === this.selection) {
+        this.announcement = errorCode(error) === "blueprint_in_use" ? "blueprintInUse" : "blueprintFailed";
+      }
+    } finally {
+      if (selection === this.selection) this.blueprintBusy = false;
     }
   }
 
@@ -815,7 +894,10 @@ class DeviceHubPanel extends LitElement {
     return new Date(value).toLocaleString("en");
   }
 
-  /** Blueprint cards for the selected device — Import only, no Hub install lifecycle. */
+  /**
+   * Import / Update → official import page (Override when present).
+   * Delete → confirm and remove through the Hub lifecycle.
+   */
   private renderBlueprints() {
     const t = this.text;
     if (!this.deviceMatches.length) return null;
@@ -824,19 +906,29 @@ class DeviceHubPanel extends LitElement {
         <h3>${t.blueprints}</h3>
         <ul class="entries">${this.deviceMatches.map((item) => {
           const status = this.blueprintStatuses[item.id];
-          const imported = status?.imported || this.installed.some((row) => row.extension_id === item.id);
-          const canImport = !imported && !item.test_only && !!status?.source_url;
+          const imported = status?.imported ?? this.installed.some((row) => row.extension_id === item.id);
+          const canOpenOfficial = !item.test_only && !!status?.source_url;
+          const versions = status ? this.formatVersions(
+            status.installed_version, status.available_version, status.update_available,
+          ) : null;
           return html`<li class="card">
             <span>
               <b>${item.name}</b>
-              <span class="muted">${imported ? t.installed : t.quirkNotInstalled}</span>
+              <span class="muted">${imported ? t.installed : t.blueprintNotImported}</span>
+              ${versions ? html`<span class="muted">${versions}</span>` : null}
               ${item.test_only ? html`<div class="fixture">${t.synthetic}</div>` : null}
-              ${imported ? html`<p class="muted">${t.updateInSettings}</p>` : null}
             </span>
-            ${canImport ? html`<div class="actions">
-              <button class="primary" ?disabled=${this.blueprintBusy}
-                @click=${() => this.openOfficialImport(item.id)}>${t.import}</button>
-            </div>` : null}
+            <div class="actions">
+              ${!imported && canOpenOfficial ? html`
+                <button class="primary" ?disabled=${this.blueprintBusy}
+                  @click=${() => this.openOfficialImport(item.id)}>${t.import}</button>` : null}
+              ${imported && status?.update_available && canOpenOfficial ? html`
+                <button class="primary" ?disabled=${this.blueprintBusy}
+                  @click=${() => this.openOfficialImport(item.id)}>${t.blueprintReimport}</button>` : null}
+              ${imported && !item.test_only ? html`
+                <button ?disabled=${this.blueprintBusy}
+                  @click=${() => this.deleteBlueprint(item)}>${t.blueprintRemove}</button>` : null}
+            </div>
           </li>`;
         })}</ul>
       </section>
@@ -864,6 +956,8 @@ class DeviceHubPanel extends LitElement {
         <div class="card">
           <span>
             <b>${present ? t.quirkInstalled : t.quirkNotInstalled}</b>
+            ${this.formatVersions(item.installed_version, item.available_version, item.update_available)
+              ? html`<span class="muted">${this.formatVersions(item.installed_version, item.available_version, item.update_available)}</span>` : null}
             ${item.update_available ? html`<span class="muted update">${t.updateAvailable}</span>` : null}
             ${message ? html`<p role="status" class="notice">${message}</p>` : null}
           </span>
@@ -881,6 +975,7 @@ class DeviceHubPanel extends LitElement {
           ${plan ? html`
             <aside class="actions">
               <strong>${titles[plan.action]}</strong>
+              ${plan.backup ? html`<span>${t.quirkBackup} ${plan.backup.source} → ${plan.backup.destination}</span>` : null}
               <button class="primary" ?disabled=${this.quirkWorking}
                 @click=${() => this.changeQuirk("confirm")}>${t.approve}</button>
               <button ?disabled=${this.quirkWorking}
@@ -951,7 +1046,7 @@ class DeviceHubPanel extends LitElement {
       [item.name, item.model ?? ""].some((text) => text.toLowerCase().includes(term)));
     const supportedRows = this.supportedDevices.filter((item) =>
       [item.model, item.manufacturer].some((text) => text.toLowerCase().includes(term)));
-    const updates = this.devices.filter((item) => item.update_available).length;
+    const updates = (supported ? this.supportedDevices : this.devices).filter((item) => item.update_available).length;
     return html`
       <div class="segmented" role="group" aria-label=${t.title}>
         <button type="button" aria-pressed=${supported ? "false" : "true"}
@@ -960,7 +1055,8 @@ class DeviceHubPanel extends LitElement {
           @click=${() => { this.homeSegment = "supported"; }}>${t.supported}</button>
       </div>
       ${supported ? html`
-        <p class="summary">${this.supportedDevices.length} ${t.supportedSummary}</p>
+        <p class="summary">${this.supportedDevices.length} ${t.supportedSummary}${updates ?
+          html` · <span class="update">${updates} ${t.updatesSummary}</span>` : null}</p>
         <div class="search">
           <label class="sr-only" for="query">${t.deviceSearch}</label>
           <input id="query" type="search" .value=${this.query} placeholder=${t.deviceSearch}
@@ -971,7 +1067,8 @@ class DeviceHubPanel extends LitElement {
             <span class="entry-body">
               <b>${item.model}</b>
               <span class="muted">${item.extension_count} ${t.extensionCount}${item.matched_count ?
-                html` · ${t.inHome}: ${item.matched_count}` : null}</span>
+                html` · ${t.inHome}: ${item.matched_count}` : null}${item.update_available ?
+                html` · <span class="update">${t.updateAvailable}</span>` : null}</span>
             </span>
             <span class="entry-chevron" aria-hidden="true">›</span>
           </button></li>`)}</ul>` : html`<p>${term ? t.noSearch : t.noSupported}</p>`}

@@ -16,6 +16,7 @@ from .card_asset import (
     resolve_candidate, verify_file, write_asset,
 )
 from .const import DOMAIN
+from .registry_schema import is_semver, semver_update_available
 
 _ROUTE_READY = f"{DOMAIN}.card_route"
 _DIGEST = re.compile(r"^[a-f0-9]{64}$")
@@ -169,10 +170,19 @@ class DashboardCards:
             parts = path[len(CARD_PREFIX) + 1:].split("/")
             if len(parts) != 3 or parts[0] != card_id or not _DIGEST.fullmatch(parts[1]):
                 continue
+            digest = parts[1]
+            # Local cards recover SemVer from catalog; upstream keeps digest stub until
+            # the next release fetch can restore the real GitHub Release tag.
+            catalog_version = card.get("version") if isinstance(card.get("version"), str) else None
             release = {
-                "tag": parts[1][:12], "sha256": parts[1], "asset": parts[2],
-                "sequence": 1, "withdrawn": False,
+                "tag": catalog_version or digest[:12],
+                "sha256": digest,
+                "asset": parts[2],
+                "sequence": 1,
+                "withdrawn": False,
             }
+            if catalog_version is not None:
+                release["version"] = catalog_version
             return {
                 "card": {key: card[key] for key in ("id", "title", "element", "author", "repository")
                          if key in card},
@@ -206,20 +216,71 @@ class DashboardCards:
             and not path.startswith(hub_prefix)
             for row in collection.async_items()
         )
-        available = candidate is not None and (
-            active is None or candidate["sha256"] != active["release"]["sha256"]
+        source = card.get("source") or ("github_release" if card.get("repository") else "extensions")
+        catalog_version = card.get("version") if source == "extensions" else None
+        installed_version = None
+        if active:
+            installed_version = active["release"].get("version") or active["release"].get("tag")
+        # Prefer a live GitHub Release tag when the journal only has a digest stub.
+        if (
+            active
+            and candidate
+            and source == "github_release"
+            and candidate.get("sha256") == active["release"]["sha256"]
+            and active["release"].get("tag") == active["release"]["sha256"][:12]
+            and isinstance(candidate.get("tag"), str)
+        ):
+            active["release"]["tag"] = candidate["tag"]
+        semver_update = (
+            source == "extensions"
+            and semver_update_available(
+                installed_version if isinstance(installed_version, str) and is_semver(installed_version) else None,
+                catalog_version if isinstance(catalog_version, str) else None,
+            )
         )
+        digest_update = (
+            candidate is not None
+            and source != "extensions"
+            and (active is None or candidate["sha256"] != active["release"]["sha256"])
+        )
+        available = semver_update or digest_update
         blocked_tags = set(card.get("blocked_tags") or ())
         blocked_digests = set(card.get("blocked_sha256") or ())
-        source = card.get("source") or ("github_release" if card.get("repository") else "extensions")
+        candidate_digest = (
+            candidate["sha256"] if candidate and available and not external and pending is None else None
+        )
+        candidate_tag = None
+        if available and not external and pending is None:
+            candidate_tag = (
+                catalog_version if source == "extensions" and isinstance(catalog_version, str)
+                else candidate["tag"] if candidate else None
+            )
+        installed_tag = None
+        if active:
+            installed_tag = active["release"].get("version") or active["release"].get("tag")
+            # Never show sha256[:12] adopt stubs as the upstream Release label.
+            if (
+                isinstance(installed_tag, str)
+                and installed_tag == active["release"]["sha256"][:12]
+            ):
+                installed_tag = (
+                    catalog_version
+                    if source == "extensions" and isinstance(catalog_version, str)
+                    else candidate["tag"] if candidate and candidate.get("sha256") == active["release"]["sha256"] else None
+                )
         return {
             "id": card["id"], "title": card["title"], "element": card.get("element", card["id"]),
             "author": card["author"], "repository": card.get("repository") or "",
             "source": source,
             "state": ("yaml_pending" if pending else "external" if external else "installed" if active else "available"),
-            "installed_tag": active["release"]["tag"] if active else None,
-            "candidate_digest": candidate["sha256"] if candidate and available and not external and pending is None else None,
-            "candidate_tag": candidate["tag"] if candidate and available and not external and pending is None else None,
+            "installed_version": (
+                installed_version if isinstance(installed_version, str) and is_semver(installed_version) else None
+            ),
+            "available_version": catalog_version if isinstance(catalog_version, str) and is_semver(catalog_version) else None,
+            "update_available": semver_update,
+            "installed_tag": installed_tag,
+            "candidate_digest": candidate_digest,
+            "candidate_tag": candidate_tag,
             "resource_url": pending["target"]["url"] if pending and pending["target"] else None,
             "previous_url": active["url"] if active else None,
             "owned": item is not None,
@@ -320,10 +381,14 @@ class DashboardCards:
                 status = self._describe(card, item, collection, candidate)
                 if active and digest == active["release"]["sha256"] and await self._file_exists(active):
                     return status
-                if status["state"] == "external" or status["candidate_digest"] != digest:
+                if status["state"] == "external":
+                    raise CardError("card_ownership_conflict")
+                if status["candidate_digest"] is not None and status["candidate_digest"] != digest:
                     raise CardError("card_ownership_conflict")
                 release = {
-                    "tag": candidate["tag"], "sha256": candidate["sha256"],
+                    "tag": str(card.get("version") or candidate["tag"]),
+                    "version": card.get("version") if isinstance(card.get("version"), str) else None,
+                    "sha256": candidate["sha256"],
                     "asset": candidate["asset"], "sequence": 1, "withdrawn": False,
                 }
                 target = {"url": asset_url(card_id, release), "release": release}

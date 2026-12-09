@@ -30,11 +30,21 @@ async def async_setup(hass, config):
 
     async def fetch_index(_etag):
         """Provide a slim catalog; test controls select its next revision."""
-        index = {"schema_version": 1, "revision": mode["revision"], "devices": [device["id"]]}
+        blueprints = {
+            relative: "1.0.0"
+            for relative in device.get("blueprints") or []
+        }
+        index = {
+            "schema_version": 1,
+            "revision": mode["revision"],
+            "devices": [device["id"]],
+            "blueprints": blueprints,
+            "quirks": {path: "1.0.0" for path in device.get("quirks", [])},
+        }
         return registry.Response(200, body=json.dumps(index).encode())
 
     async def fetch_catalog_data(url, *, etag=None):
-        """Route index, device, and card record requests through the native resolver."""
+        """Route index and referenced record requests through the native resolver."""
         path = urlsplit(url).path
         if path.endswith("/registry/index.json"):
             return await fetch_index(etag)

@@ -9,7 +9,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from custom_components.sonoff_device_hub import quirk_ha
-from custom_components.sonoff_device_hub.quirk_ha import QuirkObservation, cached_target, require_no_conflict
+from custom_components.sonoff_device_hub.quirk_ha import (
+    QuirkObservation, cached_target, move_quirk_backup, plan_custom_quirk_backup, require_no_conflict,
+)
 from custom_components.sonoff_device_hub.quirk_preflight import (
     EndpointEvidence, QuirkPreflightError, QuirkTarget,
     check_zha_versions, configured_directory, verify_reviewed_quirk,
@@ -87,6 +89,44 @@ class QuirkPreflightTests(unittest.TestCase):
                 require_no_conflict(replace(base, selected_source=str(builtin)), package)
             with self.assertRaisesRegex(QuirkPreflightError, "^custom_quirk_conflict$"):
                 require_no_conflict(replace(base, selected_source=str(owned)), package)
+
+    def test_backup_targets_only_the_matching_file(self):
+        """Keep unrelated scripts and existing backup bytes when moving the reviewed conflict."""
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            target = root / "target.py"
+            unrelated = root / "trvzb.py"
+            target.write_bytes(CANDIDATE)
+            shared = CANDIDATE.replace(b'"C3-FIXTURE")', b'"TRVZB").applies_to("SONOFF", "TRV-ZBT")')
+            unrelated.write_bytes(shared)
+            existing = target.with_suffix(".back")
+            existing.write_bytes(b"previous backup")
+            approved = plan_custom_quirk_backup(root, TARGET, CANDIDATE)
+            self.assertEqual(approved.source, "target.py")
+            self.assertTrue(target.is_file())
+            move_quirk_backup(root, approved)
+            self.assertFalse(target.exists())
+            self.assertEqual((root / approved.destination).read_bytes(), CANDIDATE)
+            self.assertEqual(unrelated.read_bytes(), shared)
+            self.assertEqual(existing.read_bytes(), b"previous backup")
+            move_quirk_backup(root, approved, restore=True)
+            self.assertEqual(target.read_bytes(), CANDIDATE)
+
+    def test_shared_filtered_and_v1_conflicts_are_left_in_place(self):
+        """Protect overlapping scripts when exclusivity or match scope cannot be proved."""
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            script = root / "conflict.py"
+            for source in (
+                CANDIDATE.replace(b").add_to_registry", b').applies_to("SONOFF", "OTHER").add_to_registry'),
+                CANDIDATE.replace(b").add_to_registry", b").filter(lambda device: True).add_to_registry"),
+                b'class Legacy:\n    signature = {MODELS_INFO: [("SONOFF", "C3-FIXTURE")]}\n',
+            ):
+                script.write_bytes(source)
+                with self.assertRaisesRegex(QuirkPreflightError, "^custom_quirk_conflict$"):
+                    plan_custom_quirk_backup(root, TARGET, CANDIDATE)
+                self.assertEqual(script.read_bytes(), source)
+                self.assertFalse(script.with_suffix(".back").exists())
 
     def test_observes_paired_device_through_native_zha_proxy(self):
         """Follow the HA 2026.11 proxy shape without making a radio request."""

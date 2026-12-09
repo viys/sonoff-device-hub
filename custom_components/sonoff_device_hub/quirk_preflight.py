@@ -13,6 +13,12 @@ import re
 MAX_QUIRK_BYTES = 256 * 1024
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 _ZHA_VERSIONS = {"zha": "2.4.3", "zha-quirks": "2.4.1", "zigpy": "2.4.1"}
+_BUILDER_MODULES = {"zhaquirks.builder", "zigpy.quirks.v2"}
+_BUILDER_MUTATORS = {
+    "adds", "removes", "replaces", "replaces_cluster_occurrences", "skip_configuration",
+    "binary_sensor", "sensor", "number", "select", "switch", "enum", "button",
+    "device_automation_triggers", "device_alert", "friendly_name", "applies_to",
+}
 
 
 class QuirkPreflightError(ValueError):
@@ -59,9 +65,15 @@ def check_zha_versions() -> None:
 
 
 def _same_directory(path: Path, resolved: Path) -> bool:
-    """Compare paths without treating Windows 8.3 short names as redirects."""
+    """Accept Windows 8.3 short names; reject symlink/junction redirects."""
     absolute = Path(os.path.abspath(str(path)))
     try:
+        if absolute.is_symlink():
+            return False
+        # A parent symlink means the configured path is not the real directory.
+        for parent in absolute.parents:
+            if parent.exists() and parent.is_symlink():
+                return False
         absolute = absolute.resolve(strict=False)
     except OSError:
         return False
@@ -143,3 +155,95 @@ def verify_reviewed_quirk(raw: bytes, *, size: int, artifact_digest: str, review
     manufacturer, model = quirk_builder_identity(raw)
     if (manufacturer, model) != (target.manufacturer, target.model):
         raise QuirkPreflightError("incompatible_device")
+
+
+def _declared_pair(manufacturer: ast.AST | None, model: ast.AST | None) -> tuple[str, str] | None:
+    """Return a literal manufacturer/model pair and leave dynamic expressions unknown."""
+    if (
+        isinstance(manufacturer, ast.Constant) and isinstance(manufacturer.value, str) and manufacturer.value
+        and isinstance(model, ast.Constant) and isinstance(model.value, str) and model.value
+    ):
+        return manufacturer.value, model.value
+    return None
+
+
+def custom_quirk_models(tree: ast.Module) -> set[tuple[str, str]]:
+    """Find explicit V1 and V2 model declarations in the whole source without loading it."""
+    builders = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+                for alias in node.names if alias.name.endswith("QuirkBuilder")}
+    result = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = (
+                node.func.id if isinstance(node.func, ast.Name)
+                else node.func.attr if isinstance(node.func, ast.Attribute) else ""
+            )
+            if name not in builders and not name.endswith("QuirkBuilder") and name != "applies_to":
+                continue
+            values = {key.arg: key.value for key in node.keywords}
+            pair = _declared_pair(
+                node.args[0] if node.args else values.get("manufacturer"),
+                node.args[1] if len(node.args) > 1 else values.get("model"),
+            )
+            if pair:
+                result.add(pair)
+        elif isinstance(node, ast.Dict):
+            # Native V1 signatures can list MODELS_INFO or separate manufacturer/model keys.
+            fields = {}
+            for key, value in zip(node.keys, node.values, strict=True):
+                if isinstance(key, ast.Name):
+                    fields[key.id] = value
+                elif isinstance(key, ast.Attribute):
+                    fields[key.attr] = value
+                elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+                    fields[key.value] = value
+            pair = _declared_pair(
+                fields.get("SIG_MANUFACTURER", fields.get("manufacturer")),
+                fields.get("SIG_MODEL", fields.get("model")),
+            )
+            if pair:
+                result.add(pair)
+            models = fields.get("MODELS_INFO", fields.get("SIG_MODELS_INFO", fields.get("models_info")))
+            if isinstance(models, (ast.List, ast.Tuple, ast.Set)):
+                for item in models.elts:
+                    if isinstance(item, (ast.List, ast.Tuple)) and len(item.elts) == 2:
+                        pair = _declared_pair(*item.elts)
+                        if pair:
+                            result.add(pair)
+    return result
+
+
+def is_single_model_quirk(tree: ast.Module, identity: tuple[str, str]) -> bool:
+    """Prove one direct, unfiltered builder registration with no other executable definitions."""
+    builders = set()
+    registration = None
+    for statement in tree.body:
+        if isinstance(statement, ast.ImportFrom) and statement.level == 0 and statement.module in _BUILDER_MODULES:
+            builders.update(alias.asname or alias.name for alias in statement.names if alias.name == "QuirkBuilder")
+        elif isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant):
+            continue
+        elif isinstance(statement, ast.Expr) and registration is None and isinstance(statement.value, ast.Call):
+            registration = statement.value
+        else:
+            return False
+    if (
+        registration is None or registration.args or registration.keywords
+        or not isinstance(registration.func, ast.Attribute) or registration.func.attr != "add_to_registry"
+    ):
+        return False
+    # Unrecognized methods can add matching constraints or register another device.
+    call = registration.func.value
+    while isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
+        if call.func.attr not in _BUILDER_MUTATORS or any(
+            not isinstance(value, ast.Constant) for value in (*call.args, *(kw.value for kw in call.keywords))
+        ):
+            return False
+        if call.func.attr == "applies_to" and (
+            len(call.args) != 2 or call.keywords or _declared_pair(*call.args) != identity
+        ):
+            return False
+        call = call.func.value
+    return (
+        isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in builders
+        and len(call.args) == 2 and not call.keywords and _declared_pair(*call.args) == identity
+    )

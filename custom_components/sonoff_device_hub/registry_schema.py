@@ -13,7 +13,8 @@ MAX_BODY = 1024 * 1024
 MAX_DEPTH = 20
 CATALOG_SCHEMA_VERSION = 1
 SHA256 = re.compile(r"[a-f0-9]{64}")
-# Full git commit (40) or content SHA-256 used as quirk version identity (64).
+_SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
+# Full git commit (40) or legacy journal commit labels.
 GIT_COMMIT = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
 MAX_SEQUENCE = 9007199254740991
 _BLUEPRINT_PATH = re.compile(r"^[a-z0-9]+(?:/[A-Za-z0-9._-]+)+\.ya?ml$")
@@ -115,6 +116,58 @@ def numeric_version(value: str) -> tuple[int, int, int]:
     return int(major), int(minor), int(patch)
 
 
+def is_semver(value: str) -> bool:
+    """Return whether a string is a plain ``major.minor.patch`` SemVer label."""
+    return bool(_SEMVER.fullmatch(value))
+
+
+def semver_update_available(installed: str | None, available: str | None) -> bool:
+    """Offer an update when catalog SemVer is strictly newer than the installed SemVer."""
+    if installed is None or available is None or not is_semver(installed) or not is_semver(available):
+        return False
+    return numeric_version(available) > numeric_version(installed)
+
+
+def quirk_version_segment(version: str) -> str:
+    """Normalize a SemVer label for a Python module filename segment."""
+    if not is_semver(version):
+        raise CatalogError("invalid_schema")
+    return version.replace(".", "_")
+
+
+def catalog_blueprint_version(catalog: dict | None, extension_id: str) -> str | None:
+    """Read the cached catalog SemVer for a blueprint stem id."""
+    if not catalog:
+        return None
+    entry = (catalog.get("blueprints") or {}).get(extension_id)
+    if not isinstance(entry, dict):
+        return None
+    version = entry.get("version")
+    return version if isinstance(version, str) and is_semver(version) else None
+
+
+def catalog_quirk_version(catalog: dict | None, extension_id: str) -> str | None:
+    """Read the cached catalog SemVer for a quirk extension id."""
+    if not catalog:
+        return None
+    entry = (catalog.get("quirks") or {}).get(extension_id)
+    if not isinstance(entry, dict):
+        return None
+    version = entry.get("version")
+    return version if isinstance(version, str) and is_semver(version) else None
+
+
+def catalog_card_version(catalog: dict | None, card_id: str) -> str | None:
+    """Read the cached catalog SemVer for a dashboard card id."""
+    if not catalog:
+        return None
+    for card in catalog.get("dashboard") or ():
+        if card.get("id") == card_id:
+            version = card.get("version")
+            return version if isinstance(version, str) and is_semver(version) else None
+    return None
+
+
 def _unique(records: list[dict], *keys: str) -> dict:
     result = {}
     for item in records:
@@ -144,17 +197,9 @@ def validate_card_history(previous: dict, candidate: dict) -> None:
             raise CatalogError("release_mutated")
 
 
-def quirk_update_available(installed_sequence: int | None, installed_digest: str,
-                           publication_sequence: int, digest: str) -> bool:
-    """Offer an update when vendored content bytes change (blueprint-like).
-
-    ``publication_sequence`` remains in call sites for journal compatibility but
-    no longer gates availability; content SHA-256 inequality is enough.
-    """
-    del publication_sequence
-    if installed_sequence is None and not installed_digest:
-        return False
-    return installed_digest != digest
+def quirk_update_available(installed_version: str | None, available_version: str | None) -> bool:
+    """Offer a quirk update from SemVer comparison only."""
+    return semver_update_available(installed_version, available_version)
 
 
 def blueprint_repo_path(relative: str) -> str:
@@ -233,6 +278,7 @@ def _decode(raw: bytes) -> dict:
 
 
 def validate_index(raw: bytes, validator: Draft202012Validator | None = None) -> dict:
+    """Validate the wire index and normalize Blueprint and Quirk versions by ID."""
     data = _decode(raw)
     try:
         (validator or load_index_validator()).validate(data)
@@ -244,7 +290,30 @@ def validate_index(raw: bytes, validator: Draft202012Validator | None = None) ->
     for device_id in ids:
         if not _DEVICE_ID.fullmatch(device_id):
             raise CatalogError("invalid_schema")
-    return data
+    # Expand path keys to the stable IDs used by the resolved catalog and journal.
+    blueprints = {}
+    for path, version in data["blueprints"].items():
+        if ".." in path.split("/"):
+            raise CatalogError("invalid_schema")
+        stem = Path(path).stem
+        if stem in blueprints:
+            raise CatalogError("duplicate_id")
+        blueprints[stem] = {"path": path, "version": version}
+    quirks = {}
+    for path, version in data["quirks"].items():
+        # Apply the same directory-to-ID rules used by Quirk installation.
+        publisher, _, name = path.replace("_", "-").partition("/")
+        if not _DEVICE_ID.fullmatch(publisher) or not _DEVICE_ID.fullmatch(name):
+            raise CatalogError("invalid_source_path")
+        extension_id = f"{publisher}.{name}"
+        if extension_id in quirks:
+            raise CatalogError("duplicate_id")
+        quirks[extension_id] = {"path": path, "version": version}
+    return {
+        **data,
+        "blueprints": dict(sorted(blueprints.items())),
+        "quirks": dict(sorted(quirks.items())),
+    }
 
 
 def validate_device(raw: bytes, expected_id: str, validator: Draft202012Validator | None = None) -> dict:
@@ -290,16 +359,34 @@ def validate_resolved(data: dict, validator: Draft202012Validator | None = None)
     cards = _card_index(data["dashboard"])
     referenced = set()
     rules = []
+    blueprint_paths: set[str] = set()
+    quirk_paths: set[str] = set()
     for device in indexed.values():
         rules.extend(device["match_rules"])
+        for relative in device.get("blueprints", []):
+            blueprint_paths.add(relative)
+        for quirk_path in device.get("quirks", []):
+            quirk_paths.add(quirk_path)
         for ref in device.get("dashboard", []):
             card_id = card_id_from_ref(ref)
             if card_id not in cards:
                 raise CatalogError("dangling_reference")
             referenced.add(card_id)
+            card = cards[card_id]
+            if "repository" not in card and not isinstance(card.get("version"), str):
+                raise CatalogError("invalid_schema")
     # A missing reference in either direction is a publishing error.
     if referenced != cards.keys():
         raise CatalogError("dangling_reference")
+    blueprints = data.get("blueprints") or {}
+    quirks = data.get("quirks") or {}
+    if {item["path"] for item in blueprints.values()} != blueprint_paths:
+        raise CatalogError("dangling_reference")
+    if {item["path"] for item in quirks.values()} != quirk_paths:
+        raise CatalogError("dangling_reference")
+    for stem, item in blueprints.items():
+        if Path(item["path"]).stem != stem:
+            raise CatalogError("invalid_schema")
     _unique(rules, "id")
     return data
 

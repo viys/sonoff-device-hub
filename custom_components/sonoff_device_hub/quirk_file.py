@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from .quirk_config import ensure_quirks_directory
 from .quirk_preflight import MAX_QUIRK_BYTES, QuirkPreflightError, quirk_directory_path
+from .registry_schema import quirk_version_segment
 
 
 _IDENTITY = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -19,15 +20,19 @@ _DIGEST = re.compile(r"[a-f0-9]{64}")
 class QuirkFile:
     """Address one exact version by a safe filename and its verified checksum."""
 
-    def __init__(self, directory: Path, extension_id: str, digest: str) -> None:
+    def __init__(self, directory: Path, extension_id: str, digest: str, *, version: str | None = None) -> None:
         """Bind to operator configuration and generate a unique Python module name."""
         if len(extension_id) > 129 or not _IDENTITY.fullmatch(extension_id) or not _DIGEST.fullmatch(digest):
             raise QuirkPreflightError("invalid_request")
         self.directory = quirk_directory_path(str(directory))
         name = extension_id.replace(".", "__").replace("-", "_")
-        # Native Python bytecode is version-specific, even for rapid same-size updates.
-        self.filename = f"sonoff_hub_{name}_{digest}.py"
+        if version is not None:
+            segment = quirk_version_segment(version)
+            self.filename = f"sonoff_hub_{name}_{segment}.py"
+        else:
+            self.filename = f"sonoff_hub_{name}_{digest}.py"
         self.digest = digest
+        self.version = version
 
     @property
     def path(self) -> Path:
@@ -88,8 +93,10 @@ class QuirkFile:
                     stream.write(data)
                     stream.flush()
                     os.fsync(stream.fileno())
-                # The native importer will only see the final complete Python file.
-                os.link(name, self.filename, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+                try:
+                    os.link(name, self.filename, src_dir_fd=directory, dst_dir_fd=directory, follow_symlinks=False)
+                except FileExistsError:
+                    raise QuirkPreflightError("ownership_conflict") from None
             finally:
                 os.unlink(name, dir_fd=directory)
             os.fsync(directory)

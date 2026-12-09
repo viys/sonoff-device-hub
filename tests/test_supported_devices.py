@@ -1,7 +1,12 @@
 """Supported catalog list and model detail projection."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+from homeassistant.core import HomeAssistant
 
 from custom_components.sonoff_device_hub.discovery import (
     LocalDevice, build_supported_devices, catalog_device_detail,
@@ -10,9 +15,10 @@ from custom_components.sonoff_device_hub.registry_schema import (
     load_card_validator, load_device_validator, load_index_validator, load_resolved_validator,
     validate_card, validate_device, validate_index, validate_resolved,
 )
+from custom_components.sonoff_device_hub.runtime import Runtime
 
 
-class SupportedDevicesTests(unittest.TestCase):
+class SupportedDevicesTests(unittest.IsolatedAsyncioTestCase):
     """Project index.json identities with optional in-home overlay."""
 
     @classmethod
@@ -78,3 +84,39 @@ class SupportedDevicesTests(unittest.TestCase):
         self.assertTrue(detail["quirks"])
         card = next(item for item in detail["dashboard"] if item["id"] == "trv-schedule-card")
         self.assertEqual(card["integrations"], ["mqtt"])
+
+    async def test_device_lists_aggregate_local_extension_updates(self):
+        """Mark compatible models using local data and ignore upstream Release cards."""
+        inventory = ([
+            LocalDevice("sensor", "Sensor", "SONOFF", "SNZB-02DR2", None, "zha"),
+            LocalDevice("contact-zha", "Contact", "SONOFF", "TP-WGZBA", None, "zha"),
+            LocalDevice("contact-mqtt", "Contact", "SONOFF", "Contact", "TP-WGZBA", "mqtt"),
+            LocalDevice("valve", "Valve", "SONOFF", "Valve", "TRV-ZBL", "mqtt"),
+        ], 0)
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        runtime = Runtime(HomeAssistant(str(folder)), "0.3.2")
+        runtime.registry.catalog = SimpleNamespace(data=self.data)
+        # Read a Settings-imported Blueprint without a Hub installation record.
+        blueprint = folder / "blueprints" / "automation" / runtime.source.blueprint_owner / "remote_source_link_snzb02dr2.yaml"
+        blueprint.parent.mkdir(parents=True)
+        blueprint.write_text("# sonoff_version: 0.9.0\nblueprint: {name: Sensor}\n", encoding="utf-8")
+        runtime.quirks = SimpleNamespace(installed_record=Mock(side_effect=lambda extension_id: (
+            {"version": "0.9.0"} if extension_id == "sonoff.tp-wgzba" else None
+        )))
+        runtime.cards.async_list = AsyncMock(return_value=[
+            {"id": "tp-wgzba-schedule-card", "state": "installed", "update_available": True},
+        ])
+
+        with patch("custom_components.sonoff_device_hub.runtime.read_inventory", return_value=inventory):
+            view, _ = await runtime.async_view(include_updates=True)
+            supported = await runtime.async_supported_devices()
+            # A local card can mark Supported even if the local Quirk is current.
+            runtime.quirks.installed_record.side_effect = None
+            runtime.quirks.installed_record.return_value = {"version": "1.0.0"}
+            supported_from_cards = await runtime.async_supported_devices()
+
+        self.assertEqual({row["id"] for row in view.devices if row["update_available"]}, {"sensor", "contact-zha"})
+        self.assertEqual({row["id"] for row in supported if row["update_available"]}, {"snzb-02dr2", "tp-wgzba"})
+        self.assertTrue(next(row for row in supported_from_cards if row["id"] == "tp-wgzba")["update_available"])
+        for call in runtime.cards.async_list.await_args_list:
+            self.assertEqual([card["id"] for card in call.args[0]], ["tp-wgzba-schedule-card"])

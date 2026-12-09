@@ -219,7 +219,8 @@ class Registry:
             freshness = "missing"
         else:
             age = datetime.now(UTC) - current.checked
-            freshness = "fresh" if self.error is None and timedelta() <= age < FRESH_FOR else "stale"
+            # Age decides freshness; last refresh error stays in safe_error for the UI.
+            freshness = "fresh" if timedelta() <= age < FRESH_FOR else "stale"
         return {
             "schema_version": current.data["schema_version"] if current else None,
             "revision": current.data["revision"] if current else None,
@@ -289,14 +290,19 @@ class Registry:
 
         Prefer the public commits Atom feed over the GitHub REST API — HA hosts often
         share a public IP that already exhausted the unauthenticated API rate limit.
+        If github.com is unreachable, keep the configured branch/tag so raw CDN fetches
+        can still succeed.
         """
         source = self.source
         if self._fetch_injected or _COMMIT.fullmatch(source.ref):
             return source
-        response = await _fetch_bytes(
-            f"https://github.com/{source.repository}/commits/{source.ref}.atom",
-            accept="application/atom+xml, application/xml;q=0.9, */*;q=0.8",
-        )
+        try:
+            response = await _fetch_bytes(
+                f"https://github.com/{source.repository}/commits/{source.ref}.atom",
+                accept="application/atom+xml, application/xml;q=0.9, */*;q=0.8",
+            )
+        except (TimeoutError, ClientError, OSError):
+            return source
         if response.status != 200:
             return source
         match = re.search(rb"/commit/([0-9a-f]{40})", response.body)
@@ -307,7 +313,7 @@ class Registry:
     async def _async_resolve_index(
         self, index_body: bytes, source: ExtensionsSource | None = None,
     ) -> dict:
-        """Expand slim index device ids, then dashboard path refs, into a resolved catalog."""
+        """Expand slim index device IDs and Dashboard references."""
         source = source or self.source
         index = validate_index(index_body, self._index_validator)
         devices = []

@@ -4,7 +4,7 @@ from asyncio import Lock, shield
 from base64 import b64decode, b64encode
 from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -18,12 +18,12 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN
 from .quirk_config import ensure_zha_custom_quirks_path
 from .quirk_file import QuirkFile
-from .quirk_ha import QuirkObservation, require_no_conflict
+from .quirk_ha import QuirkBackup, QuirkObservation, move_quirk_backup, plan_custom_quirk_backup, require_no_conflict
 from .quirk_preflight import (
     MAX_QUIRK_BYTES, QuirkPreflightError, QuirkTarget, check_zha_versions,
     configured_directory, verify_reviewed_quirk,
 )
-from .registry_schema import GIT_COMMIT, MAX_SEQUENCE, quirk_update_available
+from .registry_schema import GIT_COMMIT, MAX_SEQUENCE, is_semver, quirk_update_available
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _EXTENSION = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -70,6 +70,12 @@ class _Plan:
     observation: QuirkObservation
     candidate: ReviewedQuirk | None
     expires: float
+    backup: QuirkBackup | None = None
+
+
+def _installed_semver(record: dict) -> str | None:
+    version = record.get("version") or record.get("commit")
+    return version if isinstance(version, str) and is_semver(version) else None
 
 
 def _fingerprint(target: QuirkTarget) -> str:
@@ -87,8 +93,9 @@ def _valid_record(record: object) -> bool:
     if not isinstance(record, dict):
         return False
     if set(record) == fields | {"version"}:
-        # Preserve legacy ownership and recovery without inferring a commit.
-        revision_valid = isinstance(record["version"], str) and 0 < len(record["version"]) <= 64
+        revision_valid = isinstance(record["version"], str) and (
+            is_semver(record["version"]) or (0 < len(record["version"]) <= 64)
+        )
     elif set(record) == fields | {"commit", "publication_sequence"}:
         revision_valid = (isinstance(record["commit"], str) and GIT_COMMIT.fullmatch(record["commit"])
                           and type(record["publication_sequence"]) is int
@@ -122,9 +129,10 @@ def _valid_state(state: object) -> bool:
         return False
     if pending is None:
         return True
-    if not isinstance(pending, dict) or set(pending) != {
+    fields = {
         "id", "owner", "extension_id", "action", "before", "after", "state",
-    }:
+    }
+    if not isinstance(pending, dict) or set(pending) not in (fields, fields | {"backup"}):
         return False
     key = pending["extension_id"]
     if not (
@@ -139,13 +147,27 @@ def _valid_state(state: object) -> bool:
     before, after = pending["before"], pending["after"]
     if before != installed.get(key) or any(record is not None and not _valid_record(record) for record in (before, after)):
         return False
+    if "backup" in pending:
+        backup = pending["backup"]
+        if after is None or not isinstance(backup, dict) or backup.keys() != {"source", "destination", "digest"}:
+            return False
+        source, destination, digest = (backup[field] for field in ("source", "destination", "digest"))
+        if not all(isinstance(field, str) for field in (source, destination, digest)) or not _DIGEST.fullmatch(digest):
+            return False
+        path = Path(source)
+        if not path.stem.isidentifier() or path.name != source or path.suffix != ".py" or path.name.startswith("sonoff_hub_"):
+            return False
+        if destination not in (path.with_suffix(".back").name, path.with_suffix(f".{digest[:12]}.back").name):
+            return False
     if pending["action"] == "install":
         return before is None and after is not None
     if pending["action"] == "remove":
         return before is not None and after is None
-    return (before is not None and after is not None and before["device_id"] == after["device_id"]
-            and before["directory"] == after["directory"] and before["fingerprint"] == after["fingerprint"]
-            and before["digest"] != after["digest"])
+    return (
+        before is not None and after is not None and before["device_id"] == after["device_id"]
+        and before["directory"] == after["directory"] and before["fingerprint"] == after["fingerprint"]
+        and _installed_semver(before) != _installed_semver(after)
+    )
 
 
 class QuirkLifecycle:
@@ -225,19 +247,16 @@ class QuirkLifecycle:
         pending_action = None
         if operation_id is not None and pending is not None and pending.get("extension_id") == candidate.extension_id:
             pending_action = pending.get("action")
+        installed_version = _installed_semver(installed) if installed else None
+        if installed and installed_version is None:
+            installed_version = installed.get("version") or installed.get("commit")
+        available_version = candidate.commit if is_semver(candidate.commit) else None
         return {
-            "extension_id": candidate.extension_id, "available_version": candidate.commit,
-            "installed_version": (
-                (installed.get("commit") or installed["version"]) if installed else None
-            ),
-            "legacy_installed": installed is not None and "commit" not in installed,
-            "update_available": (
-                installed is not None
-                and quirk_update_available(
-                    installed.get("publication_sequence"), installed["digest"],
-                    candidate.publication_sequence, candidate.artifact_digest,
-                )
-            ),
+            "extension_id": candidate.extension_id,
+            "available_version": available_version,
+            "installed_version": installed_version,
+            "legacy_installed": installed is not None and _installed_semver(installed) is None,
+            "update_available": quirk_update_available(installed_version, available_version),
             "state": state, "operation_id": operation_id, "pending_action": pending_action,
             "device_id": binding.device_id, "device_model": candidate.target.model,
         }
@@ -280,18 +299,20 @@ class QuirkLifecycle:
                 raise QuirkPreflightError("operation_pending")
             observation = await self._async_quirks_observation(device_id, candidate)
             plan = _Plan(owner, device_id, action, extension_id, observation, candidate, monotonic() + _PLAN_LIFETIME)
-            before, after = await self.hass.async_add_executor_job(self._check_plan, plan, state["installed"])
+            before, after, backup = await self.hass.async_add_executor_job(self._check_plan, plan, state["installed"])
             self._plans = {key: item for key, item in self._plans.items() if item.expires > monotonic()}
             if len(self._plans) >= 32:
                 raise QuirkPreflightError("too_many_plans")
             key = uuid4().hex
-            self._plans[key] = plan
+            self._plans[key] = replace(plan, backup=backup)
             reviewed = after if after is not None else before
             assert reviewed is not None
-            return {"plan_id": key, "action": action, "version": reviewed.get("commit") or reviewed["version"],
-                    "sha256": reviewed["digest"], "restart_required": True}
+            label = _installed_semver(reviewed) or reviewed.get("version") or reviewed.get("commit")
+            return {"plan_id": key, "action": action, "version": label,
+                    "sha256": reviewed["digest"], "restart_required": True,
+                    "backup": {"source": backup.source, "destination": backup.destination} if backup else None}
 
-    def _check_plan(self, plan: _Plan, installed: dict) -> tuple[dict | None, dict | None]:
+    def _check_plan(self, plan: _Plan, installed: dict) -> tuple[dict | None, dict | None, QuirkBackup | None]:
         """Validate exact ownership, approved bytes, target and the existing registry."""
         before = installed.get(plan.extension_id)
         old = None
@@ -308,42 +329,53 @@ class QuirkLifecycle:
                 or before["fingerprint"] != _fingerprint(plan.observation.target)
             ):
                 raise QuirkPreflightError("target_changed")
-            old = QuirkFile(Path(before["directory"]), plan.extension_id, before["digest"])
+            old_version = _installed_semver(before)
+            old = QuirkFile(
+                Path(before["directory"]), plan.extension_id, before["digest"],
+                version=old_version,
+            )
             if old.read() is None:
-                raise QuirkPreflightError("ownership_conflict")
-        require_no_conflict(plan.observation, self._package_root, old.path if old else None)
+                legacy = QuirkFile(Path(before["directory"]), plan.extension_id, before["digest"])
+                if legacy.read() is None:
+                    raise QuirkPreflightError("ownership_conflict")
+                old = legacy
+        if not global_install:
+            require_no_conflict(plan.observation, self._package_root, old.path if old else None)
         candidate = plan.candidate
         if candidate is None:
-            return before, None
-        if not GIT_COMMIT.fullmatch(candidate.commit) or type(candidate.publication_sequence) is not int or not (
-            1 <= candidate.publication_sequence <= MAX_SEQUENCE
-        ):
+            return before, None, None
+        artifact_version = candidate.commit if is_semver(candidate.commit) else None
+        if artifact_version is None:
             raise QuirkPreflightError("unreviewed_code")
         if before is not None:
-            if "commit" not in before:
+            installed_version = _installed_semver(before)
+            if installed_version is None:
                 raise QuirkPreflightError("legacy_revision")
-            if candidate.commit == before["commit"] and candidate.artifact_digest != before["digest"]:
-                raise QuirkPreflightError("version_conflict")
-            if not quirk_update_available(before["publication_sequence"], before["digest"],
-                                          candidate.publication_sequence, candidate.artifact_digest):
+            if not quirk_update_available(installed_version, artifact_version):
                 raise QuirkPreflightError("no_update")
         if not global_install:
             candidate.target.verify(plan.observation.target)
         verify_reviewed_quirk(candidate.artifact, size=candidate.size, artifact_digest=candidate.artifact_digest,
                               reviewed_digest=candidate.reviewed_digest, target=candidate.target)
-        file = QuirkFile(Path(plan.observation.directory), plan.extension_id, candidate.artifact_digest)
-        if file.read() is not None:
+        target_file = QuirkFile(
+            Path(plan.observation.directory), plan.extension_id, candidate.artifact_digest, version=artifact_version,
+        )
+        if target_file.read() is not None:
             raise QuirkPreflightError("ownership_conflict")
+        # Planning only inspects the filesystem. Only an approved matching plan can move a user file.
+        backup = plan_custom_quirk_backup(
+            target_file.directory, candidate.target, candidate.artifact,
+        ) if global_install else None
         fingerprint = (
             _GLOBAL_FINGERPRINT if global_install else _fingerprint(plan.observation.target)
         )
         return before, {
             "device_id": GLOBAL_DEVICE_ID if global_install else plan.device_id,
-            "directory": plan.observation.directory, "commit": candidate.commit,
-            "publication_sequence": candidate.publication_sequence,
+            "directory": plan.observation.directory,
+            "version": artifact_version,
             "digest": candidate.artifact_digest, "bytes": b64encode(candidate.artifact).decode("ascii"),
             "fingerprint": fingerprint,
-        }
+        }, backup
 
     async def async_approve(self, owner: str, plan_id: str, *, binding: ReviewedQuirkBinding | None = None) -> dict:
         """Consume the original administrator's approval and journal before mutation."""
@@ -368,13 +400,17 @@ class QuirkLifecycle:
                 raise QuirkPreflightError("operation_pending")
             if plan.device_id != GLOBAL_DEVICE_ID and self._observe(plan.device_id) != plan.observation:
                 raise QuirkPreflightError("target_changed")
-            before, after = await self.hass.async_add_executor_job(self._check_plan, plan, state["installed"])
+            before, after, backup = await self.hass.async_add_executor_job(self._check_plan, plan, state["installed"])
+            if backup != plan.backup:
+                raise QuirkPreflightError("target_changed")
             pending = {"id": plan_id, "owner": owner, "extension_id": plan.extension_id, "action": plan.action,
                        "before": before, "after": after, "state": "applying"}
+            if backup:
+                pending["backup"] = backup._asdict()
             state["pending"] = pending
             await self._save(state)
             try:
-                await self.hass.async_add_executor_job(self._change, before, after, plan.extension_id)
+                await self.hass.async_add_executor_job(self._change, before, after, plan.extension_id, backup)
             except QuirkPreflightError:
                 pending["state"] = "recovery_required"
                 await self._save(state)
@@ -389,14 +425,21 @@ class QuirkLifecycle:
             return self.status()
 
     @staticmethod
-    def _change(before: dict | None, after: dict | None, extension_id: str) -> None:
-        """Move only known files, retaining rollback bytes in the journal."""
-        if before is not None:
-            source = QuirkFile(Path(before["directory"]), extension_id, before["digest"])
-            source.retire()
+    def _change(before: dict | None, after: dict | None, extension_id: str, backup: QuirkBackup | None) -> None:
+        """Publish the approved module before disabling a confirmed conflicting user file."""
         if after is not None:
-            target = QuirkFile(Path(after["directory"]), extension_id, after["digest"])
+            target = QuirkLifecycle._owned_file(extension_id, after)
             target.publish(b64decode(after["bytes"], validate=True))
+        try:
+            if before is not None:
+                QuirkLifecycle._owned_file(extension_id, before).retire()
+            if backup is not None and after is not None:
+                move_quirk_backup(Path(after["directory"]), backup)
+        except QuirkPreflightError:
+            # If any subsequent step fails, restore managed files without rewriting user files.
+            if after is not None:
+                QuirkLifecycle._restore(extension_id, before, after, True)
+            raise
 
     async def async_verify(self, owner: str, operation_id: str) -> dict:
         """Finish only after native selection agrees with the recorded operation."""
@@ -453,7 +496,10 @@ class QuirkLifecycle:
         """Check Hub-owned files and that ZHA is not still applying the displaced Hub quirk."""
         displaced_path = None
         if displaced is not None:
-            old = QuirkFile(Path(displaced["directory"]), extension_id, displaced["digest"])
+            old = QuirkFile(
+                Path(displaced["directory"]), extension_id, displaced["digest"],
+                version=_installed_semver(displaced),
+            )
             if old.read() is not None:
                 raise QuirkPreflightError("verification_pending")
             displaced_path = str(old.path)
@@ -464,7 +510,11 @@ class QuirkLifecycle:
             ):
                 raise QuirkPreflightError("verification_pending")
             return
-        file = QuirkFile(Path(desired["directory"]), extension_id, desired["digest"])
+        file = QuirkFile(
+            Path(desired["directory"]), extension_id, desired["digest"], version=_installed_semver(desired),
+        )
+        if file.read() is None:
+            file = QuirkFile(Path(desired["directory"]), extension_id, desired["digest"])
         if (file.read() is None or observation.selected_source != str(file.path)
                 or observation.active_source != str(file.path)):
             raise QuirkPreflightError("verification_pending")
@@ -483,8 +533,9 @@ class QuirkLifecycle:
             ):
                 raise QuirkPreflightError("invalid_operation")
             record = pending["before"] or pending["after"]
-            observation = self._observe(record["device_id"])
-            if observation.directory != record["directory"] or _fingerprint(observation.target) != record["fingerprint"]:
+            observation = await self._async_quirks_observation(record["device_id"], None)
+            fingerprint = _GLOBAL_FINGERPRINT if record["device_id"] == GLOBAL_DEVICE_ID else _fingerprint(observation.target)
+            if observation.directory != record["directory"] or fingerprint != record["fingerprint"]:
                 raise QuirkPreflightError("target_changed")
             remove_confirmed = pending["state"] in ("restart_required", "rolling_back")
             if remove_confirmed:
@@ -493,20 +544,36 @@ class QuirkLifecycle:
             await self.hass.async_add_executor_job(
                 self._restore, pending["extension_id"], pending["before"], pending["after"], remove_confirmed,
             )
+            if "backup" in pending:
+                await self.hass.async_add_executor_job(
+                    lambda: move_quirk_backup(Path(record["directory"]), QuirkBackup(**pending["backup"]), restore=True),
+                )
             pending["state"] = "rollback_restart_required"
             await self._save(state)
             return self.status()
 
     @staticmethod
+    def _owned_file(extension_id: str, record: dict) -> QuirkFile:
+        """Resolve the SemVer or legacy digest filename for a journaled quirk."""
+        path = Path(record["directory"])
+        versioned = QuirkFile(
+            path, extension_id, record["digest"], version=_installed_semver(record),
+        )
+        if versioned.version is not None and versioned.read() is not None:
+            return versioned
+        legacy = QuirkFile(path, extension_id, record["digest"])
+        return legacy if legacy.read() is not None or versioned.version is None else versioned
+
+    @staticmethod
     def _restore(extension_id: str, before: dict | None, after: dict | None, remove_confirmed: bool) -> None:
         """Reconcile only known files and never adopt a possible concurrent creation."""
         if after is not None:
-            target = QuirkFile(Path(after["directory"]), extension_id, after["digest"])
+            target = QuirkLifecycle._owned_file(extension_id, after)
             if target.read() is not None:
                 if not remove_confirmed:
                     raise QuirkPreflightError("ownership_conflict")
                 target.retire()
         if before is not None:
-            source = QuirkFile(Path(before["directory"]), extension_id, before["digest"])
+            source = QuirkLifecycle._owned_file(extension_id, before)
             if source.read() is None:
                 source.publish(b64decode(before["bytes"], validate=True))

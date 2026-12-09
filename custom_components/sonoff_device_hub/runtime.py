@@ -9,8 +9,11 @@ from time import monotonic
 
 from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
+from .blueprint_journal import JournalError
 from .blueprint_lifecycle import BlueprintLifecycle
+from .card_asset import CardError
 from .const import DEFAULT_EXTENSIONS_REPOSITORY, DOMAIN
 from .dashboard_cards import DashboardCards
 from .discovery import (
@@ -24,6 +27,7 @@ from .quirk_preflight import QuirkPreflightError, catalog_quirk_target
 from .quirk_source import (
     QuirkSourceError, fetch_quirk_script, quirk_dirs_in_catalog, quirk_extension_id,
 )
+from .registry_schema import catalog_quirk_version, is_semver, semver_update_available
 from .registry import Registry, bind_catalog_fetch
 
 API_VERSION = 1
@@ -152,8 +156,12 @@ class Runtime:
             raise QuirkPreflightError(code) from error
         if bound_id != extension_id:
             raise QuirkPreflightError("quirk_unavailable")
+        catalog_data = self.registry.catalog.data if self.registry.catalog else None
+        artifact_version = catalog_quirk_version(catalog_data, extension_id)
+        if artifact_version is None:
+            raise QuirkPreflightError("quirk_unavailable")
         candidate = ReviewedQuirk(
-            extension_id, digest, 1, digest, digest, len(artifact), artifact, target,
+            extension_id, artifact_version, 1, digest, digest, len(artifact), artifact, target,
         )
         binding = ReviewedQuirkBinding(self.quirks, GLOBAL_DEVICE_ID, candidate)
         self.attach_reviewed_quirk(binding, replace=True)
@@ -173,29 +181,77 @@ class Runtime:
         if not in_catalog and installed is None:
             return None
         model = device_model or self.quirk_model_for(extension_id) or extension_id
+        catalog_data = self.registry.catalog.data if self.registry.catalog else None
+        available = catalog_quirk_version(catalog_data, extension_id)
+        installed_version = None
+        if installed:
+            version = installed.get("version") or installed.get("commit")
+            installed_version = version if isinstance(version, str) and is_semver(version) else (
+                version if isinstance(version, str) else None
+            )
+        legacy = installed is not None and not (
+            isinstance(installed.get("version"), str) and is_semver(installed["version"])
+        )
         return {
             "extension_id": extension_id,
-            "available_version": None,
-            "installed_version": (
-                (installed.get("commit") or installed["version"]) if installed else None
+            "available_version": available,
+            "installed_version": installed_version,
+            "legacy_installed": legacy,
+            "update_available": semver_update_available(
+                installed_version if installed_version and is_semver(installed_version) else None,
+                available,
             ),
-            "legacy_installed": installed is not None and "commit" not in installed,
-            "update_available": False,
             "state": "idle",
             "operation_id": None,
             "pending_action": None,
             "device_id": device_id or GLOBAL_DEVICE_ID,
             "device_model": model,
         }
-    async def async_view(self) -> tuple[DiscoveryView, int | None]:
+    async def _async_extension_updates(self, catalog: dict | None) -> set[tuple[str, str]]:
+        """Compare each curated extension once, using local state and one catalog snapshot."""
+        if catalog is None:
+            return set()
+        updates = set()
+        try:
+            for extension_id, item in catalog.get("blueprints", {}).items():
+                # Status also reads native HA imports that are absent from the Hub journal.
+                status = await self.blueprints.async_status("", extension_id)
+                if semver_update_available(status["installed_version"], item["version"]):
+                    updates.add(("blueprint", extension_id))
+        except JournalError:
+            pass
+        if self.quirks is not None:
+            try:
+                for extension_id, item in catalog.get("quirks", {}).items():
+                    record = self.quirks.installed_record(extension_id)
+                    if record and semver_update_available(record.get("version") or record.get("commit"), item["version"]):
+                        updates.add(("zha_quirk", extension_id))
+            except QuirkPreflightError:
+                pass
+        if self.source.repository.casefold() == DEFAULT_EXTENSIONS_REPOSITORY.casefold():
+            # Local cards have a catalog SemVer. Upstream Release records stay out of this query.
+            cards = [card for card in catalog.get("dashboard", []) if "repository" not in card]
+            if cards:
+                try:
+                    statuses = await self.cards.async_list(cards)
+                except (CardError, HomeAssistantError, OSError):
+                    statuses = []
+                updates.update(
+                    ("dashboard_card", row["id"]) for row in statuses
+                    if row["state"] == "installed" and row["update_available"]
+                )
+        return updates
+
+    async def async_view(self, *, include_updates: bool = False) -> tuple[DiscoveryView, int | None]:
         """Read HA locally and compute matching from one captured catalog revision."""
         current = self.registry.catalog
         data = current.data if current else None
         inventory = read_inventory(self.hass)
         repo_name = self.source.repository_name
+        updates = await self._async_extension_updates(data) if include_updates else None
         view = await self.hass.async_add_executor_job(
             lambda: build_view(
-                inventory, data, self.version, repository_name=repo_name,
+                inventory, data, self.version, updates, repository_name=repo_name,
             ),
         )
         now = monotonic()
@@ -211,7 +267,8 @@ class Runtime:
         current = self.registry.catalog
         data = current.data if current else None
         inventory = read_inventory(self.hass)
-        return await self.hass.async_add_executor_job(build_supported_devices, inventory, data)
+        updates = await self._async_extension_updates(data)
+        return await self.hass.async_add_executor_job(build_supported_devices, inventory, data, updates)
 
     async def async_catalog_device(self, catalog_device_id: str) -> dict | None:
         """Return model-scoped extension bundles for Supported detail."""

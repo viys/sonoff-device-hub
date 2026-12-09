@@ -15,6 +15,7 @@ from homeassistant.util import yaml as ha_yaml
 import yaml
 
 from .extensions_source import ExtensionsSource
+from .registry_schema import is_semver
 
 
 MAX_ARTIFACT_BYTES = 1024 * 1024
@@ -169,3 +170,26 @@ def verify_blueprint(raw: bytes, *, size: int, digest: str) -> Blueprint:
     except (UnicodeError, yaml.YAMLError, BlueprintException, RecursionError):
         raise ArtifactError("unsafe_artifact") from None
     return blueprint
+
+
+_HUB_VERSION_COMMENT = re.compile(
+    r"(?m)^#\s*sonoff_version:\s*['\"]?(\d+\.\d+\.\d+)['\"]?\s*$",
+)
+
+
+def blueprint_hub_version(raw: bytes) -> str | None:
+    """Read Hub SemVer from a YAML comment that HA's official importer ignores.
+
+    Authoring form::
+
+        # sonoff_version: 1.0.0
+    """
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError:
+        return None
+    match = _HUB_VERSION_COMMENT.search(text)
+    if match is None:
+        return None
+    version = match.group(1)
+    return version if is_semver(version) else None

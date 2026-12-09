@@ -37,7 +37,7 @@ _EXTENSION = probatio.All(
 _OPERATION = probatio.All(str, probatio.Match(r"^[a-f0-9]{32}\Z"))
 _CARD = probatio.All(str, probatio.Match(r"^[a-z0-9][a-z0-9-]{0,63}\Z"))
 _DIGEST = probatio.All(str, probatio.Match(r"^[a-f0-9]{64}\Z"))
-_BLUEPRINT_ACTION = probatio.All(str, probatio.Match(r"^(import|remove)\Z"))
+_BLUEPRINT_ACTION = probatio.All(str, probatio.Match(r"^(import|install|update|restore|remove)\Z"))
 _QUIRK_ACTION = probatio.All(str, probatio.Match(r"^(install|update|remove)\Z"))
 _QUIRK_ERRORS = {
     "compatibility_unknown", "incompatible_device", "invalid_operation", "invalid_plan", "journal_unavailable",
@@ -171,7 +171,7 @@ async def _handle(
             connection.send_error(message_id, code, "Blueprint operation could not be completed")
             return
     else:
-        view, revision = await runtime.async_view()
+        view, revision = await runtime.async_view(include_updates=suffix == "list_devices")
         if suffix == "get_extension":
             reply = view.extension(msg["extension_id"], msg.get("device_id"))
         else:

@@ -10,7 +10,10 @@ from homeassistant.core import HomeAssistant
 
 from .const import DEFAULT_EXTENSIONS_REPO_NAME
 from .quirk_source import QuirkSourceError, quirk_extension_id
-from .registry_schema import blueprint_id, card_id_from_ref, humanize_blueprint
+from .registry_schema import (
+    blueprint_id, card_id_from_ref, catalog_blueprint_version, catalog_card_version,
+    catalog_quirk_version, humanize_blueprint,
+)
 
 
 @dataclass(frozen=True)
@@ -173,11 +176,11 @@ def build_view(
     inventory: tuple[list[LocalDevice], int],
     catalog: dict | None,
     version: str,
-    updates: set[str] | None = None,
+    updates: set[tuple[str, str]] | None = None,
     *,
     repository_name: str | None = None,
 ) -> DiscoveryView:
-    """Build bounded DTOs; updates is the set of catalog device ids with an available update."""
+    """Build bounded DTOs and apply updates to compatible extension bindings."""
     del version
     source, excluded = inventory
     data = catalog or {}
@@ -207,7 +210,7 @@ def build_view(
 
     for relative, device_ids in sorted(stem_devices.items()):
         identity = blueprint_id(relative)
-        selected = {"state": "available", "version": None}
+        selected = {"state": "available", "version": catalog_blueprint_version(data, identity)}
         typed.append({
             "id": identity, "type": "blueprint", "selection": selected,
             "device_ids": device_ids, "source_path": relative,
@@ -238,7 +241,7 @@ def build_view(
             extension_id = quirk_extension_id(quirk_path)
         except QuirkSourceError:
             continue
-        selected = {"state": "available", "version": None}
+        selected = {"state": "available", "version": catalog_quirk_version(data, extension_id)}
         typed.append({
             "id": extension_id, "type": "zha_quirk", "selection": selected,
             "device_ids": device_ids, "quirk_path": quirk_path,
@@ -298,7 +301,12 @@ def build_view(
             "state": state,
             "reasons": [reason],
             "compatible_count": extension_count,
-            "update_available": bool(model in update_ids),
+            "update_available": any(
+                item["state"] == "compatible"
+                and (item["type"] != "zha_quirk" or device.integration == "zha")
+                and (item["type"], item["id"]) in update_ids
+                for item in applicable
+            ),
             "applicable_extensions": sorted(applicable, key=lambda item: item["id"]),
         })
 
@@ -335,11 +343,13 @@ def _integrations_for_device(catalog_device: dict, cards: dict[str, dict]) -> li
 def build_supported_devices(
     inventory: tuple[list[LocalDevice], int],
     catalog: dict | None,
+    updates: set[tuple[str, str]] | None = None,
 ) -> list[dict]:
     """Project every catalog device id; inventory only fills optional in-home matches."""
     data = catalog or {}
     catalog_devices, _, quirk_devices, rules = _index_catalog(data)
     cards = {item["id"]: item for item in data.get("dashboard", [])}
+    update_ids = updates or set()
     source, _ = inventory
     # Map catalog identity -> matched HA device ids (informational only).
     matched: dict[str, list[str]] = defaultdict(list)
@@ -362,25 +372,29 @@ def build_supported_devices(
 
     rows = []
     for device_id, item in sorted(catalog_devices.items(), key=lambda pair: pair[0]):
-        blueprint_count = len(item.get("blueprints") or [])
-        quirk_count = 0
+        blueprint_ids = [blueprint_id(path) for path in item.get("blueprints") or []]
+        quirk_ids = []
         for path in item.get("quirks") or []:
             try:
-                quirk_extension_id(path)
-                quirk_count += 1
+                quirk_ids.append(quirk_extension_id(path))
             except QuirkSourceError:
                 continue
-        card_count = len(item.get("dashboard") or [])
+        card_ids = [card_id_from_ref(ref) for ref in item.get("dashboard") or []]
         home_ids = matched.get(device_id, [])
         rows.append({
             "id": device_id,
             "manufacturer": item["manufacturer"],
             "model": item["model"],
             "integrations": _integrations_for_device(item, cards),
-            "blueprint_count": blueprint_count,
-            "quirk_count": quirk_count,
-            "card_count": card_count,
-            "extension_count": blueprint_count + quirk_count + card_count,
+            "blueprint_count": len(blueprint_ids),
+            "quirk_count": len(quirk_ids),
+            "card_count": len(card_ids),
+            "extension_count": len(blueprint_ids) + len(quirk_ids) + len(card_ids),
+            "update_available": any(
+                (kind, extension_id) in update_ids
+                for kind, ids in (("blueprint", blueprint_ids), ("zha_quirk", quirk_ids), ("dashboard_card", card_ids))
+                for extension_id in ids
+            ),
             "matched_count": len(home_ids),
             "matched_device_ids": home_ids,
         })

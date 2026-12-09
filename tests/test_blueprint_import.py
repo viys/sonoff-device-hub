@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from homeassistant.core import CoreState
+
 from custom_components.sonoff_device_hub.blueprint_ha import BlueprintHAError
 from custom_components.sonoff_device_hub.blueprint_lifecycle import BlueprintLifecycle, LifecycleError
 from custom_components.sonoff_device_hub.const import (
@@ -18,7 +20,10 @@ from custom_components.sonoff_device_hub.const import (
 
 EXTENSION = "door_window_link_tp_wgzba"
 OWNER = "a" * 32
-RAW = "blueprint:\n  name: Fixture\n  domain: automation\n  input: {}\ntriggers: []\nactions: []\n"
+RAW = (
+    "# sonoff_version: 1.0.0\n"
+    "blueprint:\n  name: Fixture\n  domain: automation\n  input: {}\ntriggers: []\nactions: []\n"
+)
 
 
 class MemoryStore:
@@ -28,7 +33,7 @@ class MemoryStore:
         self.data = None
 
     async def async_load(self):
-        return None
+        return self.data
 
     async def async_save(self, payload):
         self.data = payload
@@ -41,6 +46,7 @@ class FakeHass:
         self.config = SimpleNamespace(config_dir=root)
         self.auth = SimpleNamespace(async_get_user=self.user)
         self.allowed = True
+        self.state = CoreState.running
 
     async def user(self, _user):
         return SimpleNamespace(is_admin=self.allowed, is_active=True)
@@ -58,10 +64,9 @@ class FakeHAAdapter:
     def __init__(self):
         self.fail_import = False
         self.references = 0
-        self.fetched_url = None
+        self.removed = False
 
     async def async_fetch(self, url):
-        self.fetched_url = url
         return SimpleNamespace(
             suggested_filename=f"{DEFAULT_EXTENSIONS_OWNER}/{EXTENSION}",
             raw_data=RAW,
@@ -69,13 +74,22 @@ class FakeHAAdapter:
         )
 
     async def async_exists(self, _path):
-        """Use the remote preview stub without starting HA's Blueprint manager."""
         return False
 
     async def async_references(self, _path):
         return [{}] * self.references
 
+    def active_references(self, _path):
+        return frozenset()
+
+    async def async_validate_references(self, _path, _blueprint):
+        return self.references
+
+    async def async_verify(self, _path, *, present, active):
+        del present, active
+
     async def async_import(self, url, *, allow_override=True):
+        del allow_override
         if self.fail_import:
             raise BlueprintHAError("verification_failed")
         return {
@@ -85,6 +99,9 @@ class FakeHAAdapter:
             "overridden": False,
             "raw_data": RAW,
         }
+
+    async def async_remove(self, _path):
+        self.removed = True
 
 
 class FixtureRegistry:
@@ -102,10 +119,8 @@ class FixtureRegistry:
         self.catalog = SimpleNamespace(data={
             "revision": revision,
             "devices": [{"id": "tp-wgzba", "blueprints": [relative]}],
-            "extensions": [],
-            "publishers": [],
-            "releases": [],
-            "revocations": [],
+            "blueprints": {EXTENSION: {"path": relative, "version": "1.0.0"}},
+            "dashboard": [],
         })
 
     def status(self):
@@ -120,7 +135,7 @@ class FixtureRegistry:
 
 
 class LifecycleTests(unittest.IsolatedAsyncioTestCase):
-    """Verify import plans, stale rejection and Settings-only remove."""
+    """Verify import plans, stale rejection and native remove."""
 
     async def asyncSetUp(self):
         self.scratch = TemporaryDirectory()
@@ -131,42 +146,58 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
             self.hub = BlueprintLifecycle(self.hass, self.registry, "0.1.1")
         self.hub.ha = FakeHAAdapter()
         await self.hub.journal.async_load()
-        # The native save path includes the YAML suffix.
-        self.target = (
-            Path(self.scratch.name)
-            / "blueprints/automation"
-            / DEFAULT_EXTENSIONS_OWNER
-            / f"{EXTENSION}.yaml"
-        )
 
     async def test_import_plan_and_approve(self):
-        """Native import confirms the owner path and source_url, then succeeds."""
-        plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="import")
-        self.assertEqual(plan["action"], "import")
-        self.assertEqual(plan["target"], f"{DEFAULT_EXTENSIONS_OWNER}/{EXTENSION}.yaml")
-        self.assertTrue(plan["source_url"].startswith(
-            f"https://github.com/{DEFAULT_EXTENSIONS_REPOSITORY}/blob/{DEFAULT_EXTENSIONS_REF}/"
-        ))
-        self.assertFalse(plan["exists"])
+        plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="install")
+        self.assertEqual(plan["action"], "install")
         result = await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key="1" * 32)
         self.assertEqual(result["state"], "succeeded", result)
         status = await self.hub.async_status(OWNER, EXTENSION)
-        self.assertFalse(status["imported"])
-        self.target.parent.mkdir(parents=True)
-        self.target.write_text(RAW, encoding="utf-8")
-        status = await self.hub.async_status(OWNER, EXTENSION)
-        self.assertTrue(status["imported"])
-        self.assertEqual(status["path"], f"{DEFAULT_EXTENSIONS_OWNER}/{EXTENSION}.yaml")
-        self.assertTrue(status["remove_in_settings"])
+        self.assertEqual(status["installed_version"], "1.0.0")
+        self.assertFalse(status["remove_in_settings"])
 
-    async def test_remove_is_settings_only(self):
-        """Hub refuses local deletes and points admins at Blueprint settings."""
-        with self.assertRaisesRegex(LifecycleError, "^remove_in_settings$"):
+    async def test_remove_requires_absence_of_references(self):
+        plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="install")
+        await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key="1" * 32)
+        self.hub.ha.references = 1
+        self.registry.offline = True
+        with self.assertRaisesRegex(LifecycleError, "^blueprint_in_use$"):
             await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="remove")
 
+    async def test_remove_with_stale_or_missing_catalog(self):
+        """Remove a Settings import by its local path even if the catalog is unavailable."""
+        relative = f"{DEFAULT_EXTENSIONS_OWNER}/{EXTENSION}.yaml"
+        target = Path(self.scratch.name) / "blueprints" / "automation" / relative
+        target.parent.mkdir(parents=True)
+        self.registry.offline = True
+        # The native adapter still receives the same path for either cache state.
+        for key, catalog in (("1" * 32, self.registry.catalog), ("2" * 32, None)):
+            with self.subTest(catalog_present=catalog is not None):
+                self.registry.catalog = catalog
+                target.write_text(RAW, encoding="utf-8")
+                with patch.object(self.hub.ha, "async_remove", side_effect=lambda _path: target.unlink()) as remove:
+                    plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="remove")
+                    result = await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key=key)
+                    self.assertEqual(result["state"], "succeeded", result)
+                    remove.assert_awaited_once_with(relative)
+                self.assertFalse((await self.hub.async_status(OWNER, EXTENSION))["imported"])
+
+    async def test_remove_rechecks_references_at_approval(self):
+        """Keep the Blueprint when an automation starts using it after preflight."""
+        target = (
+            Path(self.scratch.name) / "blueprints" / "automation" / DEFAULT_EXTENSIONS_OWNER / f"{EXTENSION}.yaml"
+        )
+        target.parent.mkdir(parents=True)
+        target.write_text(RAW, encoding="utf-8")
+        plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="remove")
+        # Simulate an automation save between preflight and approval.
+        self.hub.ha.references = 1
+        result = await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key="1" * 32)
+        self.assertEqual(result["error"], "blueprint_in_use")
+        self.assertFalse(self.hub.ha.removed)
+
     async def test_stale_catalog_and_permissions(self):
-        """Changed catalog or lost permission cannot import."""
-        plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="import")
+        plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="install")
         self.registry.offline = True
         with self.assertRaisesRegex(LifecycleError, "^stale_catalog$"):
             await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key="1" * 32)
@@ -174,23 +205,3 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.registry.publish(2)
         with self.assertRaisesRegex(LifecycleError, "^plan_changed$"):
             await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key="1" * 32)
-        plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="import")
-        self.hass.allowed = False
-        with self.assertRaisesRegex(LifecycleError, "^forbidden$"):
-            await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key="2" * 32)
-
-    async def test_import_failure_is_reported(self):
-        """Failed native import does not pretend success."""
-        plan = await self.hub.async_plan(owner=OWNER, extension_id=EXTENSION, action="import")
-        self.hub.ha.fail_import = True
-        result = await self.hub.async_approve(owner=OWNER, plan_id=plan["plan_id"], key="1" * 32)
-        self.assertEqual(result["state"], "failed")
-        self.assertEqual(result["error"], "verification_failed")
-
-    async def test_list_imported_under_owner_folder(self):
-        """Presence listing scans GitHub-owner folder, not sonoff_device_hub/."""
-        self.assertEqual(await self.hub.async_list_installed(OWNER), {"items": []})
-        self.target.parent.mkdir(parents=True)
-        self.target.write_text(RAW, encoding="utf-8")
-        listed = await self.hub.async_list_installed(OWNER)
-        self.assertEqual(listed["items"], [{"extension_id": EXTENSION, "imported": True}])

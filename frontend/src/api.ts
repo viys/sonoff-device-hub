@@ -29,6 +29,9 @@ export interface DashboardCard {
   repository: string;
   source: "extensions" | "github_release";
   state: "available" | "installed" | "external" | "yaml_pending" | "conflict";
+  installed_version?: string | null;
+  available_version?: string | null;
+  update_available?: boolean;
   candidate_digest: string | null;
   candidate_tag: string | null;
   installed_tag: string | null;
@@ -57,6 +60,7 @@ export interface QuirkPlan {
   version: string;
   sha256: string;
   restart_required: true;
+  backup: { source: string; destination: string } | null;
 }
 export interface Catalog {
   revision: number | null;
@@ -88,6 +92,7 @@ export interface SupportedDevice {
   extension_count: number;
   matched_count: number;
   matched_device_ids: string[];
+  update_available?: boolean;
 }
 export interface CatalogDeviceDetail {
   id: string;
@@ -122,11 +127,19 @@ export interface BlueprintLifecycleStatus {
   imported: boolean;
   path: string | null;
   source_url: string | null;
+  installed_version: string | null;
+  available_version: string | null;
+  update_available: boolean;
   remove_in_settings: boolean;
 }
 export interface InstalledBlueprint {
   extension_id: string;
   imported?: boolean;
+}
+export interface BlueprintPlan {
+  plan_id: string;
+  action: "install" | "update" | "restore" | "remove";
+  version: string | null;
 }
 interface Page<T> {
   items: T[];
@@ -172,8 +185,7 @@ export function isHubStatus(value: unknown): value is HubStatus {
 export function isQuirkStatus(value: unknown): value is { quirk: QuirkStatus | null } {
   if (!record(value)) return false;
   const item = value.quirk;
-  // Version identity is a git commit (40) or quirk content SHA-256 (64).
-  const version = /^[a-f0-9]{40}([a-f0-9]{24})?$/;
+  const version = /^\d+\.\d+\.\d+$/;
   return item === null || (record(item) && typeof item.extension_id === "string" &&
     (item.available_version === null || (typeof item.available_version === "string" &&
       version.test(item.available_version))) &&
@@ -191,8 +203,11 @@ export function isQuirkStatus(value: unknown): value is { quirk: QuirkStatus | n
 export function isQuirkPlan(value: unknown): value is QuirkPlan {
   return record(value) && typeof value.plan_id === "string" && /^[a-f0-9]{32}$/.test(value.plan_id) &&
     ["install", "update", "remove"].includes(String(value.action)) &&
-    typeof value.version === "string" && /^[a-f0-9]{40}([a-f0-9]{24})?$/.test(value.version) &&
-    typeof value.sha256 === "string" && /^[a-f0-9]{64}$/.test(value.sha256) && value.restart_required === true;
+    typeof value.version === "string" && /^\d+\.\d+\.\d+$/.test(value.version) &&
+    typeof value.sha256 === "string" && /^[a-f0-9]{64}$/.test(value.sha256) && value.restart_required === true &&
+    (value.backup === null || (record(value.backup) &&
+      typeof value.backup.source === "string" && /^[^/\\\r\n]+\.py$/.test(value.backup.source) &&
+      typeof value.backup.destination === "string" && /^[^/\\\r\n]+\.back$/.test(value.backup.destination)));
 }
 
 /** Validate the browsing state and safe timestamps. */
@@ -223,7 +238,8 @@ export function isSupportedDevice(value: unknown): value is SupportedDevice {
     value.integrations.every((item) => item === "zha" || item === "mqtt") &&
     ["blueprint_count", "quirk_count", "card_count", "extension_count", "matched_count"].every(
       (key) => Number.isSafeInteger(value[key]) && Number(value[key]) >= 0,
-    ) && strings(value.matched_device_ids);
+    ) && strings(value.matched_device_ids) &&
+    (value.update_available === undefined || typeof value.update_available === "boolean");
 }
 
 /** Validate Supported catalog detail payload. */
@@ -264,13 +280,31 @@ export function isBlueprintDetail(value: unknown): value is BlueprintDetail {
 
 /** Check lifecycle state without accepting any local file contents. */
 export function isBlueprintLifecycle(value: unknown): value is BlueprintLifecycleStatus {
+  const semver = /^\d+\.\d+\.\d+$/;
   return record(value) && typeof value.imported === "boolean" &&
     (value.path === null || typeof value.path === "string") &&
     (value.source_url === null || typeof value.source_url === "string") &&
-    value.remove_in_settings === true;
+    (value.installed_version === null || (typeof value.installed_version === "string" && semver.test(value.installed_version))) &&
+    (value.available_version === null || (typeof value.available_version === "string" && semver.test(value.available_version))) &&
+    typeof value.update_available === "boolean" &&
+    typeof value.remove_in_settings === "boolean";
 }
 
-/** Accept a bounded list of locally imported blueprints. */
+/** Verify the plan to be confirmed for a Blueprint operation. */
+export function isBlueprintPlan(value: unknown): value is BlueprintPlan {
+  const semver = /^\d+\.\d+\.\d+$/;
+  return record(value) && typeof value.plan_id === "string" && /^[a-f0-9]{32}$/.test(value.plan_id) &&
+    ["install", "update", "restore", "remove"].includes(String(value.action)) &&
+    (value.version === null || (typeof value.version === "string" && semver.test(value.version)));
+}
+
+/** Check the operation outcome before updating the installed status. */
+export function isBlueprintResult(value: unknown): value is { state: string; error: string | null } {
+  return record(value) && typeof value.state === "string" &&
+    ["succeeded", "failed", "recovery_required"].includes(value.state) &&
+    (value.error === null || typeof value.error === "string");
+}
+
 export function isInstalledBlueprints(value: unknown): value is { items: InstalledBlueprint[] } {
   return record(value) && Array.isArray(value.items) && value.items.length <= 33 &&
     value.items.every((item) => record(item) && typeof item.extension_id === "string" &&
@@ -282,15 +316,19 @@ export function errorCode(value: unknown): string | undefined {
   return record(value) && typeof value.code === "string" ? value.code : undefined;
 }
 
-/** Open Settings → Blueprints import dialog with the catalog URL already filled. */
-export function openHaBlueprintImport(url: string): void {
-  const path = `/config/blueprint/dashboard/import?blueprint_url=${encodeURIComponent(url)}`;
+/** Navigate inside HA Settings using the same history + location-changed hand-off. */
+function openHaPath(path: string): void {
   window.history.pushState(null, "", path);
   window.dispatchEvent(new CustomEvent("location-changed", {
     detail: { replace: false },
     bubbles: true,
     composed: true,
   }));
+}
+
+/** Open Settings → Blueprints import dialog with the catalog URL already filled. */
+export function openHaBlueprintImport(url: string): void {
+  openHaPath(`/config/blueprint/dashboard/import?blueprint_url=${encodeURIComponent(url)}`);
 }
 
 /** Request one operation and use only its validated response. */

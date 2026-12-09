@@ -31,6 +31,9 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
                 {"id": "trv-zbl", "model": "TRV-ZBL", "manufacturer": "SONOFF",
                  "quirks": ["sonoff/trvzbl"]},
             ],
+            "quirks": {
+                "sonoff.tp-wgzba": {"path": "sonoff/tp_wgzba", "version": "1.0.0"},
+            },
         }
         return runtime
 
@@ -45,7 +48,7 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(status)
         assert status is not None
         self.assertEqual(status["extension_id"], "sonoff.tp-wgzba")
-        self.assertIsNone(status["available_version"])
+        self.assertEqual(status["available_version"], "1.0.0")
         self.assertIsNone(status["installed_version"])
         self.assertEqual(status["device_model"], "TP-WGZBA")
         self.assertEqual(status["device_id"], GLOBAL_DEVICE_ID)
@@ -54,12 +57,12 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
     async def test_display_status_includes_journal_install(self) -> None:
         runtime = self._runtime()
         runtime.quirks.installed_record = MagicMock(return_value={
-            "commit": _DIGEST, "publication_sequence": 1, "digest": _DIGEST,
+            "version": "1.0.0", "digest": _DIGEST,
             "device_id": GLOBAL_DEVICE_ID, "directory": "/tmp", "bytes": "", "fingerprint": "f" * 64,
         })
         status = await runtime.async_quirk_display_status("sonoff.tp-wgzba", device_id="dev-1")
         assert status is not None
-        self.assertEqual(status["installed_version"], _DIGEST)
+        self.assertEqual(status["installed_version"], "1.0.0")
         self.assertEqual(status["device_id"], "dev-1")
 
     async def test_ensure_binding_fetches_one_quirk(self) -> None:

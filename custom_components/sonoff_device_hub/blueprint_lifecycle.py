@@ -1,23 +1,27 @@
-"""Plan and approve Hub-mediated native blueprint imports (代导入)."""
+"""Plan and approve Hub-mediated native blueprint imports with SemVer status."""
 
 from __future__ import annotations
 
 import asyncio
+from base64 import b64decode, b64encode
 from dataclasses import dataclass
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 
+from .blueprint_artifact import ArtifactError, blueprint_hub_version, verify_blueprint
 from .blueprint_ha import BlueprintHA, BlueprintHAError
-from .blueprint_journal import BlueprintJournal
+from .blueprint_journal import MAX_INSTALLED, BlueprintJournal, JournalError
 from .extensions_source import SourceError
 from .registry import Registry
-from .registry_schema import CatalogError, blueprint_id, blueprint_repo_path
-
+from .registry_schema import (
+    CatalogError, blueprint_id, blueprint_repo_path, catalog_blueprint_version,
+    is_semver, semver_update_available,
+)
 
 _PLAN_TTL = 300
 _PLAN_LIMIT = 100
@@ -29,7 +33,7 @@ class LifecycleError(ValueError):
 
 @dataclass(frozen=True)
 class Plan:
-    """Bind an admin and import URL to a short TTL confirmation."""
+    """Bind an admin, action, catalog revision and native target to a short TTL."""
 
     id: str
     owner: str
@@ -37,41 +41,39 @@ class Plan:
     action: str
     deadline: float
     revision: int | None
-    source_url: str
+    source_url: str | None
     path: str
     exists: bool
     references: int
-    digest: str
+    previous: dict | None
+    installed_version: str | None
+    available_version: str | None
 
 
 class BlueprintLifecycle:
-    """Import curated blueprints through HA's native URL import path."""
+    """Import, update, restore and remove curated blueprints through native HA APIs."""
 
     def __init__(self, hass: HomeAssistant, registry: Registry, app_version: str) -> None:
-        """Construct entry-owned state without registering endpoints or writing files."""
         self.hass = hass
         self.registry = registry
         self.app_version = app_version
-        # Journal is retained only so existing storage loads cleanly; imports do not mutate it.
         self.journal = BlueprintJournal(hass)
         self.ha = BlueprintHA(hass)
         self._plans: dict[str, Plan] = {}
-        self._preview: dict[str, tuple[float, dict[str, str]]] = {}
         self._lock = asyncio.Lock()
         self._closed = False
         self._jobs: set[asyncio.Task] = set()
+        self._journal_ready = False
+
+    async def _ensure_journal(self) -> None:
+        if not self._journal_ready:
+            await self.journal.async_load()
+            self._journal_ready = True
 
     def _native_path(self, extension_id: str) -> str:
-        """HA blueprint path as written by ``blueprint/save``: ``owner/stem.yaml``.
-
-        Owner comes from ``ExtensionsSource.blueprint_owner`` (see
-        ``const.DEFAULT_EXTENSIONS_REPOSITORY``); never hardcode ``viys`` or
-        ``sonoff_device_hub`` here.
-        """
         return f"{self.registry.source.blueprint_owner}/{extension_id}.yaml"
 
     def _blueprint_relative(self, extension_id: str) -> str:
-        """Resolve install id (YAML stem) to the catalog relative path under blueprints/."""
         snapshot = self.registry.catalog
         if snapshot is None:
             raise LifecycleError("stale_catalog")
@@ -85,16 +87,20 @@ class BlueprintLifecycle:
         raise LifecycleError("not_found")
 
     def _import_url(self, extension_id: str) -> str:
-        """Build the GitHub blob URL stored as blueprint source_url on master/ref."""
         relative = self._blueprint_relative(extension_id)
         try:
-            source_path = blueprint_repo_path(relative)
-            return self.registry.source.blueprint_import_url(source_path)
+            return self.registry.source.blueprint_import_url(blueprint_repo_path(relative))
         except (CatalogError, SourceError) as error:
             raise LifecycleError("not_found") from error
 
+    def _catalog_data(self) -> dict | None:
+        current = self.registry.catalog
+        return current.data if current else None
+
+    def _available_version(self, extension_id: str) -> str | None:
+        return catalog_blueprint_version(self._catalog_data(), extension_id)
+
     def _local_present(self, extension_id: str) -> bool:
-        """Detect ``owner/stem.yaml`` (official) or a legacy extensionless file."""
         owner = self.registry.source.blueprint_owner
         base = Path(self.hass.config.config_dir) / "blueprints" / "automation" / owner / extension_id
         try:
@@ -106,122 +112,152 @@ class BlueprintLifecycle:
         except OSError:
             return False
 
-    def _status_sync(self, extension_id: str) -> dict:
-        """Filesystem-backed status payload (run in an executor)."""
-        path = self._native_path(extension_id)
-        imported = self._local_present(extension_id)
+    def _read_local_version(self, extension_id: str) -> str | None:
+        owner = self.registry.source.blueprint_owner
+        root = Path(self.hass.config.config_dir) / "blueprints" / "automation" / owner
+        for candidate in (
+            root / f"{extension_id}.yaml",
+            root / f"{extension_id}.yml",
+            root / extension_id,
+        ):
+            try:
+                if candidate.is_file():
+                    return blueprint_hub_version(candidate.read_bytes())
+            except OSError:
+                continue
+        return None
+
+    def _installed_version(self, extension_id: str, record: dict | None) -> str | None:
+        if record is not None:
+            version = record.get("version")
+            if isinstance(version, str) and is_semver(version):
+                return version
+        if self._local_present(extension_id):
+            return self._read_local_version(extension_id)
+        return None
+
+    async def async_status(self, owner: str, extension_id: str) -> dict:
+        del owner
+        await self._ensure_journal()
+        state = self.journal.state
+        record = state["installed"].get(extension_id)
+        # Filesystem SemVer reads must leave the event loop (HA blocks sync open).
+        present, installed = await self.hass.async_add_executor_job(
+            self._status_versions, extension_id, record,
+        )
+        imported = present or record is not None
+        available = self._available_version(extension_id)
         try:
             source_url = self._import_url(extension_id)
         except LifecycleError:
             source_url = None
+        path = self._native_path(extension_id) if imported else None
+        pending = state["pending"]
         return {
             "imported": imported,
-            "path": path if imported else None,
+            "path": path,
             "source_url": source_url,
-            "remove_in_settings": True,
+            "installed_version": installed,
+            "available_version": available,
+            "update_available": semver_update_available(installed, available),
+            "remove_in_settings": False,
+            "legacy_installed": imported and installed is not None and not is_semver(installed or ""),
+            "recovery_required": pending is not None,
+            "recovery_operation": (
+                pending["operation_id"] if pending and pending["extension_id"] == extension_id else None
+            ),
         }
 
-    async def async_status(self, owner: str, extension_id: str) -> dict:
-        """Expose import presence and the Re-import URL; removal stays in Settings."""
-        del owner  # Presence is not per-admin; WS still requires admin.
-        return await self.hass.async_add_executor_job(self._status_sync, extension_id)
-
-    def _list_installed_sync(self) -> dict:
-        """Scan the owner folder off the event loop."""
-        root = (
-            Path(self.hass.config.config_dir)
-            / "blueprints"
-            / "automation"
-            / self.registry.source.blueprint_owner
-        )
-        items: list[dict] = []
-        try:
-            if root.is_dir():
-                seen: set[str] = set()
-                for file in sorted(root.iterdir()):
-                    if not file.is_file() or file.name.startswith("."):
-                        continue
-                    stem = file.stem if file.suffix.lower() in {".yaml", ".yml"} else file.name
-                    if stem in seen:
-                        continue
-                    seen.add(stem)
-                    items.append({"extension_id": stem, "imported": True})
-        except OSError:
-            items = []
-        return {"items": items}
+    def _status_versions(
+        self, extension_id: str, record: dict | None,
+    ) -> tuple[bool, str | None]:
+        """Return local presence and installed SemVer without touching the event loop."""
+        return self._local_present(extension_id), self._installed_version(extension_id, record)
 
     async def async_list_installed(self, owner: str) -> dict:
-        """List automation blueprints present under the configured GitHub owner folder."""
-        del owner
-        return await self.hass.async_add_executor_job(self._list_installed_sync)
-
-    async def async_preview_metadata(self, extension_id: str) -> dict[str, str]:
-        """Load name/description like HA import preview — fetch URL, do not install.
-
-        Prefer an already-imported local blueprint when present. Failures return
-        an empty description so the panel can keep the catalog title.
-        """
-        now = monotonic()
-        cached = self._preview.get(extension_id)
-        if cached and cached[0] > now:
-            return dict(cached[1])
-        name = ""
-        description = ""
-        try:
-            path = self._native_path(extension_id)
-            if await self.ha.async_exists(path):
-                from homeassistant.components.automation.helpers import async_get_blueprints
-
-                blueprint = await async_get_blueprints(self.hass).async_get_blueprint(path)
-            else:
-                blueprint = (await self.ha.async_fetch(self._import_url(extension_id))).blueprint
-            meta = blueprint.metadata
-            name = str(meta.get("name") or blueprint.name or "")
-            description = str(meta.get("description") or "")
-        except (LifecycleError, BlueprintHAError, HomeAssistantError, OSError, KeyError, TypeError, ValueError):
-            name = ""
-            description = ""
-        payload = {"name": name, "description": description}
-        self._preview[extension_id] = (now + _PLAN_TTL, payload)
-        return dict(payload)
+        await self._ensure_journal()
+        state = self.journal.state
+        pending = state["pending"]
+        identifiers = {extension_id for extension_id, record in state["installed"].items() if record}
+        if pending and pending["owner"] == owner:
+            identifiers.add(pending["extension_id"])
+        items = []
+        for extension_id in sorted(identifiers):
+            record = state["installed"].get(extension_id)
+            _, installed = await self.hass.async_add_executor_job(
+                self._status_versions, extension_id, record,
+            )
+            items.append({
+                "extension_id": extension_id,
+                "imported": True,
+                "installed_version": installed,
+            })
+        return {"items": items}
 
     async def async_plan(self, *, owner: str, extension_id: str, action: str) -> dict:
-        """Preview a native import (or reject remove with a Settings hint)."""
         async with self._lock:
             if self._closed:
                 raise LifecycleError("not_ready")
-            if action == "remove":
-                raise LifecycleError("remove_in_settings")
-            if action != "import":
+            await self._ensure_journal()
+            if action == "import":
+                action = "install"
+            if action not in {"install", "update", "restore", "remove"}:
                 raise LifecycleError("invalid_request")
-            status = self.registry.status()
-            if status["freshness"] != "fresh":
-                raise LifecycleError("stale_catalog")
-            source_url = self._import_url(extension_id)
+            state = self.journal.state
+            await self.journal.async_clear_orphaned_pending()
+            state = self.journal.state
+            if state["pending"] is not None:
+                raise LifecycleError("recovery_required")
+            previous = state["installed"].get(extension_id)
+            installed = self._installed_version(extension_id, previous)
+            available = self._available_version(extension_id)
+            present = self._local_present(extension_id)
             path = self._native_path(extension_id)
-            try:
-                fetched = await self.ha.async_fetch(source_url)
-            except BlueprintHAError as error:
-                raise LifecycleError(str(error)) from error
-            # Official save appends ``.yaml``; importer suggested_filename does not.
-            suggested = fetched.suggested_filename
-            if not suggested.endswith(".yaml"):
-                suggested = f"{suggested}.yaml"
-            if suggested != path:
-                raise LifecycleError("plan_changed")
-            exists = await self.hass.async_add_executor_job(self._local_present, extension_id)
-            references = len(await self.ha.async_references(path)) if exists else 0
-            digest = sha256(fetched.raw_data.encode("utf-8")).hexdigest()
-            revision = self.registry.catalog.data["revision"] if self.registry.catalog else None
+            # Remove/update consult references even when only the journal owns the stem.
+            check_refs = present or action in {"remove", "update"}
+            references = len(await self.ha.async_references(path)) if check_refs else 0
+            active = len(self.ha.active_references(path)) if check_refs else 0
+            if action == "install":
+                if previous is not None or present:
+                    raise LifecycleError("ownership_conflict")
+                if len(state["installed"]) >= MAX_INSTALLED:
+                    raise LifecycleError("target_limit")
+                if references or active:
+                    raise LifecycleError("blueprint_in_use")
+            elif action == "update":
+                if previous is None and not present:
+                    raise LifecycleError("ownership_conflict")
+                if not semver_update_available(installed, available):
+                    raise LifecycleError("no_update")
+            elif action == "restore":
+                if previous is None or not previous.get("backup"):
+                    raise LifecycleError("backup_unavailable")
+            elif action == "remove":
+                if previous is None and not present:
+                    raise LifecycleError("ownership_conflict")
+                if references or active:
+                    raise LifecycleError("blueprint_in_use")
+            # Local deletion only needs the target and its automation references.
+            if action != "remove" and self.registry.status()["freshness"] != "fresh":
+                raise LifecycleError("stale_catalog")
+            source_url = None
+            revision = None
+            if action in {"install", "update"}:
+                source_url = self._import_url(extension_id)
+                revision = self.registry.catalog.data["revision"] if self.registry.catalog else None
             now = monotonic()
             self._plans = {key: entry for key, entry in self._plans.items() if entry.deadline > now}
             if len(self._plans) >= _PLAN_LIMIT:
                 raise LifecycleError("plan_limit")
             plan = Plan(
-                uuid4().hex, owner, extension_id, action, now + _PLAN_TTL,
-                revision, source_url, path, exists, references, digest,
+                uuid4().hex, owner, extension_id, action, now + _PLAN_TTL, revision,
+                source_url, path, present, references, previous, installed, available,
             )
             self._plans[plan.id] = plan
+            label = available if action in {"install", "update"} else (
+                previous["backup"]["version"] if action == "restore" and previous else installed
+            )
+            digest = previous["digest"] if previous else None
             return {
                 "plan_id": plan.id,
                 "action": action,
@@ -229,83 +265,147 @@ class BlueprintLifecycle:
                 "extension_id": extension_id,
                 "target": path,
                 "source_url": source_url,
-                "exists": exists,
+                "exists": present,
                 "references": references,
+                "version": label,
                 "sha256": digest,
-                "reload_automations": bool(exists and references),
+                "reload_automations": bool(references and action in {"update", "restore"}),
             }
 
     async def async_approve(self, *, owner: str, plan_id: str, key: str) -> dict:
-        """Complete one consented native import even if its websocket disconnects."""
-        del key  # Idempotency keys are accepted for wire compatibility; imports are replaceable.
         if self._closed:
             raise LifecycleError("not_ready")
         job = self.hass.async_create_background_task(
-            self._async_apply(owner, plan_id), "Device Hub Blueprint import",
+            self._async_apply(owner, plan_id, key), "Device Hub Blueprint operation",
         )
         self._jobs.add(job)
         job.add_done_callback(self._jobs.discard)
         return await asyncio.shield(job)
 
     async def async_close(self) -> None:
-        """Refuse new work and wait until active imports finish."""
         self._closed = True
         if self._jobs:
             await asyncio.wait(self._jobs)
 
     async def async_recover(self, *, owner: str, operation_id: str) -> dict:
-        """Native import has no Hub journal recovery path."""
         del owner, operation_id
         raise LifecycleError("not_found")
 
-    async def _async_apply(self, owner: str, plan_id: str) -> dict:
-        """Re-check catalog freshness and perform HA native import with override."""
+    async def _async_apply(self, owner: str, plan_id: str, key: str) -> dict:
         async with self._lock:
+            await self._ensure_journal()
+            state = self.journal.state
+            for result in state["results"]:
+                if result["owner"] == owner and result["key"] == key:
+                    if result["plan_id"] != plan_id:
+                        raise LifecycleError("idempotency_conflict")
+                    return self.public_result(result)
+            if state["pending"] is not None:
+                raise LifecycleError("recovery_required")
             plan = self._plans.get(plan_id)
             if plan is None or plan.owner != owner or plan.deadline <= monotonic():
-                raise LifecycleError("plan_expired")
-            current_user = await self.hass.auth.async_get_user(owner)
-            if current_user is None or not current_user.is_admin or not current_user.is_active:
-                raise LifecycleError("forbidden")
-            status = await self.registry.async_refresh()
-            if status["outcome"] not in {"updated", "unchanged"} or status["freshness"] != "fresh":
-                raise LifecycleError("stale_catalog")
-            if status["revision"] != plan.revision:
-                raise LifecycleError("plan_changed")
-            live_url = self._import_url(plan.extension_id)
-            if live_url != plan.source_url or self._native_path(plan.extension_id) != plan.path:
-                raise LifecycleError("plan_changed")
-            if plan.deadline <= monotonic():
                 raise LifecycleError("plan_expired")
             user = await self.hass.auth.async_get_user(owner)
             if user is None or not user.is_admin or not user.is_active:
                 raise LifecycleError("forbidden")
-            self._plans.pop(plan.id, None)
-            try:
-                result = await self.ha.async_import(plan.source_url, allow_override=True)
-            except BlueprintHAError as error:
-                return {
-                    "operation_id": uuid4().hex,
-                    "action": plan.action,
-                    "state": "failed",
-                    "error": str(error),
-                }
-            digest = sha256(result["raw_data"].encode("utf-8")).hexdigest()
-            if digest != plan.digest or result["path"] != plan.path:
-                return {
-                    "operation_id": uuid4().hex,
-                    "action": plan.action,
-                    "state": "failed",
-                    "error": "plan_changed",
-                }
-            return {
-                "operation_id": uuid4().hex,
-                "action": plan.action,
-                "state": "succeeded",
-                "error": None,
+            if plan.action in {"install", "update"}:
+                refresh = await self.registry.async_refresh()
+                if refresh["freshness"] != "fresh":
+                    raise LifecycleError("stale_catalog")
+                # Online refresh is preferred; keep a still-fresh cache if github.com pin fails.
+                if refresh["outcome"] not in {"updated", "unchanged"}:
+                    if (
+                        self.registry.catalog is None
+                        or self.registry.catalog.data.get("revision") != plan.revision
+                    ):
+                        raise LifecycleError("stale_catalog")
+                elif refresh["revision"] != plan.revision:
+                    raise LifecycleError("plan_changed")
+                live = self._available_version(plan.extension_id)
+                if live != plan.available_version:
+                    raise LifecycleError("plan_changed")
+            if state["installed"].get(plan.extension_id) != plan.previous:
+                raise LifecycleError("plan_changed")
+            result = {
+                "owner": owner, "key": key, "plan_id": plan.id, "operation_id": uuid4().hex,
+                "action": plan.action, "state": "failed", "error": None,
             }
+            self._plans.pop(plan.id, None)
+            await self.journal.async_begin({
+                **result, "extension_id": plan.extension_id, "previous": plan.previous,
+                "before_content": None, "after_digest": None,
+            })
+            try:
+                record = await self._execute(plan)
+                result["state"] = "succeeded"
+                await self.journal.async_finish(result, plan.extension_id, record)
+            except BlueprintHAError as error:
+                result["error"] = str(error)
+                await self.journal.async_finish(result, plan.extension_id, plan.previous)
+            except LifecycleError as error:
+                result["error"] = str(error)
+                await self.journal.async_finish(result, plan.extension_id, plan.previous)
+            except (JournalError, ArtifactError):
+                result.update(state="recovery_required", error="recovery_required")
+                await self.journal.async_finish(result, plan.extension_id, plan.previous, retain=True)
+            return self.public_result(result)
+
+    async def _execute(self, plan: Plan) -> dict | None:
+        path = plan.path
+        previous = plan.previous
+        if plan.action == "remove":
+            if plan.exists:
+                # A new or unloaded automation can reference the file after preflight.
+                if await self.ha.async_references(path) or self.ha.active_references(path):
+                    raise LifecycleError("blueprint_in_use")
+                await self.ha.async_remove(path)
+            return None
+        if plan.action == "restore":
+            backup = previous["backup"]
+            raw = b64decode(backup["content"], validate=True)
+            blueprint = await self.hass.async_add_executor_job(
+                partial(verify_blueprint, raw, size=len(raw), digest=backup["digest"]),
+            )
+            if plan.references:
+                await self.ha.async_validate_references(path, blueprint)
+            await self.hass.async_add_executor_job(self._write_native_yaml, path, raw, plan.exists)
+            await self.ha.async_verify(path, present=True, active=self.ha.active_references(path))
+            return {"version": backup["version"], "digest": backup["digest"]}
+        assert plan.source_url is not None
+        previous_raw = await self._read_native_yaml(path) if plan.exists else None
+        imported = await self.ha.async_import(plan.source_url, allow_override=plan.action == "update")
+        raw = imported["raw_data"].encode("utf-8")
+        digest = sha256(raw).hexdigest()
+        version = blueprint_hub_version(raw) or plan.available_version or plan.installed_version
+        if not isinstance(version, str) or not is_semver(version):
+            raise LifecycleError("verification_failed")
+        record = {"version": version, "digest": digest}
+        if previous is not None and previous_raw is not None:
+                record["backup"] = {
+                    "version": previous.get("version") or plan.installed_version or version,
+                    "digest": previous["digest"],
+                    "content": b64encode(previous_raw).decode("ascii"),
+                }
+        return record
+
+    def _write_native_yaml(self, path: str, raw: bytes, exists: bool) -> None:
+        rel = Path(path)
+        target = Path(self.hass.config.config_dir) / "blueprints" / "automation" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if exists and target.is_file():
+            current = target.read_bytes()
+            if sha256(current).hexdigest() == sha256(raw).hexdigest():
+                return
+        target.write_bytes(raw)
+
+    async def _read_native_yaml(self, path: str) -> bytes | None:
+        rel = Path(path)
+        target = Path(self.hass.config.config_dir) / "blueprints" / "automation" / rel
+        try:
+            return target.read_bytes() if target.is_file() else None
+        except OSError:
+            return None
 
     @staticmethod
     def public_result(result: dict) -> dict:
-        """Return only operation state and identifiers intended for the admin UI."""
         return {key: result[key] for key in ("operation_id", "action", "state", "error")}

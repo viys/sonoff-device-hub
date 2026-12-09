@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 
 from custom_components.sonoff_device_hub.discovery import LocalDevice, build_view
 from custom_components.sonoff_device_hub.events import EventLog
@@ -46,20 +46,29 @@ class CatalogRefreshTests(unittest.IsolatedAsyncioTestCase):
         scratch = self.enterContext(TemporaryDirectory())
         self.path = Path(scratch) / "catalog"
         self.fetch_index = AsyncMock()
-        self.fetch_device = self.enterContext(patch(
+        self.fetch_record = self.enterContext(patch(
             "custom_components.sonoff_device_hub.registry._fetch_json",
             new_callable=AsyncMock,
         ))
-        self.fetch_device.return_value = Response(200, body=json.dumps(DEVICE).encode())
         self.registry = Registry(FakeHass(), self.path, EventLog(), self.fetch_index)
+        self.device_url = self.registry.source.device_url("tp-wgzba")
+        self.records = {
+            self.device_url: Response(200, body=json.dumps(DEVICE).encode()),
+        }
+        self.fetch_record.side_effect = self.records.__getitem__
         self.addAsyncCleanup(self.registry.async_close)
         await self.registry.async_load()
 
-    def publish(self, revision, device_ids=("tp-wgzba",)):
+    def publish(self, revision, device_ids=("tp-wgzba",), *, quirk_version="1.0.0"):
         """Serve the revision and device IDs from the configured catalog endpoint."""
         body = json.dumps({
             "schema_version": CATALOG_SCHEMA_VERSION,
-            "revision": revision, "devices": list(device_ids),
+            "revision": revision,
+            "devices": list(device_ids),
+            "blueprints": {
+                "automation/sonoff/door_window_link_tp_wgzba.yaml": "1.0.0",
+            },
+            "quirks": {"sonoff/tp_wgzba": quirk_version},
         }).encode()
         self.fetch_index.return_value = Response(200, f'"{revision}"', body)
 
@@ -67,7 +76,12 @@ class CatalogRefreshTests(unittest.IsolatedAsyncioTestCase):
         """Resolve the device record once and project both supported integrations."""
         self.publish(2)
         self.assertEqual((await self.registry.async_refresh())["revision"], 2)
-        self.fetch_device.assert_awaited_once_with(self.registry.source.device_url("tp-wgzba"))
+        self.fetch_record.assert_awaited_once_with(self.device_url)
+        self.assertEqual(
+            self.registry.catalog.data["blueprints"]["door_window_link_tp_wgzba"],
+            {"path": DEVICE["blueprints"][0], "version": "1.0.0"},
+        )
+        self.assertEqual(self.registry.catalog.data["quirks"]["sonoff.tp-wgzba"]["version"], "1.0.0")
         inventory = [
             LocalDevice("zha", "Contact", "SONOFF", "TP-WGZBA", None, "zha"),
             LocalDevice("mqtt", "Other contact", "SONOFF", "Contact Sensor", "TP-WGZBA", "mqtt"),
@@ -88,14 +102,39 @@ class CatalogRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.publish(3, ("tp-wgzba", "tp-wgzba"))
         self.assertEqual((await self.registry.async_refresh())["safe_error"], "invalid_schema")
         self.publish(3)
-        healthy_device = self.fetch_device.return_value
-        self.fetch_device.return_value = Response(404)
+        healthy_device = self.records[self.device_url]
+        self.records[self.device_url] = Response(404)
         self.assertEqual((await self.registry.async_refresh())["safe_error"], "artifact_unavailable")
-        self.fetch_device.return_value = healthy_device
+        self.records[self.device_url] = healthy_device
         with patch.object(self.registry, "_write_cache", side_effect=OSError):
             self.assertEqual((await self.registry.async_refresh())["safe_error"], "cache_write")
         self.assertEqual(self.path.read_bytes(), saved)
         self.assertEqual(self.registry.catalog.data["revision"], 2)
+
+    async def test_duplicate_blueprint_stems_reject_index(self):
+        """Reject ambiguous Blueprint IDs before fetching device records."""
+        self.publish(2)
+        index = json.loads(self.fetch_index.return_value.body)
+        # Distinct paths can still resolve to the same install and journal ID.
+        index["blueprints"]["automation/other/door_window_link_tp_wgzba.yml"] = "1.0.1"
+        self.fetch_index.return_value = Response(200, body=json.dumps(index).encode())
+        self.assertEqual((await self.registry.async_refresh())["safe_error"], "duplicate_id")
+        self.fetch_record.assert_not_awaited()
+
+    async def test_quirk_index_controls_cached_version(self):
+        """Reject invalid Quirk versions and refresh the cache from a valid index."""
+        self.publish(2)
+        await self.registry.async_refresh()
+        saved = self.path.read_bytes()
+        self.publish(3, quirk_version="tip")
+        self.assertEqual((await self.registry.async_refresh())["safe_error"], "invalid_schema")
+        self.assertEqual(self.path.read_bytes(), saved)
+
+        # A version-only change needs only the index and device records.
+        self.publish(3, quirk_version="1.0.1")
+        self.assertEqual((await self.registry.async_refresh())["revision"], 3)
+        self.assertEqual(self.registry.catalog.data["quirks"]["sonoff.tp-wgzba"]["version"], "1.0.1")
+        self.assertEqual(self.fetch_record.await_args_list, [call(self.device_url), call(self.device_url)])
 
     async def test_cached_revision_survives_restart_and_conditional_refresh(self):
         """Reopen the saved catalog and retain it when the server returns 304."""
@@ -109,7 +148,7 @@ class CatalogRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.fetch_index.return_value = Response(304)
         self.assertEqual((await restarted.async_refresh())["revision"], 2)
         self.fetch_index.assert_awaited_with('"2"')
-        self.fetch_device.assert_awaited_once()
+        self.fetch_record.assert_awaited_once_with(self.device_url)
 
     async def test_previous_format_cache_is_rebuilt(self):
         """Load a real prior cache envelope and replace it from a current index."""
