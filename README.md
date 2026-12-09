@@ -20,6 +20,18 @@ Hub reads the device catalog and extension files from the [SONOFF Device Hub Ext
 
 See [AGENTS.md](AGENTS.md) for contributor conventions and the [test guide](tests/README.md) for test commands.
 
+### Preview a local catalog
+
+Generate `catalog.json` in an Extensions checkout with
+`python scripts/generate_catalog.py --output build/catalog.json`. Copy the
+result into `sonoff_device_hub/catalogs/` under the Home Assistant configuration
+directory. In the Device Hub integration options, select **local** and enter
+`catalog.json`. Use **Refresh catalog** to reload subsequent builds. Select
+**official** to return to the published catalog.
+
+Local preview shows device matches and available updates. Catalog-based
+installation and updates are available from the official catalog.
+
 ## License
 
 [Apache License 2.0](LICENSE).

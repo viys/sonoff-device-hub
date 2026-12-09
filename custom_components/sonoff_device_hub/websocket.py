@@ -40,6 +40,7 @@ _DIGEST = probatio.All(str, probatio.Match(r"^[a-f0-9]{64}\Z"))
 _BLUEPRINT_ACTION = probatio.All(str, probatio.Match(r"^(import|install|update|restore|remove)\Z"))
 _QUIRK_ACTION = probatio.All(str, probatio.Match(r"^(install|update|remove)\Z"))
 _QUIRK_ERRORS = {
+    "local_preview", "artifact_digest_mismatch", "artifact_unavailable",
     "compatibility_unknown", "incompatible_device", "invalid_operation", "invalid_plan", "journal_unavailable",
     "operation_pending", "ownership_conflict", "quirks_not_configured", "quirks_restart_required",
     "quirks_config_unavailable", "recovery_required", "target_changed",
@@ -131,8 +132,11 @@ async def _handle(
                 ] if device_id else []
                 reply = {"items": items, "entity": climates[0] if len(climates) == 1 else None}
             else:
+                remove = suffix == "remove_dashboard_card"
+                if not remove and runtime.registry.catalog_file:
+                    raise CardError("local_preview")
                 await runtime.cards.async_change(
-                    msg["card_id"], resolve_card, digest=msg.get("sha256"), remove=suffix == "remove_dashboard_card",
+                    msg["card_id"], resolve_card, digest=msg.get("sha256"), selection=msg.get("selection"), remove=remove,
                 )
                 reply = {"success": True}
         except (CardError, HomeAssistantError, OSError) as error:
@@ -235,16 +239,46 @@ async def _quirk(runtime: Runtime, owner: str, suffix: str, msg: dict) -> dict:
 
     if suffix == "get_quirk":
         binding = runtime.binding_for(extension_id=extension_id)
-        if binding is not None:
+        if binding is not None and runtime.registry.catalog_file is None:
             display = ReviewedQuirkBinding(
                 binding.lifecycle, device_id or binding.device_id, binding.candidate,
             )
             return {"quirk": await binding.lifecycle.async_auto_verify(owner, display)}
         return {
             "quirk": await runtime.async_quirk_display_status(
-                extension_id, device_id=device_id, device_model=device_model,
+                    extension_id, owner=owner, device_id=device_id, device_model=device_model,
             ),
         }
+
+    if runtime.registry.catalog_file is not None:
+        await runtime.async_init_quirks()
+        lifecycle = runtime.quirks
+        if lifecycle is None:
+            raise QuirkPreflightError("quirk_unavailable")
+        if suffix == "prepare_quirk":
+            action = msg["action"]
+            candidate = None
+            if action != "remove":
+                binding = await runtime.async_ensure_quirk_binding(extension_id)
+                candidate = binding.candidate
+            return await lifecycle.async_prepare(owner, GLOBAL_DEVICE_ID, action, extension_id, candidate)
+        if suffix == "approve_quirk":
+            # The original plan owns the approved bytes even if the catalog refreshed.
+            await lifecycle.async_approve(
+                owner, msg["plan_id"], extension_id=extension_id, remove_only=bool(runtime.registry.catalog_file),
+            )
+        else:
+            operation_id = msg["operation_id"]
+            active = lifecycle.status()
+            if active.get("extension_id") != extension_id or active.get("operation_id") != operation_id:
+                raise QuirkPreflightError("invalid_operation")
+            if suffix == "verify_quirk":
+                await lifecycle.async_verify(owner, operation_id)
+            else:
+                await lifecycle.async_rollback(owner, operation_id)
+        return {"quirk": await runtime.async_quirk_display_status(
+            extension_id, owner=owner, device_id=device_id, device_model=device_model,
+        )}
 
     binding = await runtime.async_ensure_quirk_binding(extension_id)
     lifecycle = binding.lifecycle
@@ -294,6 +328,7 @@ def register_commands(hass: HomeAssistant) -> None:
         "install_dashboard_card": {
             "card_id": _CARD,
             probatio.Optional("sha256"): _DIGEST,
+            probatio.Optional("selection"): _DIGEST,
             probatio.Optional("device_id"): _DEVICE,
             probatio.Optional("catalog_device_id"): _CATALOG_DEVICE,
         },

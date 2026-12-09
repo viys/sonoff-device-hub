@@ -5,6 +5,7 @@ NAME = "SONOFF Device Hub"
 
 CONF_EXTENSIONS_REPOSITORY = "extensions_repository"
 CONF_EXTENSIONS_REF = "extensions_ref"
+CONF_CATALOG_FILE = "catalog_file"
 
 # ---------------------------------------------------------------------------
 # Curated extensions hosting (single place to retarget Hub downloads/imports)
@@ -25,3 +26,5 @@ DEFAULT_EXTENSIONS_REPOSITORY = "viys/sonoff-device-hub-extensions"
 DEFAULT_EXTENSIONS_REF = "master"
 DEFAULT_EXTENSIONS_OWNER = DEFAULT_EXTENSIONS_REPOSITORY.split("/", 1)[0]
 DEFAULT_EXTENSIONS_REPO_NAME = DEFAULT_EXTENSIONS_REPOSITORY.split("/", 1)[1]
+PAGES_BASE_URL = f"https://{DEFAULT_EXTENSIONS_OWNER}.github.io/{DEFAULT_EXTENSIONS_REPO_NAME}"
+PUBLISHED_CATALOG_URL = f"{PAGES_BASE_URL}/catalog.json"

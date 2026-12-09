@@ -9,6 +9,7 @@ import re
 from jsonschema import Draft202012Validator, ValidationError
 from referencing import Registry as SchemaRegistry, Resource
 
+
 MAX_BODY = 1024 * 1024
 MAX_DEPTH = 20
 CATALOG_SCHEMA_VERSION = 1
@@ -394,3 +395,15 @@ def validate_resolved(data: dict, validator: Draft202012Validator | None = None)
 def validate_snapshot(raw: bytes, validator: Draft202012Validator | None = None) -> dict:
     """Validate a cached/assembled catalog (full devices) for Hub persistence."""
     return validate_resolved(_decode(raw), validator)
+
+
+def validate_catalog_bundle(raw: bytes) -> dict:
+    """Decode and validate a single-file catalog using the shared wire contract."""
+    from .catalog_contract import validate_catalog
+
+    try:
+        return validate_catalog(_decode(raw))
+    except CatalogError:
+        raise
+    except (ValueError, ValidationError) as error:
+        raise CatalogError("invalid_schema") from error

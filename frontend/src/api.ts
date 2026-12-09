@@ -33,12 +33,14 @@ export interface DashboardCard {
   available_version?: string | null;
   update_available?: boolean;
   candidate_digest: string | null;
+  candidate_key?: string | null;
   candidate_tag: string | null;
   installed_tag: string | null;
   resource_url: string | null;
   previous_url: string | null;
   owned: boolean;
   withdrawn: boolean;
+  installable?: boolean;
 }
 export type QuirkAction = "install" | "update" | "remove";
 export interface QuirkStatus {
@@ -69,6 +71,7 @@ export interface Catalog {
   generated_at: string | null;
   outcome: "idle" | "refreshing" | "updated" | "unchanged" | "error" | "rate_limited";
   safe_error: string | null;
+  local_preview?: boolean;
 }
 export type MatchState = "compatible" | "unknown" | "incompatible";
 export interface Device {
@@ -169,6 +172,9 @@ export function isDashboardCards(value: unknown): value is { items: DashboardCar
     ["candidate_tag", "installed_tag"].every((key) => item[key] === null || typeof item[key] === "string") &&
     (item.candidate_digest === null || (typeof item.candidate_digest === "string" &&
       /^[a-f0-9]{64}$/.test(item.candidate_digest))) &&
+    (item.candidate_key === undefined || item.candidate_key === null ||
+      (typeof item.candidate_key === "string" && /^[a-f0-9]{64}$/.test(item.candidate_key))) &&
+    (item.installable === undefined || typeof item.installable === "boolean") &&
     ["resource_url", "previous_url"].every((key) => item[key] === null || (typeof item[key] === "string" &&
       item[key].startsWith("/sonoff_device_hub_cards/"))) &&
     typeof item.owned === "boolean" && typeof item.withdrawn === "boolean");
@@ -213,6 +219,7 @@ export function isQuirkPlan(value: unknown): value is QuirkPlan {
 /** Validate the browsing state and safe timestamps. */
 export function isCatalog(value: unknown): value is Catalog {
   return record(value) && (value.revision === null || Number.isSafeInteger(value.revision)) &&
+    (value.local_preview === undefined || typeof value.local_preview === "boolean") &&
     ["fresh", "stale", "missing"].includes(String(value.freshness)) &&
     ["idle", "refreshing", "updated", "unchanged", "error", "rate_limited"].includes(String(value.outcome)) &&
     (value.safe_error === null || typeof value.safe_error === "string") &&

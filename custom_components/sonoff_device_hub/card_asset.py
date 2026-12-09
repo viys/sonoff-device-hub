@@ -10,6 +10,7 @@ from urllib.parse import urljoin, urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 
+from .catalog_contract import local_card_version
 from .const import DOMAIN
 
 CARD_PREFIX = f"/{DOMAIN}_cards"
@@ -92,7 +93,8 @@ async def _fetch_github_release_asset(
 ) -> tuple[str, bytes]:
     """Follow latest→tag and tag→CDN hops, then read bytes from the release CDN."""
     url = start_url
-    tag: str | None = None
+    pinned = _github_download_hop(start_url, repository, asset)
+    tag: str | None = pinned
     for _ in range(3):
         async with session.get(url, allow_redirects=False) as response:
             if response.status not in (301, 302, 303, 307, 308):
@@ -107,7 +109,7 @@ async def _fetch_github_release_asset(
                 async with session.get(destination, allow_redirects=False) as body:
                     return tag or "latest", await _read_body(body)
             hop_tag = _github_download_hop(destination, repository, asset)
-            if hop_tag is None:
+            if hop_tag is None or (pinned is not None and hop_tag != pinned):
                 raise CardError("card_source_invalid")
             tag = hop_tag
             url = destination
@@ -115,11 +117,7 @@ async def _fetch_github_release_asset(
 
 
 async def resolve_candidate(card: dict) -> dict:
-    """Download the live tip (upstream latest Release or Extensions branch asset).
-
-    Returns ``tag``, ``sha256``, ``asset``, and ``raw`` for install. Catalog JSON
-    does not pin digests; integrity is measured at download time.
-    """
+    """Download the selected release or Extensions asset and measure its digest."""
     asset = card_asset_name(card)
     if not _ASSET.fullmatch(asset):
         raise CardError("card_source_invalid")
@@ -137,12 +135,25 @@ async def resolve_candidate(card: dict) -> dict:
                 )
                 async with session.get(url, allow_redirects=False) as response:
                     raw = await _read_body(response)
+                if card.get("require_version_comment"):
+                    try:
+                        if local_card_version(raw) != card["version"]:
+                            raise ValueError
+                    except ValueError as error:
+                        raise CardError("card_selection_changed") from error
                 tag = str(card.get("ref") or "tip")
                 if len(tag) > 64:
                     tag = tag[:64]
             elif source == "github_release":
-                # latest/download → (optional github.com tag URL) → release CDN.
-                url = f"https://github.com/{card['repository']}/releases/latest/download/{asset}"
+                if "release" in card:
+                    release = card["release"]
+                    if not release:
+                        raise CardError("card_incompatible")
+                    url = release["url"]
+                    if _github_download_hop(url, card["repository"], asset) != release["tag"]:
+                        raise CardError("card_source_invalid")
+                else:
+                    url = f"https://github.com/{card['repository']}/releases/latest/download/{asset}"
                 tag, raw = await _fetch_github_release_asset(
                     session, url, card["repository"], asset,
                 )

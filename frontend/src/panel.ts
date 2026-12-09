@@ -687,15 +687,15 @@ class DeviceHubPanel extends LitElement {
     if (!this.hass || this.cardBusy) return;
     const deviceId = this.page === "detail" ? this.device?.id : undefined;
     const catalogDeviceId = this.page === "catalog" ? this.catalogDevice?.id : undefined;
-    // Install when not installed; Update only when a newer tip digest is already known.
-    const semverUpdate = card.source === "extensions" && !!card.update_available && card.owned;
+    // Confirm the displayed release, including third-party updates from the catalog.
+    const semverUpdate = !!card.update_available && card.owned;
     const canInstall = !remove && (
       card.state === "available" || semverUpdate
       || (!!card.candidate_digest && card.state === "installed" && card.owned)
-    );
+    ) && card.installable !== false && !this.catalog?.local_preview;
     if (!remove && !canInstall) return;
     if (!remove && !deviceId && !catalogDeviceId) return;
-    const action = remove ? this.text.quirkRemove : card.candidate_digest && card.installed_tag
+    const action = remove ? this.text.quirkRemove : card.state === "installed"
       ? this.text.quirkUpdate : this.text.quirkInstall;
     if (!window.confirm(`${action} ${card.title} ${remove ? "" : card.candidate_tag ?? ""}?`)) return;
     const selection = this.selection;
@@ -707,6 +707,7 @@ class DeviceHubPanel extends LitElement {
         : {
           type: "sonoff_device_hub/install_dashboard_card", card_id: card.id,
           ...(card.candidate_digest ? { sha256: card.candidate_digest } : {}),
+          ...(card.candidate_key ? { selection: card.candidate_key } : {}),
           ...(catalogDeviceId ? { catalog_device_id: catalogDeviceId } : { device_id: deviceId }),
         });
     } catch {
@@ -766,12 +767,14 @@ class DeviceHubPanel extends LitElement {
             <button @click=${() => this.loadDashboardCards()}>
               ${t.retry}
             </button>` : null}
-          ${(this.page === "detail" || this.page === "catalog") && card.state === "available" ? html`
+          ${(this.page === "detail" || this.page === "catalog") && card.state === "available"
+            && card.installable !== false && !this.catalog?.local_preview ? html`
             <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(card, false)}>
               ${t.quirkInstall}
             </button>` : null}
           ${(this.page === "detail" || this.page === "catalog")
             && card.state === "installed" && card.owned && !card.withdrawn
+            && card.installable !== false && !this.catalog?.local_preview
             && (card.candidate_digest || card.update_available) ? html`
             <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(card, false)}>
               ${t.quirkUpdate}
@@ -907,7 +910,7 @@ class DeviceHubPanel extends LitElement {
         <ul class="entries">${this.deviceMatches.map((item) => {
           const status = this.blueprintStatuses[item.id];
           const imported = status?.imported ?? this.installed.some((row) => row.extension_id === item.id);
-          const canOpenOfficial = !item.test_only && !!status?.source_url;
+          const canOpenOfficial = !item.test_only && !!status?.source_url && !this.catalog?.local_preview;
           const versions = status ? this.formatVersions(
             status.installed_version, status.available_version, status.update_available,
           ) : null;
@@ -962,10 +965,10 @@ class DeviceHubPanel extends LitElement {
             ${message ? html`<p role="status" class="notice">${message}</p>` : null}
           </span>
           <div class="actions">
-            ${canStage && !present ?
+            ${canStage && !present && !this.catalog?.local_preview ?
               html`<button class="primary" ?disabled=${this.quirkWorking}
                 @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
-            ${canStage && present && item.update_available ?
+            ${canStage && present && item.update_available && !this.catalog?.local_preview ?
               html`<button class="primary" ?disabled=${this.quirkWorking}
                 @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
             ${canStage && present ?

@@ -230,23 +230,21 @@ class QuirkLifecycle:
         """Return the journal install row for one extension id, if any."""
         return self._current()["installed"].get(extension_id)
 
+    def operation_status(self, owner: str, extension_id: str) -> dict:
+        """Expose only the operation details owned by this user and extension."""
+        pending = self._current()["pending"]
+        if pending is None:
+            return {"state": "idle", "operation_id": None, "pending_action": None}
+        if pending["owner"] != owner or pending["extension_id"] != extension_id:
+            return {"state": "busy", "operation_id": None, "pending_action": None}
+        return {"state": self.status()["state"], "operation_id": pending["id"], "pending_action": pending["action"]}
+
     def describe(self, owner: str, binding: ReviewedQuirkBinding) -> dict:
         """Describe the selected artifact without exposing paths, code or another owner's token."""
         current = self._current()
-        pending = current["pending"]
         candidate = binding.candidate
         # Ownership is per extension id (model-global); device_id is display context only.
         installed = current["installed"].get(candidate.extension_id)
-        state, operation_id = "idle", None
-        if pending is not None:
-            if pending["extension_id"] == candidate.extension_id and pending["owner"] == owner:
-                state = "recovery_required" if pending["state"] in ("applying", "rolling_back") else pending["state"]
-                operation_id = pending["id"]
-            else:
-                state = "busy"
-        pending_action = None
-        if operation_id is not None and pending is not None and pending.get("extension_id") == candidate.extension_id:
-            pending_action = pending.get("action")
         installed_version = _installed_semver(installed) if installed else None
         if installed and installed_version is None:
             installed_version = installed.get("version") or installed.get("commit")
@@ -257,7 +255,7 @@ class QuirkLifecycle:
             "installed_version": installed_version,
             "legacy_installed": installed is not None and _installed_semver(installed) is None,
             "update_available": quirk_update_available(installed_version, available_version),
-            "state": state, "operation_id": operation_id, "pending_action": pending_action,
+            **self.operation_status(owner, candidate.extension_id),
             "device_id": binding.device_id, "device_model": candidate.target.model,
         }
 
@@ -377,17 +375,25 @@ class QuirkLifecycle:
             "fingerprint": fingerprint,
         }, backup
 
-    async def async_approve(self, owner: str, plan_id: str, *, binding: ReviewedQuirkBinding | None = None) -> dict:
+    async def async_approve(
+        self, owner: str, plan_id: str, *, binding: ReviewedQuirkBinding | None = None,
+        extension_id: str | None = None, remove_only: bool = False,
+    ) -> dict:
         """Consume the original administrator's approval and journal before mutation."""
         # Do not let a disconnected request interrupt a durable file transition.
-        task = self.hass.async_create_task(self._async_apply(owner, plan_id, binding))
+        task = self.hass.async_create_task(self._async_apply(owner, plan_id, binding, extension_id, remove_only))
         return await shield(task)
 
-    async def _async_apply(self, owner: str, plan_id: str, binding: ReviewedQuirkBinding | None) -> dict:
+    async def _async_apply(
+        self, owner: str, plan_id: str, binding: ReviewedQuirkBinding | None,
+        extension_id: str | None = None, remove_only: bool = False,
+    ) -> dict:
         """Revalidate ownership and the exact native observation at approval time."""
         async with self._lock:
             plan = self._plans.get(plan_id)
             if plan is None or plan.owner != owner or plan.expires <= monotonic():
+                raise QuirkPreflightError("invalid_plan")
+            if (extension_id is not None and extension_id != plan.extension_id) or (remove_only and plan.action != "remove"):
                 raise QuirkPreflightError("invalid_plan")
             if binding is not None and (
                 plan.device_id != binding.device_id or plan.extension_id != binding.candidate.extension_id

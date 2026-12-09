@@ -195,12 +195,15 @@ class BlueprintLifecycle:
         return {"items": items}
 
     async def async_plan(self, *, owner: str, extension_id: str, action: str) -> dict:
+        """Prepare a Blueprint operation using the active catalog and local HA state."""
         async with self._lock:
             if self._closed:
                 raise LifecycleError("not_ready")
             await self._ensure_journal()
             if action == "import":
                 action = "install"
+            if action in {"install", "update"} and getattr(self.registry, "catalog_file", None):
+                raise LifecycleError("local_preview")
             if action not in {"install", "update", "restore", "remove"}:
                 raise LifecycleError("invalid_request")
             state = self.journal.state

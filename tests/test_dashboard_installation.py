@@ -96,6 +96,35 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         row, = recovered_collection.async_items()
         self.assertEqual(row["url"], asset_url(CARD["id"], FIRST))
 
+    async def test_catalog_release_update_uses_confirmed_entry(self):
+        """Version and selection come from one snapshot; unavailable metadata keeps the install."""
+        def release(version: str, release_id: int) -> dict:
+            """Construct the generated metadata for this card's chosen tag."""
+            tag = f"v{version}"
+            return {**CARD, "version": version, "release": {
+                "id": release_id, "tag": tag,
+                "url": f"https://github.com/{CARD['repository']}/releases/download/{tag}/{CARD['asset']}",
+            }}
+
+        first, next_release = release("1.0.0", 1), release("1.1.0", 2)
+        display, = await self.cards.async_list([first])
+        self.resolve_live.return_value = _candidate(RAW, "v1.0.0")
+        await self.cards.async_change(CARD["id"], AsyncMock(return_value=first), selection=display["candidate_key"])
+        display, = await self.cards.async_list([next_release])
+        self.assertTrue(display["update_available"])
+        self.assertEqual(display["candidate_tag"], "v1.1.0")
+        self.resolve_live.reset_mock()
+        with self.assertRaisesRegex(CardError, "card_selection_changed"):
+            await self.cards.async_change(
+                CARD["id"], AsyncMock(return_value=release("1.2.0", 3)), selection=display["candidate_key"],
+            )
+        self.resolve_live.assert_not_awaited()
+        self.resolve_live.side_effect = CardError("card_download_failed")
+        with self.assertRaisesRegex(CardError, "card_download_failed"):
+            await self.cards.async_change(CARD["id"], AsyncMock(return_value=next_release), selection=display["candidate_key"])
+        item, = await self.cards.async_list([next_release])
+        self.assertEqual(item["installed_version"], "1.0.0")
+
     async def test_yaml_registration_switch_and_remove(self):
         """Wait until users register, replace and remove the YAML resource."""
         rows = []

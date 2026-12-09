@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.loader import async_get_integration
 
-from .const import DOMAIN
+from .const import CONF_CATALOG_FILE, DOMAIN
 from .blueprint_journal import JournalError
 from .diagnostics import HubDiagnosticsView
 from .extensions_source import ExtensionsSource
@@ -35,7 +35,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
 
     integration = await async_get_integration(hass, DOMAIN)
     version = str(integration.version)
-    runtime = Runtime(hass, version, ExtensionsSource.from_entry(entry))
+    catalog_file = entry.options.get(CONF_CATALOG_FILE)
+    # Preview data never retargets native HA blueprint ownership or artifact URLs.
+    source = ExtensionsSource.from_entry(entry if catalog_file is None else None)
+    runtime = Runtime(hass, version, source, catalog_file=catalog_file)
     await runtime.registry.async_load()
     await runtime.cards.async_load()
     try:

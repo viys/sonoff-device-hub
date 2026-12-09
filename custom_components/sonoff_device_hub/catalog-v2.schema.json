@@ -1,0 +1,376 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sonoff-device-hub:catalog:2",
+  "title": "SONOFF Device Hub Catalog v2",
+  "$ref": "#/$defs/resolvedCatalog",
+  "$defs": {
+    "slug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "blueprintPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[a-z0-9]+(?:/[A-Za-z0-9._-]+)+\\.ya?ml(?![\\s\\S])"
+    },
+    "quirkPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[a-z0-9]+(?:/[a-z0-9_-]+)+(?![\\s\\S])"
+    },
+    "dashboardPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^(upstream|local)/[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "integration": {
+          "enum": [
+            "zha",
+            "mqtt"
+          ],
+          "type": "string"
+        },
+        "predicates": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "manufacturer": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "model_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "manufacturer"
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "model"
+              ]
+            },
+            {
+              "required": [
+                "model_id"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "integration",
+        "predicates"
+      ]
+    },
+    "blockedTag": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$(?![\\s\\S])"
+    },
+    "blockedDigest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$(?![\\s\\S])"
+    },
+    "semver": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$(?![\\s\\S])"
+    },
+    "blueprintVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/blueprintPath"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        }
+      },
+      "required": [
+        "path",
+        "version"
+      ]
+    },
+    "quirkVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/quirkPath"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "sha256": {
+          "$ref": "#/$defs/blockedDigest"
+        }
+      },
+      "required": [
+        "path",
+        "version",
+        "sha256"
+      ]
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "author": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "license": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$(?![\\s\\S])"
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$(?![\\s\\S])"
+        },
+        "element": {
+          "$ref": "#/$defs/slug"
+        },
+        "asset": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,95}\\.js$(?![\\s\\S])"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "integrations": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "mqtt",
+              "zha"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "blocked_tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/blockedTag"
+          },
+          "maxItems": 50,
+          "uniqueItems": true
+        },
+        "blocked_sha256": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/blockedDigest"
+          },
+          "maxItems": 50,
+          "uniqueItems": true
+        },
+        "release": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "tag": {
+                  "$ref": "#/$defs/blockedTag"
+                },
+                "url": {
+                  "type": "string",
+                  "pattern": "^https://github\\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/releases/download/[A-Za-z0-9._-]+/[a-z0-9._-]+\\.js(?![\\s\\S])"
+                }
+              },
+              "required": [
+                "id",
+                "tag",
+                "url"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "author",
+        "integrations"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "repository"
+            ]
+          },
+          "then": {
+            "required": [
+              "release",
+              "license"
+            ]
+          },
+          "else": {
+            "required": [
+              "version"
+            ],
+            "not": {
+              "required": [
+                "release"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "manufacturer": {
+          "const": "SONOFF",
+          "type": "string"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "match_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/rule"
+          },
+          "maxItems": 20,
+          "minItems": 1
+        },
+        "blueprints": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/blueprintPath"
+          },
+          "maxItems": 100,
+          "uniqueItems": true,
+          "default": []
+        },
+        "dashboard": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dashboardPath"
+          },
+          "maxItems": 20,
+          "uniqueItems": true
+        },
+        "quirks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/quirkPath"
+          },
+          "maxItems": 20,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "manufacturer",
+        "model",
+        "match_rules",
+        "blueprints"
+      ]
+    },
+    "resolvedCatalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 2
+        },
+        "dashboard": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/slug"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/card"
+          },
+          "maxProperties": 100
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/device"
+          },
+          "maxItems": 500,
+          "minItems": 1
+        },
+        "blueprints": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/blueprintVersion"
+          },
+          "maxProperties": 200
+        },
+        "quirks": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/quirkVersion"
+          },
+          "maxProperties": 200,
+          "propertyNames": {
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*\\.[a-z0-9]+(?:-[a-z0-9]+)*(?![\\s\\S])"
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "revision",
+        "devices",
+        "dashboard",
+        "blueprints",
+        "quirks"
+      ]
+    }
+  }
+}

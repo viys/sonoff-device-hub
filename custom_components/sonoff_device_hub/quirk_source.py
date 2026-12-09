@@ -9,7 +9,9 @@ from urllib.parse import urlsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 
+from .const import PAGES_BASE_URL
 from .extensions_source import ExtensionsSource, SourceError
+from .registry_schema import SHA256, is_semver
 
 MAX_SOURCE_BYTES = 64 * 1024
 MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
@@ -54,9 +56,12 @@ def quirk_dirs_in_catalog(catalog: dict) -> set[str]:
     }
 
 
-async def _fetch_raw(url: str, *, max_bytes: int, json_body: bool) -> bytes:
+async def _fetch_raw(
+    url: str, *, max_bytes: int, json_body: bool, host: str = "raw.githubusercontent.com",
+) -> bytes:
+    """Read an artifact from the caller's fixed host without following redirects."""
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc != "raw.githubusercontent.com" or parsed.query or parsed.fragment:
+    if parsed.scheme != "https" or parsed.netloc != host or parsed.query or parsed.fragment:
         raise QuirkSourceError("unsafe_artifact_source")
     headers = {
         "Accept": "application/json" if json_body else "application/octet-stream",
@@ -125,3 +130,15 @@ async def fetch_quirk_script(source: ExtensionsSource, quirk_dir: str) -> tuple[
         raise QuirkSourceError(str(error) or "invalid_source_path") from error
     raw = await _fetch_raw(url, max_bytes=MAX_ARTIFACT_BYTES, json_body=False)
     return extension_id, raw, sha256(raw).hexdigest()
+
+
+async def fetch_published_quirk(extension_id: str, entry: dict) -> tuple[str, bytes, str]:
+    """Fetch the immutable Pages asset and verify exactly the announced bytes."""
+    version, digest = entry["version"], entry["sha256"]
+    if not _EXTENSION_ID.fullmatch(extension_id) or not is_semver(version) or not SHA256.fullmatch(digest):
+        raise QuirkSourceError("invalid_source_path")
+    url = f"{PAGES_BASE_URL}/quirks/{extension_id}/{version}/quirk.py"
+    raw = await _fetch_raw(url, max_bytes=MAX_ARTIFACT_BYTES, json_body=False, host=urlsplit(PAGES_BASE_URL).netloc)
+    if sha256(raw).hexdigest() != digest:
+        raise QuirkSourceError("artifact_digest_mismatch")
+    return extension_id, raw, digest

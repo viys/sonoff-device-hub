@@ -16,13 +16,14 @@ from uuid import uuid4
 from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 from homeassistant.core import HomeAssistant
 
+from .const import DOMAIN, PUBLISHED_CATALOG_URL
 from .events import EventLog, SAFE_ERRORS
 from .extensions_source import ExtensionsSource, SourceError
 from .registry_schema import (
     CatalogError, MAX_BODY, SHA256,
     card_id_from_ref, load_card_validator, load_device_validator, load_index_validator, load_validator,
     validate_card, validate_card_history, validate_device, validate_index, validate_resolved,
-    validate_snapshot,
+    validate_catalog_bundle, validate_snapshot,
 )
 
 HTTP_TIMEOUT = 20
@@ -33,6 +34,7 @@ MANUAL_COOLDOWN = 10
 _ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]{0,254}"')
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _USER_AGENT = "SONOFF-Device-Hub"
+_LOCAL_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.json")
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,19 @@ def bind_catalog_fetch(source: ExtensionsSource) -> Callable[[str | None], Await
     return fetch_catalog
 
 
+def read_local_catalog(hass: HomeAssistant, filename: str) -> bytes:
+    """Read a bounded catalog from the HA config subtree, resolving symlinks first."""
+    if not _LOCAL_FILENAME.fullmatch(filename):
+        raise CatalogError("invalid_source_path")
+    config = Path(hass.config.path()).resolve()
+    expected = config / DOMAIN / "catalogs"
+    path = (expected / filename).resolve()
+    if not path.is_relative_to(expected) or not path.is_file():
+        raise CatalogError("artifact_unavailable")
+    with path.open("rb") as stream:
+        return stream.read(MAX_BODY + 1)
+
+
 class Registry:
     """Own refresh, revision checks and lifecycle of one active HA config entry."""
 
@@ -112,12 +127,22 @@ class Registry:
         self, hass: HomeAssistant, cache_path: Path, events: EventLog,
         fetch: Callable[[str | None], Awaitable[Response]] | None = None,
         source: ExtensionsSource | None = None,
+        catalog_file: str | None = None,
     ) -> None:
         """Create an unloaded cache and bind the configured or test transport."""
         self.hass = hass
-        self.path = cache_path
         self.events = events
         self.source = source or ExtensionsSource.from_entry(None)
+        self.catalog_file = catalog_file
+        # None keeps the old endpoint during coordinated Pages rollout. An empty
+        # option selects Pages; a filename selects a read-only preview.
+        self.source_key = (
+            self.source.catalog_url if catalog_file is None
+            else f"local:{catalog_file}" if catalog_file else PUBLISHED_CATALOG_URL
+        )
+        self.path = cache_path if catalog_file is None else cache_path.with_suffix(
+            f".catalog-{sha256(self.source_key.encode()).hexdigest()[:24]}"
+        )
         self._fetch_injected = fetch is not None
         self.fetch = fetch if fetch is not None else bind_catalog_fetch(self.source)
         self.catalog: CachedCatalog | None = None
@@ -130,10 +155,11 @@ class Registry:
 
     async def async_load(self) -> None:
         """Load the schema and cache on a worker before serving requests."""
-        self._validator = await self.hass.async_add_executor_job(load_validator)
-        self._index_validator = await self.hass.async_add_executor_job(load_index_validator)
-        self._device_validator = await self.hass.async_add_executor_job(load_device_validator)
-        self._card_validator = await self.hass.async_add_executor_job(load_card_validator)
+        if self.catalog_file is None:
+            self._validator = await self.hass.async_add_executor_job(load_validator)
+            self._index_validator = await self.hass.async_add_executor_job(load_index_validator)
+            self._device_validator = await self.hass.async_add_executor_job(load_device_validator)
+            self._card_validator = await self.hass.async_add_executor_job(load_card_validator)
         try:
             self.catalog = await self.hass.async_add_executor_job(self._read_cache)
         except (OSError, CatalogError):
@@ -164,11 +190,14 @@ class Registry:
             if (
                 set(envelope) != {"schema", "wire", "etag", "checked", "history", "source"}
                 or envelope["schema"] != 1
-                or envelope["source"] != self.source.catalog_url
+                or envelope["source"] != self.source_key
             ):
                 raise ValueError
             raw = envelope["wire"].encode("utf-8")
-            data = validate_snapshot(raw, self._validator)
+            data = (
+                validate_snapshot(raw, self._validator)
+                if self.catalog_file is None else validate_catalog_bundle(raw)
+            )
             checked = datetime.fromisoformat(envelope["checked"])
             etag = envelope["etag"]
             history = envelope["history"]
@@ -191,7 +220,7 @@ class Registry:
         """Persist a private cache atomically without logging a local path."""
         content = json.dumps({
             "schema": 1, "wire": catalog.raw.decode("utf-8"),
-            "source": self.source.catalog_url,
+            "source": self.source_key,
             "etag": catalog.etag, "checked": catalog.checked.isoformat(),
             "history": catalog.history,
         }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -229,6 +258,7 @@ class Registry:
             "last_checked_at": current.checked.isoformat().replace("+00:00", "Z") if current else None,
             "generated_at": None,
             "safe_error": self.error,
+            "local_preview": bool(self.catalog_file),
         }
 
     async def async_refresh(self, *, manual: bool = False) -> dict:
@@ -284,6 +314,19 @@ class Registry:
             raise CatalogError("history_limit")
         self._untrusted_cache = False
         return CachedCatalog(raw, data, etag, checked, history)
+
+    def _accept_bundle(self, raw: bytes, etag: str | None, checked: datetime) -> CachedCatalog:
+        """Validate wire bytes and enforce revision ordering for Pages snapshots."""
+        data = validate_catalog_bundle(raw)
+        previous = self.catalog
+        if previous is not None and not self.catalog_file:
+            old = previous.data["revision"]
+            if data["revision"] < old:
+                raise CatalogError("older_revision")
+            if data["revision"] == old and raw != previous.raw:
+                raise CatalogError("same_revision")
+            validate_card_history(previous.data, data)
+        return CachedCatalog(raw, data, etag, checked, {})
 
     async def _pin_source(self) -> ExtensionsSource:
         """Resolve a branch/tag ref to a commit SHA so raw CDN cannot serve a stale tree.
@@ -360,16 +403,24 @@ class Registry:
         self.events.record("refresh_start", correlation=correlation)
         stage = "refresh_failure"
         try:
-            pinned = await self._pin_source()
-            fetch = (
-                self.fetch if pinned.ref == self.source.ref else bind_catalog_fetch(pinned)
-            )
-            # Branch etags do not apply to commit-pinned URLs; avoid a false 304.
-            conditional = previous.etag if previous and pinned.ref == self.source.ref else None
-            async with asyncio.timeout(HTTP_TIMEOUT * 3):
-                response = await fetch(conditional)
-                if response.status == 304 and previous is None:
-                    response = await fetch(None)
+            if self.catalog_file:
+                raw = await self.hass.async_add_executor_job(read_local_catalog, self.hass, self.catalog_file)
+                response = Response(200, body=raw)
+            elif self.catalog_file == "":
+                conditional = previous.etag if previous else None
+                # A Pages refresh performs exactly one request, including on errors.
+                response = await (
+                    self.fetch(conditional) if self._fetch_injected
+                    else _fetch_json(PUBLISHED_CATALOG_URL, etag=conditional)
+                )
+            else:
+                pinned = await self._pin_source()
+                fetch = self.fetch if pinned.ref == self.source.ref else bind_catalog_fetch(pinned)
+                conditional = previous.etag if previous and pinned.ref == self.source.ref else None
+                async with asyncio.timeout(HTTP_TIMEOUT * 3):
+                    response = await fetch(conditional)
+                    if response.status == 304 and previous is None:
+                        response = await fetch(None)
 
             etag = response.etag if response.etag and _ETAG.fullmatch(response.etag) else None
             checked = datetime.now(UTC)
@@ -379,10 +430,11 @@ class Registry:
                 candidate = replace(previous, etag=etag or previous.etag, checked=checked)
             elif response.status == 200:
                 stage = "validation_rejected"
-                resolved = await self._async_resolve_index(response.body, source=pinned)
-                candidate = await self.hass.async_add_executor_job(
-                    self._accept_resolved, resolved, etag, checked,
-                )
+                if self.catalog_file is None:
+                    resolved = await self._async_resolve_index(response.body, source=pinned)
+                    candidate = await self.hass.async_add_executor_job(self._accept_resolved, resolved, etag, checked)
+                else:
+                    candidate = await self.hass.async_add_executor_job(self._accept_bundle, response.body, etag, checked)
             else:
                 raise CatalogError("http_status")
 

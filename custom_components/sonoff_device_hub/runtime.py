@@ -25,7 +25,7 @@ from .quirk_ha import observe_quirk
 from .quirk_lifecycle import GLOBAL_DEVICE_ID, QuirkLifecycle, ReviewedQuirk, ReviewedQuirkBinding
 from .quirk_preflight import QuirkPreflightError, catalog_quirk_target
 from .quirk_source import (
-    QuirkSourceError, fetch_quirk_script, quirk_dirs_in_catalog, quirk_extension_id,
+    QuirkSourceError, fetch_published_quirk, fetch_quirk_script, quirk_dirs_in_catalog, quirk_extension_id,
 )
 from .registry_schema import catalog_quirk_version, is_semver, semver_update_available
 from .registry import Registry, bind_catalog_fetch
@@ -41,6 +41,7 @@ class Runtime:
 
     def __init__(
         self, hass: HomeAssistant, version: str, source: ExtensionsSource | None = None,
+        *, catalog_file: str | None = None,
     ) -> None:
         """Create an entry's private cache path and process-local state."""
         self.hass = hass
@@ -51,8 +52,9 @@ class Runtime:
             hass,
             Path(hass.config.path(".storage", f"{DOMAIN}.catalog")),
             self.events,
-            fetch=bind_catalog_fetch(self.source),
+            fetch=bind_catalog_fetch(self.source) if catalog_file is None else None,
             source=self.source,
+            catalog_file=catalog_file,
         )
         self.blueprints = BlueprintLifecycle(hass, self.registry, version)
         self.cards = DashboardCards(hass)
@@ -138,17 +140,30 @@ class Runtime:
 
     async def async_ensure_quirk_binding(self, extension_id: str) -> ReviewedQuirkBinding:
         """Download one catalog quirk.py and bind it for prepare/approve."""
+        if self.registry.catalog_file:
+            raise QuirkPreflightError("local_preview")
         await self.async_init_quirks()
         if self.quirks is None:
             raise QuirkPreflightError("quirk_unavailable")
+        current = self.registry.catalog
+        catalog_data = current.data if current else None
+        entry = (catalog_data or {}).get("quirks", {}).get(extension_id)
+        artifact_version = catalog_quirk_version(catalog_data, extension_id)
         existing = self.reviewed_quirks.get(extension_id)
-        if existing is not None:
+        if existing is not None and (
+            self.registry.catalog_file is None
+            or (entry and existing.candidate.artifact_digest == entry["sha256"]
+                and existing.candidate.commit == artifact_version)
+        ):
             return existing
         quirk_dir = self.quirk_dir_for(extension_id)
-        if quirk_dir is None:
+        if quirk_dir is None or artifact_version is None:
             raise QuirkPreflightError("quirk_unavailable")
         try:
-            bound_id, artifact, digest = await fetch_quirk_script(self.source, quirk_dir)
+            if self.registry.catalog_file == "":
+                bound_id, artifact, digest = await fetch_published_quirk(extension_id, entry)
+            else:
+                bound_id, artifact, digest = await fetch_quirk_script(self.source, quirk_dir)
             target = catalog_quirk_target(artifact)
         except (QuirkSourceError, QuirkPreflightError) as error:
             code = str(error) or "artifact_unavailable"
@@ -156,23 +171,19 @@ class Runtime:
             raise QuirkPreflightError(code) from error
         if bound_id != extension_id:
             raise QuirkPreflightError("quirk_unavailable")
-        catalog_data = self.registry.catalog.data if self.registry.catalog else None
-        artifact_version = catalog_quirk_version(catalog_data, extension_id)
-        if artifact_version is None:
-            raise QuirkPreflightError("quirk_unavailable")
         candidate = ReviewedQuirk(
             extension_id, artifact_version, 1, digest, digest, len(artifact), artifact, target,
         )
         binding = ReviewedQuirkBinding(self.quirks, GLOBAL_DEVICE_ID, candidate)
         self.attach_reviewed_quirk(binding, replace=True)
         self.events.record("quirk_bound")
-        if await self.quirks.async_settle_after_restart():
-            self.events.record("quirk_transition")
-        _LOGGER.debug("bound reviewed quirk %s on demand (model-global)", extension_id)
-        return binding
+        if await self.quirks.async_settle_after_restart():
+            self.events.record("quirk_transition")
+        _LOGGER.debug("bound reviewed quirk %s on demand (model-global)", extension_id)
+        return binding
 
     async def async_quirk_display_status(
-        self, extension_id: str, *, device_id: str | None = None, device_model: str | None = None,
+        self, extension_id: str, *, owner: str = "", device_id: str | None = None, device_model: str | None = None,
     ) -> dict | None:
         """Status for UI from catalog + journal only — no artifact download."""
         await self.async_init_quirks()
@@ -192,6 +203,9 @@ class Runtime:
         legacy = installed is not None and not (
             isinstance(installed.get("version"), str) and is_semver(installed["version"])
         )
+        operation = self.quirks.operation_status(owner, extension_id) if self.quirks is not None else {
+            "state": "idle", "operation_id": None, "pending_action": None,
+        }
         return {
             "extension_id": extension_id,
             "available_version": available,
@@ -201,9 +215,7 @@ class Runtime:
                 installed_version if installed_version and is_semver(installed_version) else None,
                 available,
             ),
-            "state": "idle",
-            "operation_id": None,
-            "pending_action": None,
+            **operation,
             "device_id": device_id or GLOBAL_DEVICE_ID,
             "device_model": model,
         }
@@ -229,8 +241,7 @@ class Runtime:
             except QuirkPreflightError:
                 pass
         if self.source.repository.casefold() == DEFAULT_EXTENSIONS_REPOSITORY.casefold():
-            # Local cards have a catalog SemVer. Upstream Release records stay out of this query.
-            cards = [card for card in catalog.get("dashboard", []) if "repository" not in card]
+            cards = [card for card in catalog.get("dashboard", []) if "version" in card]
             if cards:
                 try:
                     statuses = await self.cards.async_list(cards)
@@ -285,13 +296,13 @@ class Runtime:
             if current is None:
                 return []
             # Resolve authoring defaults into operation metadata after catalog validation.
-            # Digests/tags are not catalog pins — Hub resolves live bytes at install time.
             cards = [
                 {**card, "element": card.get("element", card["id"]),
                  "asset": card.get("asset", f"{card['id']}.js"),
                  "repository": card.get("repository", self.source.repository),
                  "source": "github_release" if "repository" in card else "extensions",
                  "ref": self.source.ref,
+                 "require_version_comment": current.data["schema_version"] == 2 and "repository" not in card,
                  "blocked_tags": list(card.get("blocked_tags") or ()),
                  "blocked_sha256": list(card.get("blocked_sha256") or ())}
                 for card in current.data["dashboard"]

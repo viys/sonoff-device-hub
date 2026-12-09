@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from custom_components.sonoff_device_hub.quirk_lifecycle import GLOBAL_DEVICE_ID, QuirkLifecycle
 from custom_components.sonoff_device_hub.quirk_preflight import QuirkPreflightError
+from custom_components.sonoff_device_hub.quirk_source import QuirkSourceError, fetch_published_quirk
 from custom_components.sonoff_device_hub.runtime import Runtime
 
 
@@ -16,6 +18,17 @@ _DIGEST = "a" * 64
 
 
 class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
+    async def test_published_quirk_requires_matching_digest(self) -> None:
+        """Fetch the versioned Pages path and reject altered bytes before binding."""
+        with patch("custom_components.sonoff_device_hub.quirk_source._fetch_raw", new_callable=AsyncMock) as fetch:
+            fetch.return_value = _QUIRK
+            entry = {"version": "1.0.0", "sha256": sha256(_QUIRK).hexdigest()}
+            self.assertEqual((await fetch_published_quirk("sonoff.tp-wgzba", entry))[1], _QUIRK)
+            self.assertTrue(fetch.await_args.args[0].endswith("/quirks/sonoff.tp-wgzba/1.0.0/quirk.py"))
+            fetch.return_value = b"modified"
+            with self.assertRaisesRegex(QuirkSourceError, "artifact_digest_mismatch"):
+                await fetch_published_quirk("sonoff.tp-wgzba", entry)
+
     def _runtime(self) -> Runtime:
         hass = MagicMock()
         hass.config.path = MagicMock(side_effect=lambda *parts: str(Path("/tmp") / Path(*parts)))

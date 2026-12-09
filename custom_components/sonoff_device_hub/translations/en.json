@@ -20,16 +20,25 @@
   },
   "options": {
     "error": {
-      "invalid_extensions_repository": "Enter owner/repo or a github.com repository URL.",
-      "invalid_extensions_ref": "Enter a valid branch, tag, or commit ref."
+      "invalid_source_path": "Enter just the JSON filename, such as catalog.json.",
+      "artifact_unavailable": "The file is unreadable or is outside the catalog folder.",
+      "invalid_schema": "The catalog failed validation.",
+      "invalid_json": "The catalog is not valid JSON.",
+      "duplicate_key": "The catalog contains duplicate keys.",
+      "too_large": "The catalog file exceeds 1 MiB.",
+      "too_deep": "The catalog JSON is nested too deeply.",
+      "catalog_unavailable": "The official catalog is unavailable.",
+      "http_status": "The official catalog server returned an error.",
+      "timeout": "The official catalog request timed out.",
+      "offline": "The official catalog could not be reached."
     },
     "step": {
       "init": {
-        "title": "Extensions source",
-        "description": "Catalog and blueprint downloads resolve against this repository and ref. Change these to test another branch or fork without editing catalog URLs.",
+        "title": "Catalog source",
+        "description": "For local preview, put the generated JSON in sonoff_device_hub/catalogs under your Home Assistant config directory and enter its filename.",
         "data": {
-          "extensions_repository": "Extensions repository (owner/repo)",
-          "extensions_ref": "Git ref (branch, tag, or commit)"
+          "catalog_source": "Source",
+          "catalog_file": "Local catalog filename"
         }
       }
     }

@@ -18,6 +18,8 @@ RUNTIME_FILES = (
     "blueprint_lifecycle.py",
     "blueprint_target.py",
     "card_asset.py",
+    "catalog-v2.schema.json",
+    "catalog_contract.py",
     "config_flow.py",
     "const.py",
     "dashboard_cards.py",

@@ -5,11 +5,14 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, call, patch
 
+from custom_components.sonoff_device_hub.config_flow import DeviceHubOptionsFlow
 from custom_components.sonoff_device_hub.discovery import LocalDevice, build_view
 from custom_components.sonoff_device_hub.events import EventLog
-from custom_components.sonoff_device_hub.registry import Registry, Response
+from custom_components.sonoff_device_hub.registry import Registry, Response, read_local_catalog
+from custom_components.sonoff_device_hub.registry_schema import CatalogError
 from custom_components.sonoff_device_hub.registry_schema import CATALOG_SCHEMA_VERSION
 
 
@@ -36,6 +39,98 @@ class FakeHass:
     def async_create_background_task(self, coro, name):
         """Schedule a named refresh task."""
         return asyncio.create_task(coro, name=name)
+
+
+class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
+    """Exercise single-request Pages refresh and isolated local files."""
+
+    async def asyncSetUp(self):
+        """Make independent cache and HA config paths for each test."""
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.hass = FakeHass()
+        self.hass.config = SimpleNamespace(path=lambda *parts: str(self.root.joinpath(*parts)))
+        self.cache = self.root / ".storage" / "sonoff_device_hub.catalog"
+        self.fetch = AsyncMock()
+
+    def catalog(self, revision=3, version="1.0.0"):
+        """Build a valid body with one device, Blueprint and Quirk."""
+        return json.dumps({
+            "schema_version": 2, "revision": revision, "devices": [DEVICE], "dashboard": {},
+            "blueprints": {"door_window_link_tp_wgzba": {"path": DEVICE["blueprints"][0], "version": version}},
+            "quirks": {"sonoff.tp-wgzba": {"path": DEVICE["quirks"][0], "version": "1.0.0", "sha256": "a" * 64}},
+        }).encode()
+
+    async def test_official_uses_one_request_per_refresh(self):
+        """Cache valid bytes and reject invalid, conflicting and older responses."""
+        registry = Registry(self.hass, self.cache, EventLog(), self.fetch, catalog_file="")
+        await registry.async_load()
+        self.fetch.return_value = Response(200, '"v3"', self.catalog())
+        self.assertEqual((await registry.async_refresh())["revision"], 3)
+        for response, error in (
+            (Response(304), None),
+            (Response(200, body=self.catalog(version="2.0.0")), "same_revision"),
+            (Response(200, body=self.catalog(revision=2)), "older_revision"),
+            (Response(200, body=b"{}"), "invalid_schema"),
+        ):
+            self.fetch.reset_mock()
+            self.fetch.return_value = response
+            self.assertEqual((await registry.async_refresh())["safe_error"], error)
+            self.fetch.assert_awaited_once_with('"v3"')
+            self.assertEqual(registry.catalog.raw, self.catalog())
+        self.fetch.side_effect = TimeoutError
+        self.assertEqual((await registry.async_refresh())["safe_error"], "timeout")
+        self.assertEqual(registry.catalog.raw, self.catalog())
+
+    async def test_local_accepts_rebuild_and_keeps_separate_last_good(self):
+        """Replace local bytes at the same revision without a network fetch."""
+        path = self.root / "sonoff_device_hub" / "catalogs" / "preview.json"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(self.catalog())
+        registry = Registry(self.hass, self.cache, EventLog(), self.fetch, catalog_file=path.name)
+        await registry.async_load()
+        self.assertTrue((await registry.async_refresh())["local_preview"])
+        path.write_bytes(self.catalog(version="2.0.0"))
+        await registry.async_refresh()
+        self.assertEqual(registry.catalog.data["blueprints"]["door_window_link_tp_wgzba"]["version"], "2.0.0")
+        path.write_bytes(b"invalid")
+        self.assertEqual((await registry.async_refresh())["safe_error"], "invalid_json")
+        self.assertEqual(registry.catalog.raw, self.catalog(version="2.0.0"))
+        with self.assertRaisesRegex(CatalogError, "invalid_source_path"):
+            read_local_catalog(self.hass, "../private.json")
+        other = Registry(self.hass, self.cache, EventLog(), self.fetch, catalog_file="")
+        await other.async_load()
+        self.assertIsNone(other.catalog)
+        self.fetch.assert_not_awaited()
+
+    async def test_options_validate_target_before_switching(self):
+        """Keep existing options on failure and reuse the verified Pages cache on return."""
+        local_file = self.root / "sonoff_device_hub" / "catalogs" / "preview.json"
+        local_file.parent.mkdir(parents=True)
+        initial = {"other_option": "kept"}
+        entry = SimpleNamespace(options=initial)
+        flow = DeviceHubOptionsFlow(entry)
+        flow.hass = self.hass
+        candidate = {"catalog_source": "local", "catalog_file": "preview.json"}
+        with patch.object(flow, "async_create_entry", side_effect=lambda **fields: fields), patch.object(
+            flow, "async_show_form", side_effect=lambda **fields: fields,
+        ):
+            local_file.write_bytes(b"{}")
+            rejected = await flow.async_step_init(candidate)
+            self.assertEqual(rejected["errors"], {"base": "invalid_schema"})
+            self.assertEqual(entry.options, initial)
+            local_file.write_bytes(self.catalog())
+            saved = await flow.async_step_init(candidate)
+            self.assertEqual(saved["data"], {**initial, "catalog_file": "preview.json"})
+            entry.options = saved["data"]
+
+            official = Registry(self.hass, self.cache, EventLog(), self.fetch, catalog_file="")
+            await official.async_load()
+            self.fetch.return_value = Response(200, '"v3"', self.catalog())
+            await official.async_refresh()
+            with patch("custom_components.sonoff_device_hub.registry._fetch_json", new_callable=AsyncMock) as fetch:
+                selected = await flow.async_step_init({"catalog_source": "official"})
+                fetch.assert_not_awaited()
+            self.assertEqual(selected["data"], {**initial, "catalog_file": ""})
 
 
 class CatalogRefreshTests(unittest.IsolatedAsyncioTestCase):

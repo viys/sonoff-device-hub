@@ -525,7 +525,7 @@ function ve(e) {
 		"external",
 		"yaml_pending",
 		"conflict"
-	].includes(String(e.state)) && ["candidate_tag", "installed_tag"].every((t) => e[t] === null || typeof e[t] == "string") && (e.candidate_digest === null || typeof e.candidate_digest == "string" && /^[a-f0-9]{64}$/.test(e.candidate_digest)) && ["resource_url", "previous_url"].every((t) => e[t] === null || typeof e[t] == "string" && e[t].startsWith("/sonoff_device_hub_cards/")) && typeof e.owned == "boolean" && typeof e.withdrawn == "boolean");
+	].includes(String(e.state)) && ["candidate_tag", "installed_tag"].every((t) => e[t] === null || typeof e[t] == "string") && (e.candidate_digest === null || typeof e.candidate_digest == "string" && /^[a-f0-9]{64}$/.test(e.candidate_digest)) && (e.candidate_key === void 0 || e.candidate_key === null || typeof e.candidate_key == "string" && /^[a-f0-9]{64}$/.test(e.candidate_key)) && (e.installable === void 0 || typeof e.installable == "boolean") && ["resource_url", "previous_url"].every((t) => e[t] === null || typeof e[t] == "string" && e[t].startsWith("/sonoff_device_hub_cards/")) && typeof e.owned == "boolean" && typeof e.withdrawn == "boolean");
 }
 function ye(e) {
 	return K(e) && e.api_version === 1 && e.readiness === "ready" && typeof e.app_version == "string" && q(e.capabilities) && [
@@ -558,7 +558,7 @@ function be(e) {
 	].includes(String(e.action)) && typeof e.version == "string" && /^\d+\.\d+\.\d+$/.test(e.version) && typeof e.sha256 == "string" && /^[a-f0-9]{64}$/.test(e.sha256) && e.restart_required === !0 && (e.backup === null || K(e.backup) && typeof e.backup.source == "string" && /^[^/\\\r\n]+\.py$/.test(e.backup.source) && typeof e.backup.destination == "string" && /^[^/\\\r\n]+\.back$/.test(e.backup.destination));
 }
 function Y(e) {
-	return K(e) && (e.revision === null || Number.isSafeInteger(e.revision)) && [
+	return K(e) && (e.revision === null || Number.isSafeInteger(e.revision)) && (e.local_preview === void 0 || typeof e.local_preview == "boolean") && [
 		"fresh",
 		"stale",
 		"missing"
@@ -1229,9 +1229,9 @@ var Ne = class extends G {
 	}
 	async changeDashboardCard(e, t) {
 		if (!this.hass || this.cardBusy) return;
-		let n = this.page === "detail" ? this.device?.id : void 0, r = this.page === "catalog" ? this.catalogDevice?.id : void 0, i = e.source === "extensions" && !!e.update_available && e.owned, a = !t && (e.state === "available" || i || !!e.candidate_digest && e.state === "installed" && e.owned);
+		let n = this.page === "detail" ? this.device?.id : void 0, r = this.page === "catalog" ? this.catalogDevice?.id : void 0, i = !!e.update_available && e.owned, a = !t && (e.state === "available" || i || !!e.candidate_digest && e.state === "installed" && e.owned) && e.installable !== !1 && !this.catalog?.local_preview;
 		if (!t && !a || !t && !n && !r) return;
-		let o = t ? this.text.quirkRemove : e.candidate_digest && e.installed_tag ? this.text.quirkUpdate : this.text.quirkInstall;
+		let o = t ? this.text.quirkRemove : e.state === "installed" ? this.text.quirkUpdate : this.text.quirkInstall;
 		if (!window.confirm(`${o} ${e.title} ${t ? "" : e.candidate_tag ?? ""}?`)) return;
 		let s = this.selection;
 		this.cardBusy = !0, this.announcement = void 0;
@@ -1243,6 +1243,7 @@ var Ne = class extends G {
 				type: "sonoff_device_hub/install_dashboard_card",
 				card_id: e.id,
 				...e.candidate_digest ? { sha256: e.candidate_digest } : {},
+				...e.candidate_key ? { selection: e.candidate_key } : {},
 				...r ? { catalog_device_id: r } : { device_id: n }
 			});
 		} catch {
@@ -1295,11 +1296,11 @@ var Ne = class extends G {
             <button @click=${() => this.loadDashboardCards()}>
               ${e.retry}
             </button>` : null}
-          ${(this.page === "detail" || this.page === "catalog") && t.state === "available" ? P`
+          ${(this.page === "detail" || this.page === "catalog") && t.state === "available" && t.installable !== !1 && !this.catalog?.local_preview ? P`
             <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(t, !1)}>
               ${e.quirkInstall}
             </button>` : null}
-          ${(this.page === "detail" || this.page === "catalog") && t.state === "installed" && t.owned && !t.withdrawn && (t.candidate_digest || t.update_available) ? P`
+          ${(this.page === "detail" || this.page === "catalog") && t.state === "installed" && t.owned && !t.withdrawn && t.installable !== !1 && !this.catalog?.local_preview && (t.candidate_digest || t.update_available) ? P`
             <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(t, !1)}>
               ${e.quirkUpdate}
             </button>` : null}
@@ -1405,7 +1406,7 @@ var Ne = class extends G {
       <section aria-label=${e.blueprints}>
         <h3>${e.blueprints}</h3>
         <ul class="entries">${this.deviceMatches.map((t) => {
-			let n = this.blueprintStatuses[t.id], r = n?.imported ?? this.installed.some((e) => e.extension_id === t.id), i = !t.test_only && !!n?.source_url, a = n ? this.formatVersions(n.installed_version, n.available_version, n.update_available) : null;
+			let n = this.blueprintStatuses[t.id], r = n?.imported ?? this.installed.some((e) => e.extension_id === t.id), i = !t.test_only && !!n?.source_url && !this.catalog?.local_preview, a = n ? this.formatVersions(n.installed_version, n.available_version, n.update_available) : null;
 			return P`<li class="card">
             <span>
               <b>${t.name}</b>
@@ -1448,9 +1449,9 @@ var Ne = class extends G {
             ${o ? P`<p role="status" class="notice">${o}</p>` : null}
           </span>
           <div class="actions">
-            ${r && !i ? P`<button class="primary" ?disabled=${this.quirkWorking}
+            ${r && !i && !this.catalog?.local_preview ? P`<button class="primary" ?disabled=${this.quirkWorking}
                 @click=${() => this.changeQuirk("install")}>${t.quirkInstall}</button>` : null}
-            ${r && i && e.update_available ? P`<button class="primary" ?disabled=${this.quirkWorking}
+            ${r && i && e.update_available && !this.catalog?.local_preview ? P`<button class="primary" ?disabled=${this.quirkWorking}
                 @click=${() => this.changeQuirk("update")}>${t.quirkUpdate}</button>` : null}
             ${r && i ? P`<button ?disabled=${this.quirkWorking}
                 @click=${() => this.changeQuirk("remove")}>${t.quirkRemove}</button>` : null}
