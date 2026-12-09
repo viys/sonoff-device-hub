@@ -917,6 +917,8 @@ var Ae = class extends K {
       border-radius: 0.6rem;
       background: var(--hub-surface);
     }
+    /* Stacked dashboard/quirk/blueprint cards need a gap so borders do not touch. */
+    section > .card + .card { margin-top: 0.55rem; }
     .card > div:first-child { flex: 1 1 12rem; min-width: 0; }
     .entry-body { flex: 1 1 auto; min-width: 0; }
     .entry-body b, .card b { display: block; }
@@ -1187,9 +1189,9 @@ var Ae = class extends K {
 	}
 	async changeDashboardCard(e, t) {
 		if (!this.hass || this.cardBusy) return;
-		let n = this.page === "detail" ? this.device?.id : void 0, r = this.page === "catalog" ? this.catalogDevice?.id : void 0, i = e.state === "available" || e.state === "installed" && e.owned;
+		let n = this.page === "detail" ? this.device?.id : void 0, r = this.page === "catalog" ? this.catalogDevice?.id : void 0, i = !t && (e.state === "available" || !!e.candidate_digest && e.state === "installed" && e.owned);
 		if (!t && !i || !t && !n && !r) return;
-		let a = t ? this.text.quirkRemove : e.installed_tag ? this.text.quirkUpdate : this.text.quirkInstall;
+		let a = t ? this.text.quirkRemove : e.candidate_digest && e.installed_tag ? this.text.quirkUpdate : this.text.quirkInstall;
 		if (!window.confirm(`${a} ${e.title} ${t ? "" : e.candidate_tag ?? ""}?`)) return;
 		let o = this.selection;
 		this.cardBusy = !0, this.announcement = void 0;
@@ -1228,7 +1230,6 @@ var Ae = class extends K {
             ${t.source === "github_release" ? F`
               ${t.installed_tag || t.candidate_tag ? F`<span class="muted">${t.installed_tag ?? t.candidate_tag}</span>` : null}
               ${t.repository ? F`
-                <span class="muted">${e.cardCommunity}</span>
                 <a class="upstream" href=${`https://github.com/${t.repository}`}
                   target="_blank" rel="noopener noreferrer">${e.cardContribute}</a>
               ` : null}
@@ -1253,9 +1254,13 @@ var Ae = class extends K {
             <button @click=${() => this.loadDashboardCards()}>
               ${e.retry}
             </button>` : null}
-          ${(this.page === "detail" || this.page === "catalog") && (t.state === "available" || t.state === "installed" && t.owned && !t.withdrawn) ? F`
+          ${(this.page === "detail" || this.page === "catalog") && t.state === "available" ? F`
             <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(t, !1)}>
-              ${t.installed_tag ? e.quirkUpdate : e.quirkInstall}
+              ${e.quirkInstall}
+            </button>` : null}
+          ${(this.page === "detail" || this.page === "catalog") && t.state === "installed" && t.owned && !t.withdrawn && t.candidate_digest ? F`
+            <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(t, !1)}>
+              ${e.quirkUpdate}
             </button>` : null}
           ${t.owned && t.state !== "yaml_pending" ? F`
             <button ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(t, !0)}>
@@ -1438,7 +1443,6 @@ var Ae = class extends K {
           <li><button class="entry card" @click=${() => this.openCatalogDevice(t)}>
             <span class="entry-body">
               <b>${t.model}</b>
-              <span class="muted">${t.manufacturer} · ${t.integrations.map((e) => e.toUpperCase()).join(" · ")}</span>
               <span class="muted">${t.extension_count} ${e.extensionCount}${t.matched_count ? F` · ${e.inHome}: ${t.matched_count}` : null}</span>
             </span>
             <span class="entry-chevron" aria-hidden="true">›</span>

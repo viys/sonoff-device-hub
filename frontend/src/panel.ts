@@ -189,6 +189,8 @@ class DeviceHubPanel extends LitElement {
       border-radius: 0.6rem;
       background: var(--hub-surface);
     }
+    /* Stacked dashboard/quirk/blueprint cards need a gap so borders do not touch. */
+    section > .card + .card { margin-top: 0.55rem; }
     .card > div:first-child { flex: 1 1 12rem; min-width: 0; }
     .entry-body { flex: 1 1 auto; min-width: 0; }
     .entry-body b, .card b { display: block; }
@@ -661,10 +663,14 @@ class DeviceHubPanel extends LitElement {
     if (!this.hass || this.cardBusy) return;
     const deviceId = this.page === "detail" ? this.device?.id : undefined;
     const catalogDeviceId = this.page === "catalog" ? this.catalogDevice?.id : undefined;
-    const canInstall = card.state === "available" || (card.state === "installed" && card.owned);
+    // Install when not installed; Update only when a newer tip digest is already known.
+    const canInstall = !remove && (
+      card.state === "available" || (!!card.candidate_digest && card.state === "installed" && card.owned)
+    );
     if (!remove && !canInstall) return;
     if (!remove && !deviceId && !catalogDeviceId) return;
-    const action = remove ? this.text.quirkRemove : card.installed_tag ? this.text.quirkUpdate : this.text.quirkInstall;
+    const action = remove ? this.text.quirkRemove : card.candidate_digest && card.installed_tag
+      ? this.text.quirkUpdate : this.text.quirkInstall;
     if (!window.confirm(`${action} ${card.title} ${remove ? "" : card.candidate_tag ?? ""}?`)) return;
     const selection = this.selection;
     this.cardBusy = true;
@@ -708,7 +714,6 @@ class DeviceHubPanel extends LitElement {
               ${card.installed_tag || card.candidate_tag ?
                 html`<span class="muted">${card.installed_tag ?? card.candidate_tag}</span>` : null}
               ${card.repository ? html`
-                <span class="muted">${t.cardCommunity}</span>
                 <a class="upstream" href=${`https://github.com/${card.repository}`}
                   target="_blank" rel="noopener noreferrer">${t.cardContribute}</a>
               ` : null}
@@ -733,10 +738,14 @@ class DeviceHubPanel extends LitElement {
             <button @click=${() => this.loadDashboardCards()}>
               ${t.retry}
             </button>` : null}
-          ${(this.page === "detail" || this.page === "catalog")
-            && (card.state === "available" || (card.state === "installed" && card.owned && !card.withdrawn)) ? html`
+          ${(this.page === "detail" || this.page === "catalog") && card.state === "available" ? html`
             <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(card, false)}>
-              ${card.installed_tag ? t.quirkUpdate : t.quirkInstall}
+              ${t.quirkInstall}
+            </button>` : null}
+          ${(this.page === "detail" || this.page === "catalog")
+            && card.state === "installed" && card.owned && !card.withdrawn && card.candidate_digest ? html`
+            <button class="primary" ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(card, false)}>
+              ${t.quirkUpdate}
             </button>` : null}
           ${card.owned && card.state !== "yaml_pending" ? html`
             <button ?disabled=${this.cardBusy} @click=${() => this.changeDashboardCard(card, true)}>
@@ -961,7 +970,6 @@ class DeviceHubPanel extends LitElement {
           <li><button class="entry card" @click=${() => this.openCatalogDevice(item)}>
             <span class="entry-body">
               <b>${item.model}</b>
-              <span class="muted">${item.manufacturer} · ${item.integrations.map((name) => name.toUpperCase()).join(" · ")}</span>
               <span class="muted">${item.extension_count} ${t.extensionCount}${item.matched_count ?
                 html` · ${t.inHome}: ${item.matched_count}` : null}</span>
             </span>
