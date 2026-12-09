@@ -102,6 +102,33 @@ def configured_directory(value: str | None) -> Path:
     return resolved
 
 
+def quirk_builder_identity(raw: bytes) -> tuple[str, str]:
+    """Read manufacturer/model from the single QuirkBuilder call in reviewed source."""
+    try:
+        parsed = ast.parse(raw.decode("utf-8"))
+    except (SyntaxError, UnicodeError, RecursionError, ValueError):
+        raise QuirkPreflightError("unsafe_quirk") from None
+    builders = [
+        node for node in ast.walk(parsed)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "QuirkBuilder"
+    ]
+    if (
+        len(builders) != 1 or len(builders[0].args) != 2
+        or any(not isinstance(arg, ast.Constant) for arg in builders[0].args)
+    ):
+        raise QuirkPreflightError("unsafe_quirk")
+    manufacturer, model = (arg.value for arg in builders[0].args)
+    if not isinstance(manufacturer, str) or not isinstance(model, str) or not manufacturer or not model:
+        raise QuirkPreflightError("unsafe_quirk")
+    return manufacturer, model
+
+
+def catalog_quirk_target(raw: bytes) -> QuirkTarget:
+    """Model identity for global installs without live firmware/endpoint evidence."""
+    manufacturer, model = quirk_builder_identity(raw)
+    return QuirkTarget(manufacturer, model, frozenset(), ())
+
+
 def verify_reviewed_quirk(raw: bytes, *, size: int, artifact_digest: str, reviewed_digest: str, target: QuirkTarget) -> None:
     """Check exact approved bytes and a single fixed QuirkBuilder declaration."""
     if (
@@ -113,19 +140,6 @@ def verify_reviewed_quirk(raw: bytes, *, size: int, artifact_digest: str, review
         raise QuirkPreflightError("size_mismatch")
     if not compare_digest(sha256(raw).hexdigest(), reviewed_digest):
         raise QuirkPreflightError("hash_mismatch")
-    try:
-        parsed = ast.parse(raw.decode("utf-8"))
-    except (SyntaxError, UnicodeError, RecursionError, ValueError):
-        raise QuirkPreflightError("unsafe_quirk") from None
-
-    # This is an identity check on reviewed source, not a Python sandbox.
-    builders = [
-        node for node in ast.walk(parsed)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "QuirkBuilder"
-    ]
-    if (
-        len(builders) != 1 or len(builders[0].args) != 2
-        or any(not isinstance(arg, ast.Constant) for arg in builders[0].args)
-        or tuple(arg.value for arg in builders[0].args) != (target.manufacturer, target.model)
-    ):
+    manufacturer, model = quirk_builder_identity(raw)
+    if (manufacturer, model) != (target.manufacturer, target.model):
         raise QuirkPreflightError("incompatible_device")

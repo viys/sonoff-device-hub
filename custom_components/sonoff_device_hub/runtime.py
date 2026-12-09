@@ -13,13 +13,17 @@ from homeassistant.core import HomeAssistant
 from .blueprint_lifecycle import BlueprintLifecycle
 from .const import DEFAULT_EXTENSIONS_REPOSITORY, DOMAIN
 from .dashboard_cards import DashboardCards
-from .discovery import DiscoveryView, build_view, read_inventory
+from .discovery import (
+    DiscoveryView, build_supported_devices, build_view, catalog_device_detail, read_inventory,
+)
 from .events import EventLog
 from .extensions_source import ExtensionsSource
 from .quirk_ha import observe_quirk
-from .quirk_lifecycle import QuirkLifecycle, ReviewedQuirk, ReviewedQuirkBinding
-from .quirk_preflight import QuirkPreflightError
-from .quirk_source import QuirkSourceError, fetch_quirk_script, quirk_dirs_in_catalog
+from .quirk_lifecycle import GLOBAL_DEVICE_ID, QuirkLifecycle, ReviewedQuirk, ReviewedQuirkBinding
+from .quirk_preflight import QuirkPreflightError, catalog_quirk_target
+from .quirk_source import (
+    QuirkSourceError, fetch_quirk_script, quirk_dirs_in_catalog, quirk_extension_id,
+)
 from .registry import Registry, bind_catalog_fetch
 
 API_VERSION = 1
@@ -56,21 +60,27 @@ class Runtime:
 
     @property
     def reviewed_quirk(self) -> ReviewedQuirkBinding | None:
-        """Compatibility: sole bound quirk when exactly one device is attached."""
+        """Compatibility: sole bound quirk when exactly one extension is attached."""
         if len(self.reviewed_quirks) == 1:
             return next(iter(self.reviewed_quirks.values()))
         return None
 
     def attach_reviewed_quirk(self, binding: ReviewedQuirkBinding, *, replace: bool = False) -> None:
-        """Expose a reviewed local artifact for this entry without fetching executable code."""
-        if binding.device_id in self.reviewed_quirks and not replace:
+        """Expose a reviewed local artifact keyed by extension id."""
+        key = binding.candidate.extension_id
+        if key in self.reviewed_quirks and not replace:
             raise ValueError("quirk_conflict")
-        self.reviewed_quirks[binding.device_id] = binding
+        self.reviewed_quirks[key] = binding
 
-    def binding_for(self, device_id: str | None) -> ReviewedQuirkBinding | None:
-        """Resolve a device-scoped binding, or the sole binding when device_id is omitted."""
+    def binding_for(
+        self, device_id: str | None = None, *, extension_id: str | None = None,
+    ) -> ReviewedQuirkBinding | None:
+        """Resolve by extension id, or the sole binding when neither key is set."""
+        if extension_id is not None:
+            return self.reviewed_quirks.get(extension_id)
         if device_id is not None:
-            return self.reviewed_quirks.get(device_id)
+            # Device pages resolve extension_id in the websocket layer first.
+            return None
         return self.reviewed_quirk
 
     async def async_init_quirks(self) -> None:
@@ -94,71 +104,89 @@ class Runtime:
             return
         self.quirks = lifecycle
 
-    async def async_bind_reviewed_quirk(self) -> None:
-        """Fetch every catalog quirk and attach each to its compatible ZHA devices."""
-        await self.async_init_quirks()
-        if self.quirks is None or self.registry.catalog is None:
-            return
-        dirs = sorted(quirk_dirs_in_catalog(self.registry.catalog.data))
-        if not dirs:
-            return
-
-        view, _ = await self.async_view()
-        bound: dict[str, ReviewedQuirkBinding] = {}
-        observe_error = "compatibility_unknown"
-        any_compatible = False
-        for quirk_dir in dirs:
+    def quirk_dir_for(self, extension_id: str) -> str | None:
+        """Map a model-global extension id to its catalog quirks/<dir> path."""
+        current = self.registry.catalog
+        if current is None:
+            return None
+        for quirk_dir in quirk_dirs_in_catalog(current.data):
             try:
-                extension_id, artifact, digest = await fetch_quirk_script(self.source, quirk_dir)
-            except QuirkSourceError as error:
-                self.events.record("quirk_failure", error=str(error) or "artifact_unavailable")
+                if quirk_extension_id(quirk_dir) == extension_id:
+                    return quirk_dir
+            except QuirkSourceError:
                 continue
+        return None
 
-            device_ids = [
-                device["id"]
-                for device in view.devices
-                if device["integration"] == "zha"
-                and any(
-                    item["id"] == extension_id and item["type"] == "zha_quirk" and item["state"] == "compatible"
-                    for item in device["applicable_extensions"]
-                )
-            ]
-            if not device_ids:
-                continue
-            any_compatible = True
-            for candidate_id in device_ids:
+    def quirk_model_for(self, extension_id: str) -> str | None:
+        """Manufacturer model string for a catalog quirk id, when listed."""
+        current = self.registry.catalog
+        if current is None:
+            return None
+        for device in current.data.get("devices", []):
+            for quirk_dir in device.get("quirks") or []:
                 try:
-                    observation = observe_quirk(self.hass, candidate_id)
-                except QuirkPreflightError as error:
-                    observe_error = str(error) or observe_error
+                    if quirk_extension_id(quirk_dir) == extension_id:
+                        model = device.get("model")
+                        return model if isinstance(model, str) and model else None
+                except QuirkSourceError:
                     continue
-                # Content identity like blueprints: version label is the artifact SHA-256.
-                candidate = ReviewedQuirk(
-                    extension_id,
-                    digest,
-                    1,
-                    digest,
-                    digest,
-                    len(artifact),
-                    artifact,
-                    observation.target,
-                )
-                bound[candidate_id] = ReviewedQuirkBinding(self.quirks, candidate_id, candidate)
-                _LOGGER.debug("Bound reviewed quirk %s to device %s", extension_id, candidate_id)
+        return None
 
-        if not bound:
-            if any_compatible:
-                self.events.record("quirk_failure", error=observe_error)
-            elif dirs:
-                self.events.record("quirk_failure", error="incompatible_device")
-            return
-
-        self.reviewed_quirks = bound
+    async def async_ensure_quirk_binding(self, extension_id: str) -> ReviewedQuirkBinding:
+        """Download one catalog quirk.py and bind it for prepare/approve."""
+        await self.async_init_quirks()
+        if self.quirks is None:
+            raise QuirkPreflightError("quirk_unavailable")
+        existing = self.reviewed_quirks.get(extension_id)
+        if existing is not None:
+            return existing
+        quirk_dir = self.quirk_dir_for(extension_id)
+        if quirk_dir is None:
+            raise QuirkPreflightError("quirk_unavailable")
+        try:
+            bound_id, artifact, digest = await fetch_quirk_script(self.source, quirk_dir)
+            target = catalog_quirk_target(artifact)
+        except (QuirkSourceError, QuirkPreflightError) as error:
+            code = str(error) or "artifact_unavailable"
+            self.events.record("quirk_failure", error=code)
+            raise QuirkPreflightError(code) from error
+        if bound_id != extension_id:
+            raise QuirkPreflightError("quirk_unavailable")
+        candidate = ReviewedQuirk(
+            extension_id, digest, 1, digest, digest, len(artifact), artifact, target,
+        )
+        binding = ReviewedQuirkBinding(self.quirks, GLOBAL_DEVICE_ID, candidate)
+        self.attach_reviewed_quirk(binding, replace=True)
         self.events.record("quirk_bound")
-        # HA restart reloads Hub; settle staged install/update/remove without a Verify click.
         if await self.quirks.async_settle_after_restart():
             self.events.record("quirk_transition")
+        _LOGGER.debug("bound reviewed quirk %s on demand (model-global)", extension_id)
+        return binding
 
+    async def async_quirk_display_status(
+        self, extension_id: str, *, device_id: str | None = None, device_model: str | None = None,
+    ) -> dict | None:
+        """Status for UI from catalog + journal only — no artifact download."""
+        await self.async_init_quirks()
+        in_catalog = self.quirk_dir_for(extension_id) is not None
+        installed = self.quirks.installed_record(extension_id) if self.quirks is not None else None
+        if not in_catalog and installed is None:
+            return None
+        model = device_model or self.quirk_model_for(extension_id) or extension_id
+        return {
+            "extension_id": extension_id,
+            "available_version": None,
+            "installed_version": (
+                (installed.get("commit") or installed["version"]) if installed else None
+            ),
+            "legacy_installed": installed is not None and "commit" not in installed,
+            "update_available": False,
+            "state": "idle",
+            "operation_id": None,
+            "pending_action": None,
+            "device_id": device_id or GLOBAL_DEVICE_ID,
+            "device_model": model,
+        }
     async def async_view(self) -> tuple[DiscoveryView, int | None]:
         """Read HA locally and compute matching from one captured catalog revision."""
         current = self.registry.catalog
@@ -177,6 +205,19 @@ class Runtime:
             # Only safe aggregate values reach the ring and HA logger.
             self.events.record("match_counts", counts={**view.counts, **view.counts["reason_counts"]})
         return view, data["revision"] if data else None
+
+    async def async_supported_devices(self) -> list[dict]:
+        """List every resolved catalog device with optional in-home match overlay."""
+        current = self.registry.catalog
+        data = current.data if current else None
+        inventory = read_inventory(self.hass)
+        return await self.hass.async_add_executor_job(build_supported_devices, inventory, data)
+
+    async def async_catalog_device(self, catalog_device_id: str) -> dict | None:
+        """Return model-scoped extension bundles for Supported detail."""
+        current = self.registry.catalog
+        data = current.data if current else None
+        return catalog_device_detail(data, catalog_device_id)
 
     async def async_card_catalog(self, device_id: str | None) -> list[dict]:
         """Resolve card bindings from the trusted Extensions repository only."""
@@ -210,6 +251,14 @@ class Runtime:
                 if item["type"] == "dashboard_card" and item["state"] == "compatible"
             } if device else set()
             return [card for card in cards if card["id"] in ids]
+
+    async def async_cards_for_catalog_device(self, catalog_device_id: str) -> list[dict]:
+        """Trusted card records referenced by one catalog device (Supported installs)."""
+        detail = await self.async_catalog_device(catalog_device_id)
+        if detail is None:
+            return []
+        wanted = {item["id"] for item in detail["dashboard"]}
+        return [card for card in await self.async_card_catalog(None) if card["id"] in wanted]
 
     async def async_diagnostics(self) -> dict:
         """Export allowlisted data, excluding HA wrapper and registry identity."""

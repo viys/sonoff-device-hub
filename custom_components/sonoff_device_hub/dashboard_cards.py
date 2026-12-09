@@ -267,8 +267,8 @@ class DashboardCards:
                                        "state": "conflict", "candidate_digest": None, "candidate_tag": None})
                         continue
                 if item is not None or not installed_only:
-                    candidate = await self._live_candidate(card) if "source" in card else None
-                    result.append(self._describe(card, item, collection, candidate))
+                    # Catalog + local ownership only; tip bytes resolve on Install/Update.
+                    result.append(self._describe(card, item, collection))
             return result
 
     async def async_change(
@@ -314,10 +314,13 @@ class DashboardCards:
             raw = None
             if not remove:
                 candidate = await resolve_candidate(card)
+                # List no longer prefetches tips; omit sha256 to install the live tip now.
+                if digest is None:
+                    digest = candidate["sha256"]
                 status = self._describe(card, item, collection, candidate)
                 if active and digest == active["release"]["sha256"] and await self._file_exists(active):
                     return status
-                if status["state"] == "external" or status["candidate_digest"] != digest or digest is None:
+                if status["state"] == "external" or status["candidate_digest"] != digest:
                     raise CardError("card_ownership_conflict")
                 release = {
                     "tag": candidate["tag"], "sha256": candidate["sha256"],

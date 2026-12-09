@@ -1,6 +1,5 @@
 """Set up the read-only Device Hub panel and its entry-owned state."""
 
-import asyncio
 import logging
 
 from homeassistant.components import frontend
@@ -56,14 +55,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
     runtime.events.record("setup")
 
     async def _startup_refresh() -> None:
-        """Refresh catalog, then bind the quirk after ZHA has had time to start."""
+        """Refresh catalog and load the quirk journal; artifacts download on Install."""
         await runtime.registry.async_refresh()
-        await runtime.async_bind_reviewed_quirk()
-        if not runtime.reviewed_quirks:
-            # Gateway proxy often lags catalog refresh on cold boot.
-            await asyncio.sleep(15)
-            await runtime.async_bind_reviewed_quirk()
-
+        await runtime.async_init_quirks()
 
     hass.async_create_background_task(_startup_refresh(), "SONOFF Device Hub startup refresh")
     return True

@@ -19,12 +19,14 @@ from .blueprint_target import TargetError
 from .card_asset import CardError
 from .const import DOMAIN
 from .events import SAFE_ERRORS
+from .quirk_lifecycle import GLOBAL_DEVICE_ID, ReviewedQuirkBinding
 from .quirk_preflight import QuirkPreflightError
 from .runtime import API_VERSION, CAPABILITIES, Runtime, active_runtime
 
 DEFAULT_LIMIT = 50
 _CURSOR = probatio.All(str, probatio.Match(r"^[1-9][0-9]{0,8}\.[a-f0-9]{64}\Z"))
 _DEVICE = probatio.All(str, probatio.Match(r"^[a-zA-Z0-9_-]{1,64}\Z"))
+_CATALOG_DEVICE = probatio.All(str, probatio.Match(r"^[a-z0-9]+(?:-[a-z0-9]+)*\Z"))
 # Blueprint stem ids (remote_temperature_...) or quirk/publisher ids (sonoff.tp-wgzba).
 _EXTENSION = probatio.All(
     str, probatio.Length(max=129),
@@ -100,21 +102,28 @@ async def _handle(
         reply = runtime.registry.status()
     elif suffix == "refresh_catalog":
         reply = await runtime.registry.async_refresh(manual=True)
-        await runtime.async_bind_reviewed_quirk()
+        # Quirk artifacts download on Install/Update only; journal stays for display.
     elif suffix in {"list_dashboard_cards", "install_dashboard_card", "remove_dashboard_card"}:
         device_id = msg.get("device_id")
+        catalog_device_id = msg.get("catalog_device_id")
 
         async def resolve_card():
-            """Recheck the selected device and approved card before committing."""
-            if device_id is None and suffix == "install_dashboard_card":
-                return None
-            cards = await runtime.async_card_catalog(device_id)
+            """Resolve from device applicability, catalog model, or full trusted catalog."""
+            if catalog_device_id is not None:
+                cards = await runtime.async_cards_for_catalog_device(catalog_device_id)
+            else:
+                cards = await runtime.async_card_catalog(device_id)
             return next((item for item in cards if item["id"] == msg["card_id"]), None)
 
         try:
             if suffix == "list_dashboard_cards":
-                cards = await runtime.async_card_catalog(device_id)
-                items = await runtime.cards.async_list(cards, installed_only=device_id is None)
+                if catalog_device_id is not None:
+                    cards = await runtime.async_cards_for_catalog_device(catalog_device_id)
+                    installed_only = False
+                else:
+                    cards = await runtime.async_card_catalog(device_id)
+                    installed_only = device_id is None
+                items = await runtime.cards.async_list(cards, installed_only=installed_only)
                 # Suggest a config only when the selected device has one enabled climate entity.
                 climates = [
                     entry.entity_id for entry in er.async_entries_for_device(er.async_get(hass), device_id)
@@ -130,6 +139,15 @@ async def _handle(
             code = str(error) if isinstance(error, CardError) else "card_operation_failed"
             connection.send_error(message_id, code, "Dashboard card operation could not be completed")
             return
+    elif suffix == "list_supported_devices":
+        items = await runtime.async_supported_devices()
+        try:
+            reply = _page(runtime, items, msg, "supported", runtime.registry.status().get("revision"))
+        except CursorError:
+            connection.send_error(message_id, "stale_cursor", "Restart the list from the first page")
+            return
+    elif suffix == "get_catalog_device":
+        reply = await runtime.async_catalog_device(msg["catalog_device_id"])
     elif suffix.endswith("_quirk"):
         try:
             reply = await _quirk(runtime, connection.user.id, suffix, msg)
@@ -197,38 +215,62 @@ async def _blueprint(runtime: Runtime, connection: websocket_api.ActiveConnectio
 
 
 async def _quirk(runtime: Runtime, owner: str, suffix: str, msg: dict) -> dict:
-    """Use only the entry's reviewed artifact and selected target for admin actions."""
-    if not runtime.reviewed_quirks:
-        # Startup may race ZHA readiness or a brief GitHub timeout; retry on demand.
-        await runtime.async_bind_reviewed_quirk()
-    binding = runtime.binding_for(msg.get("device_id"))
-    if binding is None:
+    """Display from catalog+journal; download the reviewed artifact only for prepare."""
+    extension_id = msg.get("extension_id")
+    device_id = msg.get("device_id")
+    device_model = None
+    if extension_id is None and device_id is not None:
+        view, _ = await runtime.async_view()
+        device = next((item for item in view.devices if item["id"] == device_id), None)
+        matches = [
+            item["id"] for item in (device["applicable_extensions"] if device else [])
+            if item["type"] == "zha_quirk" and item["state"] == "compatible"
+        ]
+        extension_id = matches[0] if matches else None
+        device_model = device.get("model") if device else None
+    if extension_id is None:
         if suffix == "get_quirk":
             return {"quirk": None}
         raise QuirkPreflightError("quirk_unavailable")
+
+    if suffix == "get_quirk":
+        binding = runtime.binding_for(extension_id=extension_id)
+        if binding is not None:
+            display = ReviewedQuirkBinding(
+                binding.lifecycle, device_id or binding.device_id, binding.candidate,
+            )
+            return {"quirk": await binding.lifecycle.async_auto_verify(owner, display)}
+        return {
+            "quirk": await runtime.async_quirk_display_status(
+                extension_id, device_id=device_id, device_model=device_model,
+            ),
+        }
+
+    binding = await runtime.async_ensure_quirk_binding(extension_id)
     lifecycle = binding.lifecycle
     candidate = binding.candidate
+    # Always operate on the model-global journal key; device_id is UI context only.
+    display = ReviewedQuirkBinding(lifecycle, device_id or binding.device_id, candidate)
     match suffix:
         case "prepare_quirk":
             action = msg["action"]
-            return await lifecycle.async_prepare(owner, binding.device_id, action, candidate.extension_id,
-                                                 candidate if action != "remove" else None)
+            return await lifecycle.async_prepare(
+                owner, GLOBAL_DEVICE_ID, action, candidate.extension_id,
+                candidate if action != "remove" else None,
+            )
         case "approve_quirk":
             await lifecycle.async_approve(owner, msg["plan_id"], binding=binding)
-            return {"quirk": lifecycle.describe(owner, binding)}
+            return {"quirk": lifecycle.describe(owner, display)}
         case "verify_quirk" | "rollback_quirk":
             operation_id = msg["operation_id"]
-            if lifecycle.describe(owner, binding)["operation_id"] != operation_id:
+            if lifecycle.describe(owner, display)["operation_id"] != operation_id:
                 raise QuirkPreflightError("invalid_operation")
             if suffix == "verify_quirk":
                 await lifecycle.async_verify(owner, operation_id)
             else:
                 await lifecycle.async_rollback(owner, operation_id)
-            return {"quirk": lifecycle.describe(owner, binding)}
-        case "get_quirk":
-            # Finish any leftover pre-finalize pending from older Hub builds.
-            return {"quirk": await lifecycle.async_auto_verify(owner, binding)}
-    return {"quirk": lifecycle.describe(owner, binding)}
+            return {"quirk": lifecycle.describe(owner, display)}
+    return {"quirk": lifecycle.describe(owner, display)}
 
 
 
@@ -237,19 +279,32 @@ def register_commands(hass: HomeAssistant) -> None:
     """Register each command once with strict schema and native admin checks."""
     page = {probatio.Optional("cursor"): _CURSOR, probatio.Optional("limit"): _limit}
     device = {probatio.Optional("device_id"): _DEVICE}
+    catalog_device = {probatio.Optional("catalog_device_id"): _CATALOG_DEVICE}
+    card_scope = {**device, **catalog_device}
     commands = {
         "get_status": {},
         "get_catalog_status": {},
-        "get_quirk": device,
-        "prepare_quirk": {"action": _QUIRK_ACTION, **device},
-        "approve_quirk": {"plan_id": _OPERATION, **device},
+        "get_quirk": {**device, probatio.Optional("extension_id"): _EXTENSION},
+        "prepare_quirk": {"action": _QUIRK_ACTION, **device, probatio.Optional("extension_id"): _EXTENSION},
+        "approve_quirk": {"plan_id": _OPERATION, **device, probatio.Optional("extension_id"): _EXTENSION},
         "verify_quirk": {"operation_id": _OPERATION, **device},
         "rollback_quirk": {"operation_id": _OPERATION, **device},
         "refresh_catalog": {},
-        "list_dashboard_cards": device,
-        "install_dashboard_card": {"device_id": _DEVICE, "card_id": _CARD, "sha256": _DIGEST},
-        "remove_dashboard_card": {"card_id": _CARD},
+        "list_dashboard_cards": card_scope,
+        "install_dashboard_card": {
+            "card_id": _CARD,
+            probatio.Optional("sha256"): _DIGEST,
+            probatio.Optional("device_id"): _DEVICE,
+            probatio.Optional("catalog_device_id"): _CATALOG_DEVICE,
+        },
+        "remove_dashboard_card": {
+            "card_id": _CARD,
+            probatio.Optional("device_id"): _DEVICE,
+            probatio.Optional("catalog_device_id"): _CATALOG_DEVICE,
+        },
         "list_devices": page,
+        "list_supported_devices": page,
+        "get_catalog_device": {"catalog_device_id": _CATALOG_DEVICE},
         "list_extensions": {**page, **device},
         "get_extension": {"extension_id": _EXTENSION, **device},
         "get_blueprint_lifecycle": {"extension_id": _EXTENSION},

@@ -318,3 +318,117 @@ def build_view(
          "excluded_count": excluded, "reason_counts": dict(reasons)},
         revision,
     )
+
+
+def _integrations_for_device(catalog_device: dict, cards: dict[str, dict]) -> list[str]:
+    """Union match-rule and dashboard-card integrations for one catalog identity."""
+    found: set[str] = set()
+    for rule in catalog_device.get("match_rules") or []:
+        found.add(rule["integration"])
+    for ref in catalog_device.get("dashboard") or []:
+        card = cards.get(card_id_from_ref(ref))
+        if card:
+            found.update(card.get("integrations") or ())
+    return sorted(found)
+
+
+def build_supported_devices(
+    inventory: tuple[list[LocalDevice], int],
+    catalog: dict | None,
+) -> list[dict]:
+    """Project every catalog device id; inventory only fills optional in-home matches."""
+    data = catalog or {}
+    catalog_devices, _, quirk_devices, rules = _index_catalog(data)
+    cards = {item["id"]: item for item in data.get("dashboard", [])}
+    source, _ = inventory
+    # Map catalog identity -> matched HA device ids (informational only).
+    matched: dict[str, list[str]] = defaultdict(list)
+    for device in source:
+        rule_key = f"{device.integration}:{device.manufacturer}"
+        model, _ = _match(device, rules.get(rule_key, []))
+        if model:
+            matched[model].append(device.id)
+        # Card-only MQTT matches (e.g. TRV-ZBL) still count as in-home for that identity.
+        for catalog_id, item in catalog_devices.items():
+            for ref in item.get("dashboard") or []:
+                card_id = card_id_from_ref(ref)
+                card = cards.get(card_id)
+                if not card or device.integration not in card.get("integrations", []):
+                    continue
+                field = "model_id" if device.integration == "mqtt" else "model"
+                if device.manufacturer == item["manufacturer"] and getattr(device, field) == item["model"]:
+                    if device.id not in matched[catalog_id]:
+                        matched[catalog_id].append(device.id)
+
+    rows = []
+    for device_id, item in sorted(catalog_devices.items(), key=lambda pair: pair[0]):
+        blueprint_count = len(item.get("blueprints") or [])
+        quirk_count = 0
+        for path in item.get("quirks") or []:
+            try:
+                quirk_extension_id(path)
+                quirk_count += 1
+            except QuirkSourceError:
+                continue
+        card_count = len(item.get("dashboard") or [])
+        home_ids = matched.get(device_id, [])
+        rows.append({
+            "id": device_id,
+            "manufacturer": item["manufacturer"],
+            "model": item["model"],
+            "integrations": _integrations_for_device(item, cards),
+            "blueprint_count": blueprint_count,
+            "quirk_count": quirk_count,
+            "card_count": card_count,
+            "extension_count": blueprint_count + quirk_count + card_count,
+            "matched_count": len(home_ids),
+            "matched_device_ids": home_ids,
+        })
+    return rows
+
+
+def catalog_device_detail(catalog: dict | None, catalog_device_id: str) -> dict | None:
+    """Return model-scoped blueprints, quirks, and integration-labeled cards."""
+    data = catalog or {}
+    catalog_devices, _, _, _ = _index_catalog(data)
+    item = catalog_devices.get(catalog_device_id)
+    if item is None:
+        return None
+    cards = {entry["id"]: entry for entry in data.get("dashboard", [])}
+    blueprints = []
+    for relative in item.get("blueprints") or []:
+        identity = blueprint_id(relative)
+        blueprints.append({
+            "id": identity,
+            "name": humanize_blueprint(relative, [item["model"]]),
+            "source_path": relative,
+            "test_only": False,
+        })
+    quirks = []
+    for path in item.get("quirks") or []:
+        try:
+            quirks.append({"id": quirk_extension_id(path), "quirk_path": path})
+        except QuirkSourceError:
+            continue
+    dashboard = []
+    for ref in item.get("dashboard") or []:
+        card_id = card_id_from_ref(ref)
+        card = cards.get(card_id)
+        if card is None:
+            continue
+        dashboard.append({
+            "id": card["id"],
+            "title": card.get("title", card["id"]),
+            "integrations": list(card.get("integrations") or ()),
+            "repository": card.get("repository"),
+            "source": "github_release" if "repository" in card else "extensions",
+        })
+    return {
+        "id": catalog_device_id,
+        "manufacturer": item["manufacturer"],
+        "model": item["model"],
+        "integrations": _integrations_for_device(item, cards),
+        "blueprints": blueprints,
+        "quirks": quirks,
+        "dashboard": dashboard,
+    }

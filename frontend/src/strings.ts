@@ -1,9 +1,11 @@
 /** English C1 UI labels. */
 
 const en = {
-  devices: "My Devices", blueprints: "Blueprints", title: "SONOFF Device Hub",
-  backToDevices: "My Devices",
-  deviceSummary: "devices",
+  devices: "My Devices", supported: "Supported", blueprints: "Blueprints", title: "SONOFF Device Hub",
+  backToDevices: "My Devices", backToSupported: "Supported",
+  deviceSummary: "devices", supportedSummary: "models",
+  inHome: "In home",
+  noSupported: "No catalog models available.",
   updatesSummary: "updates available",
   quirks: "ZHA Quirks", quirkInstall: "Install", quirkUpdate: "Update", quirkRemove: "Uninstall",
   quirkRecovery: "An interrupted Quirk change could not finish. Retry Install or Uninstall.",

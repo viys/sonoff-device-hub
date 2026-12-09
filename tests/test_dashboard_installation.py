@@ -63,10 +63,13 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
             CARD["id"], self.resolve, digest=FIRST["sha256"],
         ) for _ in range(2)))
         first_resource, = self.collection.async_items()
+        list_fetches = self.resolve_live.await_count
         first_cards = await self.cards.async_list([CARD])
         self.assertEqual(first_cards, await self.cards.async_list([CARD]))
-        self.assertGreaterEqual(self.resolve_live.await_count, 2)
+        # Listing uses catalog + journal only; tip download stays on Install/Update.
+        self.assertEqual(self.resolve_live.await_count, list_fetches)
         self.assertEqual(first_cards[0]["installed_tag"], "v1")
+        self.assertIsNone(first_cards[0]["candidate_digest"])
         self.resolve_live.return_value = _candidate(NEXT, "v2")
         await self.cards.async_change(CARD["id"], self.resolve, digest=SECOND["sha256"])
         updated, = self.collection.async_items()
@@ -153,12 +156,20 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         """Catalog blocklists mark an installed digest without removing the resource."""
         await self.cards.async_change(CARD["id"], self.resolve, digest=FIRST["sha256"])
         blocked = {**CARD, "blocked_sha256": [FIRST["sha256"]]}
-        self.resolve_live.return_value = _candidate(RAW, "v1")
         item, = await self.cards.async_list([blocked], installed_only=True)
         self.assertTrue(item["withdrawn"])
         self.assertIsNone(item["candidate_digest"])
         await self.cards.async_change(CARD["id"], AsyncMock(return_value=None), remove=True)
         self.assertEqual(self.collection.async_items(), [])
+
+    async def test_install_without_prefetch_digest(self):
+        """Install resolves the live tip when the list did not prefetch sha256."""
+        status = await self.cards.async_change(CARD["id"], self.resolve, digest=None)
+        self.assertEqual(status["installed_tag"], "v1")
+        self.assertEqual(status["state"], "installed")
+        listed, = await self.cards.async_list([CARD])
+        self.assertIsNone(listed["candidate_digest"])
+        self.assertEqual(listed["installed_tag"], "v1")
 
 
 class DashboardSourceTests(unittest.IsolatedAsyncioTestCase):

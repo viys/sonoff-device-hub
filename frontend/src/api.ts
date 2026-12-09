@@ -41,7 +41,8 @@ export type QuirkAction = "install" | "update" | "remove";
 export interface QuirkStatus {
   extension_id: string;
   installed_version: string | null;
-  available_version: string;
+  /** Null until the user Install/Update fetches the reviewed artifact. */
+  available_version: string | null;
   legacy_installed: boolean;
   update_available: boolean;
   device_id: string;
@@ -75,6 +76,33 @@ export interface Device {
   reasons: string[];
   compatible_count: number;
   update_available?: boolean;
+}
+export interface SupportedDevice {
+  id: string;
+  manufacturer: string;
+  model: string;
+  integrations: Array<"zha" | "mqtt">;
+  blueprint_count: number;
+  quirk_count: number;
+  card_count: number;
+  extension_count: number;
+  matched_count: number;
+  matched_device_ids: string[];
+}
+export interface CatalogDeviceDetail {
+  id: string;
+  manufacturer: string;
+  model: string;
+  integrations: Array<"zha" | "mqtt">;
+  blueprints: Array<{ id: string; name: string; source_path: string; test_only: boolean }>;
+  quirks: Array<{ id: string; quirk_path: string }>;
+  dashboard: Array<{
+    id: string;
+    title: string;
+    integrations: Array<"zha" | "mqtt">;
+    repository: string | null | undefined;
+    source: "extensions" | "github_release";
+  }>;
 }
 export interface Blueprint {
   id: string;
@@ -147,7 +175,8 @@ export function isQuirkStatus(value: unknown): value is { quirk: QuirkStatus | n
   // Version identity is a git commit (40) or quirk content SHA-256 (64).
   const version = /^[a-f0-9]{40}([a-f0-9]{24})?$/;
   return item === null || (record(item) && typeof item.extension_id === "string" &&
-    typeof item.available_version === "string" && version.test(item.available_version) &&
+    (item.available_version === null || (typeof item.available_version === "string" &&
+      version.test(item.available_version))) &&
     typeof item.legacy_installed === "boolean" && typeof item.update_available === "boolean" &&
     typeof item.device_id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(item.device_id) &&
     typeof item.device_model === "string" && item.device_model.length > 0 &&
@@ -185,6 +214,33 @@ export function isDevice(value: unknown): value is Device {
     strings(value.reasons) && Number.isSafeInteger(value.compatible_count) &&
     Number(value.compatible_count) >= 0 &&
     (value.update_available === undefined || typeof value.update_available === "boolean");
+}
+
+/** Validate catalog Supported rows. */
+export function isSupportedDevice(value: unknown): value is SupportedDevice {
+  return record(value) && typeof value.id === "string" && typeof value.manufacturer === "string" &&
+    typeof value.model === "string" && Array.isArray(value.integrations) &&
+    value.integrations.every((item) => item === "zha" || item === "mqtt") &&
+    ["blueprint_count", "quirk_count", "card_count", "extension_count", "matched_count"].every(
+      (key) => Number.isSafeInteger(value[key]) && Number(value[key]) >= 0,
+    ) && strings(value.matched_device_ids);
+}
+
+/** Validate Supported catalog detail payload. */
+export function isCatalogDeviceDetail(value: unknown): value is CatalogDeviceDetail {
+  return record(value) && typeof value.id === "string" && typeof value.manufacturer === "string" &&
+    typeof value.model === "string" && Array.isArray(value.integrations) &&
+    value.integrations.every((item) => item === "zha" || item === "mqtt") &&
+    Array.isArray(value.blueprints) && value.blueprints.every((item) => record(item) &&
+      typeof item.id === "string" && typeof item.name === "string" &&
+      typeof item.source_path === "string" && typeof item.test_only === "boolean") &&
+    Array.isArray(value.quirks) && value.quirks.every((item) => record(item) &&
+      typeof item.id === "string" && typeof item.quirk_path === "string") &&
+    Array.isArray(value.dashboard) && value.dashboard.every((item) => record(item) &&
+      typeof item.id === "string" && typeof item.title === "string" &&
+      Array.isArray(item.integrations) &&
+      item.integrations.every((integration) => integration === "zha" || integration === "mqtt") &&
+      (item.source === "extensions" || item.source === "github_release"));
 }
 
 /** Validate blueprint summaries, including the source shown as inert text. */
@@ -249,7 +305,7 @@ export async function call<T>(
 
 /** Get the complete cursor-bound list or restart once on concurrent edits. */
 export async function list<T>(
-  hass: HomeAssistant, command: "list_devices" | "list_extensions",
+  hass: HomeAssistant, command: "list_devices" | "list_extensions" | "list_supported_devices",
   isItem: (value: unknown) => value is T, filter: Record<string, unknown> = {},
 ): Promise<T[]> {
   for (let attempt = 0; attempt < 2; attempt += 1) {

@@ -19,7 +19,10 @@ from .const import DOMAIN
 from .quirk_config import ensure_zha_custom_quirks_path
 from .quirk_file import QuirkFile
 from .quirk_ha import QuirkObservation, require_no_conflict
-from .quirk_preflight import MAX_QUIRK_BYTES, QuirkPreflightError, QuirkTarget, check_zha_versions, verify_reviewed_quirk
+from .quirk_preflight import (
+    MAX_QUIRK_BYTES, QuirkPreflightError, QuirkTarget, check_zha_versions,
+    configured_directory, verify_reviewed_quirk,
+)
 from .registry_schema import GIT_COMMIT, MAX_SEQUENCE, quirk_update_available
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -28,6 +31,9 @@ _TOKEN = re.compile(r"[0-9a-f]{32}")
 _ACTIONS = {"install", "update", "remove"}
 _PLAN_LIFETIME = 300
 _MAX_RECORDS = 16
+# Model-global installs are not bound to a live HA device id.
+GLOBAL_DEVICE_ID = "catalog"
+_GLOBAL_FINGERPRINT = sha256(b"sonoff-device-hub:catalog-quirk").hexdigest()
 
 
 @dataclass(frozen=True)
@@ -198,20 +204,20 @@ class QuirkLifecycle:
             "state": "recovery_required" if pending["state"] in ("applying", "rolling_back") else pending["state"],
         }
 
+    def installed_record(self, extension_id: str) -> dict | None:
+        """Return the journal install row for one extension id, if any."""
+        return self._current()["installed"].get(extension_id)
+
     def describe(self, owner: str, binding: ReviewedQuirkBinding) -> dict:
         """Describe the selected artifact without exposing paths, code or another owner's token."""
         current = self._current()
         pending = current["pending"]
         candidate = binding.candidate
+        # Ownership is per extension id (model-global); device_id is display context only.
         installed = current["installed"].get(candidate.extension_id)
         state, operation_id = "idle", None
-        if installed is not None and installed["device_id"] != binding.device_id:
-            state, installed = "busy", None
         if pending is not None:
-            record = pending["before"] or pending["after"]
-            if (pending["extension_id"], pending["owner"], record["device_id"]) == (
-                candidate.extension_id, owner, binding.device_id,
-            ):
+            if pending["extension_id"] == candidate.extension_id and pending["owner"] == owner:
                 state = "recovery_required" if pending["state"] in ("applying", "rolling_back") else pending["state"]
                 operation_id = pending["id"]
             else:
@@ -236,10 +242,34 @@ class QuirkLifecycle:
             "device_id": binding.device_id, "device_model": candidate.target.model,
         }
 
+    async def _async_quirks_observation(
+        self, device_id: str, candidate: ReviewedQuirk | None,
+    ) -> QuirkObservation:
+        """Live observe a device, or use the configured quirks directory for catalog installs."""
+        if device_id == GLOBAL_DEVICE_ID:
+            try:
+                ensured = await self.hass.async_add_executor_job(ensure_zha_custom_quirks_path, self.hass)
+            except QuirkPreflightError:
+                raise
+            if ensured.restart_required:
+                raise QuirkPreflightError("quirks_restart_required")
+            directory = await self.hass.async_add_executor_job(configured_directory, ensured.path)
+            target = candidate.target if candidate is not None else QuirkTarget("", "", frozenset(), ())
+            return QuirkObservation(target, str(directory), None, None)
+        try:
+            return self._observe(device_id)
+        except QuirkPreflightError as error:
+            if str(error) != "quirks_not_configured":
+                raise
+            ensured = await self.hass.async_add_executor_job(ensure_zha_custom_quirks_path, self.hass)
+            if ensured.restart_required:
+                raise QuirkPreflightError("quirks_restart_required") from None
+            return self._observe(device_id)
+
     async def async_prepare(
         self, owner: str, device_id: str, action: str, extension_id: str, candidate: ReviewedQuirk | None,
     ) -> dict:
-        """Capture an explicit operation and check the paired-device evidence."""
+        """Capture an explicit operation for a model-global or device-scoped quirk."""
         if action not in _ACTIONS or (candidate is None) != (action == "remove") or (
             candidate is not None and candidate.extension_id != extension_id
         ):
@@ -248,15 +278,7 @@ class QuirkLifecycle:
             state = self._current()
             if state["pending"] is not None:
                 raise QuirkPreflightError("operation_pending")
-            try:
-                observation = self._observe(device_id)
-            except QuirkPreflightError as error:
-                if str(error) != "quirks_not_configured":
-                    raise
-                ensured = await self.hass.async_add_executor_job(ensure_zha_custom_quirks_path, self.hass)
-                if ensured.restart_required:
-                    raise QuirkPreflightError("quirks_restart_required") from None
-                observation = self._observe(device_id)
+            observation = await self._async_quirks_observation(device_id, candidate)
             plan = _Plan(owner, device_id, action, extension_id, observation, candidate, monotonic() + _PLAN_LIFETIME)
             before, after = await self.hass.async_add_executor_job(self._check_plan, plan, state["installed"])
             self._plans = {key: item for key, item in self._plans.items() if item.expires > monotonic()}
@@ -273,13 +295,18 @@ class QuirkLifecycle:
         """Validate exact ownership, approved bytes, target and the existing registry."""
         before = installed.get(plan.extension_id)
         old = None
+        global_install = plan.device_id == GLOBAL_DEVICE_ID
         if plan.action == "install" and len(installed) >= _MAX_RECORDS:
             raise QuirkPreflightError("too_many_installations")
         if (plan.action == "install") != (before is None):
             raise QuirkPreflightError("ownership_conflict")
         if before is not None:
-            if (before["device_id"] != plan.device_id or before["directory"] != plan.observation.directory
-                    or before["fingerprint"] != _fingerprint(plan.observation.target)):
+            if before["directory"] != plan.observation.directory:
+                raise QuirkPreflightError("target_changed")
+            if not global_install and (
+                before["device_id"] != plan.device_id
+                or before["fingerprint"] != _fingerprint(plan.observation.target)
+            ):
                 raise QuirkPreflightError("target_changed")
             old = QuirkFile(Path(before["directory"]), plan.extension_id, before["digest"])
             if old.read() is None:
@@ -300,17 +327,22 @@ class QuirkLifecycle:
             if not quirk_update_available(before["publication_sequence"], before["digest"],
                                           candidate.publication_sequence, candidate.artifact_digest):
                 raise QuirkPreflightError("no_update")
-        candidate.target.verify(plan.observation.target)
+        if not global_install:
+            candidate.target.verify(plan.observation.target)
         verify_reviewed_quirk(candidate.artifact, size=candidate.size, artifact_digest=candidate.artifact_digest,
                               reviewed_digest=candidate.reviewed_digest, target=candidate.target)
         file = QuirkFile(Path(plan.observation.directory), plan.extension_id, candidate.artifact_digest)
         if file.read() is not None:
             raise QuirkPreflightError("ownership_conflict")
+        fingerprint = (
+            _GLOBAL_FINGERPRINT if global_install else _fingerprint(plan.observation.target)
+        )
         return before, {
-            "device_id": plan.device_id, "directory": plan.observation.directory, "commit": candidate.commit,
+            "device_id": GLOBAL_DEVICE_ID if global_install else plan.device_id,
+            "directory": plan.observation.directory, "commit": candidate.commit,
             "publication_sequence": candidate.publication_sequence,
             "digest": candidate.artifact_digest, "bytes": b64encode(candidate.artifact).decode("ascii"),
-            "fingerprint": _fingerprint(plan.observation.target),
+            "fingerprint": fingerprint,
         }
 
     async def async_approve(self, owner: str, plan_id: str, *, binding: ReviewedQuirkBinding | None = None) -> dict:
@@ -334,7 +366,7 @@ class QuirkLifecycle:
             state = self._current()
             if state["pending"] is not None:
                 raise QuirkPreflightError("operation_pending")
-            if self._observe(plan.device_id) != plan.observation:
+            if plan.device_id != GLOBAL_DEVICE_ID and self._observe(plan.device_id) != plan.observation:
                 raise QuirkPreflightError("target_changed")
             before, after = await self.hass.async_add_executor_job(self._check_plan, plan, state["installed"])
             pending = {"id": plan_id, "owner": owner, "extension_id": plan.extension_id, "action": plan.action,

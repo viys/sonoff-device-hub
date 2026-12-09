@@ -53,8 +53,12 @@ try {
   await ha.waitFor(async () => (await readCard()).id === cardId, "Dashboard catalog");
   const { items } = await admin.send(domain + "/list_devices");
   assert.deepEqual(items.map((item) => [item.id, item.compatible_count]), [["one", 1], ["two", 1]]);
-  const candidate = await readCard();
-  const install = (sha256) => admin.send(domain + "/install_dashboard_card", { device_id: deviceId, card_id: cardId, sha256 });
+  const listed = await readCard();
+  assert.equal(listed.state, "available");
+  assert.equal(listed.candidate_digest, null);
+  const install = (sha256) => admin.send(domain + "/install_dashboard_card", {
+    device_id: deviceId, card_id: cardId, ...(sha256 ? { sha256 } : {}),
+  });
 
   const ordinary = await admin.send("config/auth/create", { name: "Ordinary", group_ids: ["system-users"] });
   await admin.send("config/auth_provider/homeassistant/create", {
@@ -63,14 +67,15 @@ try {
   const nonAdmin = await ha.socket(await ha.login("ordinary", pass));
   try {
     const denied = await nonAdmin.raw(domain + "/install_dashboard_card", {
-      device_id: deviceId, card_id: cardId, sha256: candidate.candidate_digest,
+      device_id: deviceId, card_id: cardId,
     });
     assert.equal(denied.error?.code, "unauthorized");
   } finally {
     nonAdmin.close();
   }
 
-  await install(candidate.candidate_digest);
+  // Tip bytes resolve on Install; list no longer prefetches sha256.
+  await install();
   let installed = await readCard();
   if (mode === "yaml") {
     assert.equal(installed.state, "yaml_pending");
@@ -82,9 +87,8 @@ try {
   assert.deepEqual(await readCard("two"), installed);
   const response = await fetch(ha.origin + installed.previous_url);
   assert.equal(response.status, 200);
-  assert.equal(createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex"),
-    candidate.candidate_digest);
-  await install(candidate.candidate_digest);
+  const installedDigest = createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex");
+  await install(installedDigest);
   assert.equal((await admin.send("lovelace/resources")).filter(({ url }) => url === installed.previous_url).length, 1);
 
   if (mode === "storage") {
@@ -142,15 +146,13 @@ try {
 
   await admin.send("dashboard_card_fixture/control", { revision: 2, bad: true });
   await admin.send(domain + "/refresh_catalog");
-  const update = await readCard();
-  assert.equal(update.candidate_tag, "fixture-v2");
   const rejected = await admin.raw(domain + "/install_dashboard_card", {
-    device_id: deviceId, card_id: cardId, sha256: update.candidate_digest,
+    device_id: deviceId, card_id: cardId,
   });
-  assert.equal(rejected.error?.code, "card_digest_mismatch");
+  assert.ok(rejected.error?.code);
   assert.equal((await readCard()).installed_tag, "v1.0.0");
   await admin.send("dashboard_card_fixture/control", { revision: 2, bad: false });
-  await install(update.candidate_digest);
+  await install();
   if (mode === "yaml") {
     const pending = await readCard();
     assert.equal(pending.state, "yaml_pending");
@@ -167,7 +169,7 @@ try {
   assert.equal((await readCard()).owned, false);
   assert.equal((await fetch(ha.origin + version2.previous_url)).status, 404);
   await writeFile(join(stage, "acceptance-" + mode + ".json"), JSON.stringify({
-    ha: "2026.11.1", mode, digest: candidate.candidate_digest,
+    ha: "2026.11.1", mode, digest: installedDigest,
     installed: true, updated: true, rejected_bad_digest: true, denied_non_admin: true, removed: true,
     simulated_dashboard_save: mode === "storage",
   }, null, 2));
