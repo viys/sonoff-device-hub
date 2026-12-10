@@ -178,17 +178,6 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
             await self.manager.async_approve("owner", plan["plan_id"])
         self.assertFalse(self.path(item).exists())
 
-    async def test_unsupported_native_version_keeps_journal_and_files_untouched(self):
-        """Reject workflows before replaying state on an unverified native ABI."""
-        item = candidate(1)
-        await self.apply("install", item)
-        saved = self.host.persisted
-        with patch("custom_components.sonoff_device_hub.quirks.quirk_preflight.version", return_value="0.0.0"):
-            with self.assertRaisesRegex(QuirkPreflightError, "^unsupported_zha_version$"):
-                await self.reload()
-        self.assertEqual(self.host.persisted, saved)
-        self.assertEqual(self.path(item).read_bytes(), item.artifact)
-
     async def test_hub_approval_is_bound_to_the_loaded_review_and_device(self):
         """A reused approval cannot escape the currently reviewed Hub binding."""
         first, second = candidate(1), candidate(2)

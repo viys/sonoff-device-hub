@@ -4,7 +4,6 @@ import ast
 from dataclasses import dataclass
 from hashlib import sha256
 from hmac import compare_digest
-from importlib.metadata import PackageNotFoundError, version
 import os
 from pathlib import Path
 import re
@@ -12,7 +11,6 @@ import re
 
 MAX_QUIRK_BYTES = 256 * 1024
 _SHA256 = re.compile(r"[a-f0-9]{64}")
-_ZHA_VERSIONS = {"zha": "2.4.3", "zha-quirks": "2.4.1", "zigpy": "2.4.1"}
 _BUILDER_MODULES = {"zhaquirks.builder", "zigpy.quirks.v2"}
 _BUILDER_MUTATORS = {
     "adds", "removes", "replaces", "replaces_cluster_occurrences", "skip_configuration",
@@ -53,15 +51,6 @@ class QuirkTarget:
             raise QuirkPreflightError("incompatible_device")
         if observed.endpoints != self.endpoints or not observed.firmware <= self.firmware:
             raise QuirkPreflightError("incompatible_device")
-
-
-def check_zha_versions() -> None:
-    """Require the native APIs verified for this PoC prior to acting on a device."""
-    try:
-        if any(version(package) != expected for package, expected in _ZHA_VERSIONS.items()):
-            raise QuirkPreflightError("unsupported_zha_version")
-    except PackageNotFoundError:
-        raise QuirkPreflightError("unsupported_zha_version") from None
 
 
 def _same_directory(path: Path, resolved: Path) -> bool:

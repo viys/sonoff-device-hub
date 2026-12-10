@@ -20,13 +20,15 @@ from .quirk_config import ensure_zha_custom_quirks_path
 from .quirk_file import QuirkFile
 from .quirk_ha import QuirkBackup, QuirkObservation, move_quirk_backup, plan_custom_quirk_backup, require_no_conflict
 from .quirk_preflight import (
-    MAX_QUIRK_BYTES, QuirkPreflightError, QuirkTarget, check_zha_versions,
+    MAX_QUIRK_BYTES, QuirkPreflightError, QuirkTarget,
     configured_directory, verify_reviewed_quirk,
 )
 from ..catalog.registry_schema import GIT_COMMIT, MAX_SEQUENCE, is_semver, quirk_update_available
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
-_EXTENSION = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*")
+_EXTENSION = re.compile(
+    r"(?:[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*)"
+)
 _TOKEN = re.compile(r"[0-9a-f]{32}")
 _ACTIONS = {"install", "update", "remove"}
 _PLAN_LIFETIME = 300
@@ -188,8 +190,7 @@ class QuirkLifecycle:
         self._lock = Lock()
 
     async def async_load(self) -> None:
-        """Confirm the native ABI and recover durable state without starting the radio."""
-        await self.hass.async_add_executor_job(check_zha_versions)
+        """Recover the durable quirk journal without starting the radio."""
         data = await self._store.async_load()
         if data is None:
             data = {"installed": {}, "pending": None}

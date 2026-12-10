@@ -50,7 +50,7 @@ SAFE_ERRORS = frozenset({
     "digest_mismatch", "identity_mismatch", "invalid_source", "invalid_source_path",
     "zha_not_ready", "incompatible_device", "quirks_disabled", "quirks_not_configured",
     "quirks_restart_required", "quirks_config_unavailable",
-    "unsupported_zha_version", "compatibility_unknown",
+    "compatibility_unknown",
 })
 COUNTERS = (
     "eligible_count", "matched_count", "unknown_count", "excluded_count",

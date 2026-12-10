@@ -13,7 +13,9 @@ from .quirk_preflight import MAX_QUIRK_BYTES, QuirkPreflightError, quirk_directo
 from ..catalog.registry_schema import quirk_version_segment
 
 
-_IDENTITY = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*")
+_IDENTITY = re.compile(
+    r"(?:[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*)"
+)
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 
 

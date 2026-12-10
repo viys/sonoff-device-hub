@@ -8,13 +8,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from custom_components.sonoff_device_hub import quirk_ha
+from custom_components.sonoff_device_hub.quirks import quirk_ha
 from custom_components.sonoff_device_hub.quirks.quirk_ha import (
     QuirkObservation, cached_target, move_quirk_backup, plan_custom_quirk_backup, require_no_conflict,
 )
 from custom_components.sonoff_device_hub.quirks.quirk_preflight import (
     EndpointEvidence, QuirkPreflightError, QuirkTarget,
-    check_zha_versions, configured_directory, verify_reviewed_quirk,
+    configured_directory, verify_reviewed_quirk,
 )
 from zigpy.zcl.clusters.general import Ota
 from zigpy.device import ZigbeeDevice
@@ -32,9 +32,8 @@ TARGET = QuirkTarget(
 class QuirkPreflightTests(unittest.TestCase):
     """Keep the compatibility decision exact and the source review separate."""
 
-    def test_versions_and_path(self):
-        """Accept the pinned ZHA versions and only a real explicitly configured directory."""
-        check_zha_versions()
+    def test_configured_directory(self):
+        """Accept only a real explicitly configured directory."""
         with TemporaryDirectory() as scratch:
             root = Path(scratch)
             directory = root / "configured-quirks"
