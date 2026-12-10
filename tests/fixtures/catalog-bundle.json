@@ -1,0 +1,237 @@
+{
+  "blueprints": {
+    "door_window_link_tp_wgzba": {
+      "path": "automation/sonoff/door_window_link_tp_wgzba.yaml",
+      "version": "1.0.0"
+    },
+    "remote_source_link_snzb02dr2": {
+      "path": "automation/sonoff/remote_source_link_snzb02dr2.yaml",
+      "version": "1.0.0"
+    },
+    "remote_temperature_average_link_sonoff_thermostatic": {
+      "path": "automation/sonoff/remote_temperature_average_link_sonoff_thermostatic.yaml",
+      "version": "1.0.0"
+    },
+    "trv_target_temperature_link_tp_wgzba": {
+      "path": "automation/sonoff/trv_target_temperature_link_tp_wgzba.yaml",
+      "version": "1.0.0"
+    }
+  },
+  "dashboard": {
+    "tp-wgzba-schedule-card": {
+      "asset": "tp-wgzba-schedule-card.js",
+      "author": "SONOFF",
+      "id": "tp-wgzba-schedule-card",
+      "integrations": [
+        "zha"
+      ],
+      "title": "TP-WGZBA Weekly Schedule",
+      "version": "1.0.0"
+    },
+    "trv-schedule-card": {
+      "asset": "trv-schedule-card.js",
+      "author": "Ingo Fischer",
+      "id": "trv-schedule-card",
+      "integrations": [
+        "mqtt"
+      ],
+      "license": "MIT",
+      "release": {
+        "id": 430732844,
+        "tag": "v1.0.0",
+        "url": "https://github.com/ifi-smarthome/trv-schedule-card/releases/download/v1.0.0/trv-schedule-card.js"
+      },
+      "repository": "ifi-smarthome/trv-schedule-card",
+      "title": "TRV-ZBL Weekly Schedule",
+      "version": "1.0.0"
+    }
+  },
+  "devices": [
+    {
+      "blueprints": [
+        "automation/sonoff/remote_source_link_snzb02dr2.yaml"
+      ],
+      "id": "snzb-02dr2",
+      "manufacturer": "SONOFF",
+      "match_rules": [
+        {
+          "id": "zha-snzb-02dr2",
+          "integration": "zha",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model": "SNZB-02DR2"
+          }
+        },
+        {
+          "id": "mqtt-snzb-02dr2",
+          "integration": "mqtt",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model_id": "SNZB-02DR2"
+          }
+        }
+      ],
+      "model": "SNZB-02DR2",
+      "quirks": [
+        "sonoff/snzb02dr2"
+      ]
+    },
+    {
+      "blueprints": [],
+      "id": "snzb-02ul",
+      "manufacturer": "SONOFF",
+      "match_rules": [
+        {
+          "id": "zha-snzb-02ul",
+          "integration": "zha",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model": "SNZB-02UL"
+          }
+        },
+        {
+          "id": "mqtt-snzb-02ul",
+          "integration": "mqtt",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model_id": "SNZB-02UL"
+          }
+        }
+      ],
+      "model": "SNZB-02UL",
+      "quirks": [
+        "sonoff/snzb02ul"
+      ]
+    },
+    {
+      "blueprints": [
+        "automation/sonoff/door_window_link_tp_wgzba.yaml",
+        "automation/sonoff/trv_target_temperature_link_tp_wgzba.yaml",
+        "automation/sonoff/remote_temperature_average_link_sonoff_thermostatic.yaml"
+      ],
+      "dashboard": [
+        "local/tp-wgzba-schedule-card"
+      ],
+      "id": "tp-wgzba",
+      "manufacturer": "SONOFF",
+      "match_rules": [
+        {
+          "id": "zha-tp-wgzba",
+          "integration": "zha",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model": "TP-WGZBA"
+          }
+        },
+        {
+          "id": "mqtt-tp-wgzba",
+          "integration": "mqtt",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model_id": "TP-WGZBA"
+          }
+        }
+      ],
+      "model": "TP-WGZBA",
+      "quirks": [
+        "sonoff/tp_wgzba"
+      ]
+    },
+    {
+      "blueprints": [
+        "automation/sonoff/trv_target_temperature_link_tp_wgzba.yaml",
+        "automation/sonoff/remote_temperature_average_link_sonoff_thermostatic.yaml"
+      ],
+      "dashboard": [
+        "upstream/trv-schedule-card"
+      ],
+      "id": "trv-zbl",
+      "manufacturer": "SONOFF",
+      "match_rules": [
+        {
+          "id": "zha-trv-zbl",
+          "integration": "zha",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model": "TRV-ZBL"
+          }
+        }
+      ],
+      "model": "TRV-ZBL",
+      "quirks": [
+        "sonoff/trvzbl"
+      ]
+    },
+    {
+      "blueprints": [
+        "automation/sonoff/trv_target_temperature_link_tp_wgzba.yaml",
+        "automation/sonoff/remote_temperature_average_link_sonoff_thermostatic.yaml"
+      ],
+      "id": "trv-zbt",
+      "manufacturer": "SONOFF",
+      "match_rules": [
+        {
+          "id": "zha-trv-zbt",
+          "integration": "zha",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model": "TRV-ZBT"
+          }
+        }
+      ],
+      "model": "TRV-ZBT",
+      "quirks": [
+        "sonoff/trv_zbt"
+      ]
+    },
+    {
+      "blueprints": [
+        "automation/sonoff/trv_target_temperature_link_tp_wgzba.yaml",
+        "automation/sonoff/remote_temperature_average_link_sonoff_thermostatic.yaml"
+      ],
+      "id": "trvzb",
+      "manufacturer": "SONOFF",
+      "match_rules": [
+        {
+          "id": "zha-trvzb",
+          "integration": "zha",
+          "predicates": {
+            "manufacturer": "SONOFF",
+            "model": "TRVZB"
+          }
+        }
+      ],
+      "model": "TRVZB",
+      "quirks": []
+    }
+  ],
+  "quirks": {
+    "sonoff.snzb02dr2": {
+      "path": "sonoff/snzb02dr2",
+      "sha256": "1a4abaec45a3aca30ee8d80c74590d49fa0ab2fa1b947e5900e198bc82e8c0d7",
+      "version": "1.0.0"
+    },
+    "sonoff.snzb02ul": {
+      "path": "sonoff/snzb02ul",
+      "sha256": "04521326aa7c115f32a02ab5d64f8536c96ee90348fedd43a9218381db14db7f",
+      "version": "1.0.0"
+    },
+    "sonoff.tp-wgzba": {
+      "path": "sonoff/tp_wgzba",
+      "sha256": "b1023fb00aaab9cb5dde80e391b9e13ee2734934d692268c788ba91c79c4bfe6",
+      "version": "1.0.0"
+    },
+    "sonoff.trv-zbt": {
+      "path": "sonoff/trv_zbt",
+      "sha256": "0cb8400eba5d046e4b0bd1eadd9704afd9bda838a9e9b15914fa5f889c4bde6c",
+      "version": "1.0.0"
+    },
+    "sonoff.trvzbl": {
+      "path": "sonoff/trvzbl",
+      "sha256": "46c547d34277e50c510de6ef00b147493f59b989bf6009430ec40cbfa771bbab",
+      "version": "1.0.0"
+    }
+  },
+  "revision": 3,
+  "schema_version": 2
+}

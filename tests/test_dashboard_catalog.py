@@ -6,56 +6,19 @@ import unittest
 
 from custom_components.sonoff_device_hub.discovery import LocalDevice, build_view
 from custom_components.sonoff_device_hub.registry_schema import (
-    CatalogError, load_card_validator, load_device_validator, load_index_validator,
-    load_resolved_validator, validate_card, validate_card_history, validate_device,
-    validate_index, validate_resolved,
+    CatalogError, validate_card_history, validate_catalog_bundle,
 )
 
 
 class DashboardCatalogTests(unittest.TestCase):
-    """Exercise the slim index → device → card expansion used by Hub refresh."""
-
-    @classmethod
-    def setUpClass(cls):
-        root = Path(__file__).resolve().parents[2] / "sonoff-device-hub-extensions"
-        schema = (
-            Path(__file__).resolve().parents[1]
-            / "custom_components" / "sonoff_device_hub" / "registry-v1.schema.json"
-        )
-        cls.root = root
-        cls.index_validator = load_index_validator(schema)
-        cls.device_validator = load_device_validator(schema)
-        cls.card_validator = load_card_validator(schema)
-        cls.resolved_validator = load_resolved_validator(schema)
+    """Exercise the published card bindings consumed by Hub."""
 
     def _resolve(self) -> dict:
-        index = validate_index((self.root / "registry" / "index.json").read_bytes(), self.index_validator)
-        devices = [
-            validate_device((self.root / "devices" / f"{device_id}.json").read_bytes(), device_id, self.device_validator)
-            for device_id in index["devices"]
-        ]
-        refs: list[str] = []
-        seen: set[str] = set()
-        for device in devices:
-            for ref in device.get("dashboard", []):
-                if ref not in seen:
-                    seen.add(ref)
-                    refs.append(ref)
-        cards = []
-        for ref in refs:
-            kind, _, card_id = ref.partition("/")
-            path = (
-                self.root / "dashboard" / "upstream" / f"{card_id}.json"
-                if kind == "upstream"
-                else self.root / "dashboard" / "local" / card_id / "card.json"
-            )
-            cards.append(validate_card(path.read_bytes(), card_id, self.card_validator))
-        return validate_resolved(
-            {**index, "devices": devices, "dashboard": cards}, self.resolved_validator,
-        )
+        """Validate a frozen official Catalog snapshot."""
+        return validate_catalog_bundle((Path(__file__).parent / "fixtures/catalog-bundle.json").read_bytes())
 
     def test_extensions_catalog_resolves(self):
-        """Load the sibling Extensions tree with the shared Hub schema."""
+        """Load the published snapshot with the shared Hub schema."""
         self.data = self._resolve()
         self.assertGreaterEqual(self.data["revision"], 1)
         self.assertTrue(any(card["id"] == "trv-schedule-card" for card in self.data["dashboard"]))

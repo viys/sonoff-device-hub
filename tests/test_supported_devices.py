@@ -11,48 +11,19 @@ from homeassistant.core import HomeAssistant
 from custom_components.sonoff_device_hub.discovery import (
     LocalDevice, build_supported_devices, catalog_device_detail,
 )
-from custom_components.sonoff_device_hub.registry_schema import (
-    load_card_validator, load_device_validator, load_index_validator, load_resolved_validator,
-    validate_card, validate_device, validate_index, validate_resolved,
-)
+from custom_components.sonoff_device_hub.registry_schema import validate_catalog_bundle
 from custom_components.sonoff_device_hub.runtime import Runtime
 
 
 class SupportedDevicesTests(unittest.IsolatedAsyncioTestCase):
-    """Project index.json identities with optional in-home overlay."""
+    """Project published Catalog identities with optional in-home overlay."""
 
     @classmethod
     def setUpClass(cls):
-        root = Path(__file__).resolve().parents[2] / "sonoff-device-hub-extensions"
-        schema = (
-            Path(__file__).resolve().parents[1]
-            / "custom_components" / "sonoff_device_hub" / "registry-v1.schema.json"
-        )
-        index = validate_index((root / "registry" / "index.json").read_bytes(), load_index_validator(schema))
-        devices = [
-            validate_device((root / "devices" / f"{device_id}.json").read_bytes(), device_id, load_device_validator(schema))
-            for device_id in index["devices"]
-        ]
-        refs: list[str] = []
-        seen: set[str] = set()
-        for device in devices:
-            for ref in device.get("dashboard", []):
-                if ref not in seen:
-                    seen.add(ref)
-                    refs.append(ref)
-        cards = []
-        for ref in refs:
-            kind, _, card_id = ref.partition("/")
-            path = (
-                root / "dashboard" / "upstream" / f"{card_id}.json"
-                if kind == "upstream"
-                else root / "dashboard" / "local" / card_id / "card.json"
-            )
-            cards.append(validate_card(path.read_bytes(), card_id, load_card_validator(schema)))
-        cls.data = validate_resolved(
-            {**index, "devices": devices, "dashboard": cards}, load_resolved_validator(schema),
-        )
-        cls.index_ids = list(index["devices"])
+        """Load a frozen official snapshot for offline regression tests."""
+        fixture = Path(__file__).parent / "fixtures/catalog-bundle.json"
+        cls.data = validate_catalog_bundle(fixture.read_bytes())
+        cls.index_ids = [device["id"] for device in cls.data["devices"]]
 
     def test_lists_every_catalog_device_with_empty_inventory(self):
         """Supported rows exist even when HA has no matched hardware."""
@@ -86,7 +57,7 @@ class SupportedDevicesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card["integrations"], ["mqtt"])
 
     async def test_device_lists_aggregate_local_extension_updates(self):
-        """Mark compatible models using local data and ignore upstream Release cards."""
+        """Mark compatible models using installed versions and one published snapshot."""
         inventory = ([
             LocalDevice("sensor", "Sensor", "SONOFF", "SNZB-02DR2", None, "zha"),
             LocalDevice("contact-zha", "Contact", "SONOFF", "TP-WGZBA", None, "zha"),
@@ -114,9 +85,14 @@ class SupportedDevicesTests(unittest.IsolatedAsyncioTestCase):
             runtime.quirks.installed_record.side_effect = None
             runtime.quirks.installed_record.return_value = {"version": "1.0.0"}
             supported_from_cards = await runtime.async_supported_devices()
+            runtime.cards.async_list.return_value = [
+                {"id": "trv-schedule-card", "state": "installed", "update_available": True},
+            ]
+            upstream, _ = await runtime.async_view(include_updates=True)
+            self.assertTrue(next(row for row in upstream.devices if row["id"] == "valve")["update_available"])
 
         self.assertEqual({row["id"] for row in view.devices if row["update_available"]}, {"sensor", "contact-zha"})
         self.assertEqual({row["id"] for row in supported if row["update_available"]}, {"snzb-02dr2", "tp-wgzba"})
         self.assertTrue(next(row for row in supported_from_cards if row["id"] == "tp-wgzba")["update_available"])
         for call in runtime.cards.async_list.await_args_list:
-            self.assertEqual([card["id"] for card in call.args[0]], ["tp-wgzba-schedule-card"])
+            self.assertEqual([card["id"] for card in call.args[0]], ["tp-wgzba-schedule-card", "trv-schedule-card"])

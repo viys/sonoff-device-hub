@@ -35,9 +35,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
 
     integration = await async_get_integration(hass, DOMAIN)
     version = str(integration.version)
-    catalog_file = entry.options.get(CONF_CATALOG_FILE)
+    catalog_file = entry.options.get(CONF_CATALOG_FILE, "")
     # Preview data never retargets native HA blueprint ownership or artifact URLs.
-    source = ExtensionsSource.from_entry(entry if catalog_file is None else None)
+    source = ExtensionsSource.from_entry()
     runtime = Runtime(hass, version, source, catalog_file=catalog_file)
     await runtime.registry.async_load()
     await runtime.cards.async_load()

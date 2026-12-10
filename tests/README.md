@@ -1,6 +1,6 @@
 # Hub tests
 
-Run these commands from the Hub repository root. Keep the `sonoff-device-hub-extensions` checkout next to this repository for the Quirk identity tests.
+Run these commands from the Hub repository root. Catalog projection tests use the published bundle snapshot in `fixtures/`.
 
 | Coverage | Command |
 | --- | --- |
