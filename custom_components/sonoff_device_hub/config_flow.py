@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig
 
-from .const import (
+from .runtime.const import (
     CONF_CATALOG_FILE,
+    CONF_CATALOG_INSTALL,
+    CONF_CATALOG_LOCAL_DIGEST,
+    CONF_CATALOG_MODE,
+    CONF_CATALOG_URL,
     DOMAIN,
     NAME,
 )
-from .events import EventLog
-from .registry import Registry, read_local_catalog
-from .registry_schema import CatalogError, validate_catalog_bundle
+from .catalog.registry_schema import CatalogError
 
 
 class DeviceHubConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -30,18 +31,18 @@ class DeviceHubConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="already_configured")
         await self.async_set_unique_id(DOMAIN)
         if user_input is not None:
-            return self.async_create_entry(title=NAME, data={}, options={CONF_CATALOG_FILE: ""})
+            return self.async_create_entry(title=NAME, data={}, options={CONF_CATALOG_MODE: "official"})
         return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        """Expose the official Catalog and local preview options."""
+        """Expose the same settings as the Hub panel through HA options."""
         return DeviceHubOptionsFlow(config_entry)
 
 
 class DeviceHubOptionsFlow(OptionsFlow):
-    """Select Pages or a prevalidated local catalog."""
+    """Select one validated catalog source."""
 
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry = entry
@@ -49,44 +50,35 @@ class DeviceHubOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Validate the target before saving options and reloading the entry."""
         errors: dict[str, str] = {}
-        current = self._entry.options.get(CONF_CATALOG_FILE, "")
-        selected = "local" if current else "official"
+        registry = getattr(getattr(self._entry, "runtime_data", None), "registry", None)
+        selected = self._entry.options.get(CONF_CATALOG_MODE, "official")
+        url = self._entry.options.get(CONF_CATALOG_URL, "")
+        allowed = self._entry.options.get(CONF_CATALOG_INSTALL, False)
         if user_input is not None:
             selected = user_input["catalog_source"]
-            current = user_input.get(CONF_CATALOG_FILE, "").strip() if selected == "local" else ""
+            url = user_input.get(CONF_CATALOG_URL, "").strip()
+            allowed = user_input.get(CONF_CATALOG_INSTALL, False)
             try:
-                if selected == "local":
-                    def validate_file() -> None:
-                        """Validate the selected file without altering the active registry."""
-                        validate_catalog_bundle(read_local_catalog(self.hass, current))
-
-                    await self.hass.async_add_executor_job(validate_file)
-                else:
-                    runtime = getattr(self._entry, "runtime_data", None)
-                    active = runtime.registry if runtime else None
-                    if active is None or active.catalog_file != "" or active.catalog is None:
-                        target = Registry(
-                            self.hass, Path(self.hass.config.path(".storage", f"{DOMAIN}.catalog")),
-                            EventLog(), catalog_file="",
-                        )
-                        await target.async_load()
-                        if target.catalog is None:
-                            status = await target.async_refresh()
-                            if target.catalog is None:
-                                raise CatalogError(status["safe_error"] or "catalog_unavailable")
+                if registry is None:
+                    raise CatalogError("not_ready")
+                pasted = (user_input.get("catalog_json") or None) if selected == "local" else None
+                await registry.async_select(selected, url, pasted, allowed)
             except CatalogError as error:
                 errors["base"] = str(error)
             except (OSError, RuntimeError):
                 errors["base"] = "artifact_unavailable"
             else:
-                return self.async_create_entry(
-                    title="", data={**self._entry.options, CONF_CATALOG_FILE: current},
-                )
+                options = {key: value for key, value in self._entry.options.items()
+                           if key not in {CONF_CATALOG_FILE, CONF_CATALOG_LOCAL_DIGEST}}
+                options.update(registry.source_options())
+                return self.async_create_entry(title="", data=options)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({
-                vol.Required("catalog_source", default=selected): vol.In(["official", "local"]),
-                vol.Optional(CONF_CATALOG_FILE, default=current): cv.string,
+                vol.Required("catalog_source", default=selected): vol.In(["official", "custom", "local"]),
+                vol.Optional(CONF_CATALOG_URL, default=url): TextSelector(),
+                vol.Optional("catalog_json"): TextSelector(TextSelectorConfig(multiline=True)),
+                vol.Optional(CONF_CATALOG_INSTALL, default=allowed): bool,
             }),
             errors=errors,
         )

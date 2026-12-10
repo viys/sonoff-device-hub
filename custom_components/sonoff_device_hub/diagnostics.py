@@ -8,7 +8,7 @@ from homeassistant.components import http
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .runtime import API_VERSION, Runtime, active_runtime
+from .runtime.runtime import API_VERSION, Runtime, active_runtime
 
 
 async def async_get_config_entry_diagnostics(

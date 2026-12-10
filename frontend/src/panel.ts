@@ -10,7 +10,8 @@ import {
 } from "./api";
 import { labelsFor, type Label } from "./strings";
 
-type Page = "list" | "detail" | "cards" | "catalog";
+type Page = "list" | "detail" | "cards" | "catalog" | "source";
+type SourceMode = "official" | "custom" | "local";
 type Show = "loading" | "ready" | "reconnecting" | "error";
 
 class DeviceHubPanel extends LitElement {
@@ -29,7 +30,16 @@ class DeviceHubPanel extends LitElement {
     quirk: { state: true }, quirkPlan: { state: true }, quirkWorking: { state: true }, quirkError: { state: true },
     detailLoading: { state: true },
     cards: { state: true }, cardEntity: { state: true }, cardBusy: { state: true },
+    sourceMode: { state: true }, sourceUrl: { state: true }, sourceText: { state: true },
+    sourceInstall: { state: true }, sourceBusy: { state: true }, sourceSavedUrl: { state: true },
   };
+
+  declare private sourceMode: SourceMode;
+  declare private sourceUrl: string;
+  declare private sourceSavedUrl: string;
+  declare private sourceText: string;
+  declare private sourceInstall: boolean;
+  declare private sourceBusy: boolean;
 
   static styles = css`
     :host {
@@ -337,6 +347,9 @@ class DeviceHubPanel extends LitElement {
     this.blueprintStatuses = {};
     this.refreshing = false;
     this.menuOpen = false;
+    this.sourceMode = "official";
+    this.sourceUrl = this.sourceSavedUrl = this.sourceText = "";
+    this.sourceInstall = this.sourceBusy = false;
     this.blueprintBusy = false;
     this.installed = [];
     this.quirkWorking = false;
@@ -459,6 +472,10 @@ class DeviceHubPanel extends LitElement {
     try {
       const status = await call(this.hass, "refresh_catalog", isCatalog);
       if (sequence !== this.sequence) return;
+      if (status.safe_error === "local_catalog") {
+        this.announcement = "localCatalog";
+        return;
+      }
       this.announcement = status.outcome === "rate_limited" ? "rateLimit" :
         status.outcome === "error" ? "refreshError" : undefined;
       await this.load();
@@ -468,6 +485,85 @@ class DeviceHubPanel extends LitElement {
       if (marker === this.refreshMarker) this.refreshing = false;
     }
   };
+
+  /** Load the authenticated source settings as a dedicated panel page. */
+  private openCatalogSource = async () => {
+    this.menuOpen = false;
+    if (!this.hass || this.sourceBusy) return;
+    try {
+      const source = await this.hass.callWS<{ mode: SourceMode; url: string; allow_install: boolean }>({
+        type: "sonoff_device_hub/get_catalog_source",
+      });
+      this.sourceMode = source.mode;
+      this.sourceUrl = this.sourceSavedUrl = source.url;
+      this.sourceInstall = source.allow_install;
+      this.sourceText = "";
+      this.announcement = undefined;
+      this.page = "source";
+    } catch {
+      this.announcement = "sourceSaveError";
+    }
+  };
+
+  /** Save only after the backend validates and activates the selected source. */
+  private saveCatalogSource = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (!this.hass || this.sourceBusy) return;
+    this.sourceBusy = true;
+    try {
+      await this.hass.callWS({
+        type: "sonoff_device_hub/set_catalog_source", mode: this.sourceMode,
+        ...(this.sourceMode === "custom" ? { url: this.sourceUrl } : {}),
+        ...(this.sourceMode === "local" && this.sourceText ? { pasted: this.sourceText } : {}),
+        allow_install: this.sourceInstall,
+      });
+      this.announcement = undefined;
+      await this.load();
+    } catch {
+      this.announcement = "sourceSaveError";
+    } finally {
+      this.sourceBusy = false;
+    }
+  };
+
+  /** Render mutually exclusive source choices and only the active input. */
+  private renderCatalogSource() {
+    const t = this.text;
+    const sameSource = this.sourceMode === this.catalog?.source_mode && !this.sourceText
+      && (this.sourceMode !== "custom" || this.sourceUrl === this.sourceSavedUrl);
+    return html`
+      <form class="catalog-source" @submit=${this.saveCatalogSource}>
+        <fieldset ?disabled=${this.sourceBusy}>
+          <legend>${t.catalogSource}</legend>
+          ${(["official", "custom", "local"] as const).map((mode) => html`
+            <label><input type="radio" name="catalog-source" .value=${mode}
+              .checked=${this.sourceMode === mode} @change=${() => {
+                this.sourceMode = mode;
+                this.sourceInstall = false;
+              }}>${{ official: t.sourceOfficial, custom: t.sourceCustom, local: t.sourceLocal }[mode]}</label>
+          `)}
+        </fieldset>
+        ${this.sourceMode === "custom" ? html`<label>${t.sourceUrl}
+          <input type="url" required maxlength="2048" .value=${this.sourceUrl}
+            @input=${(e: Event) => { this.sourceUrl = (e.target as HTMLInputElement).value; this.sourceInstall = false; }}>
+        </label>` : null}
+        ${this.sourceMode === "local" ? html`<label>${t.sourceJson}
+          <textarea rows="8" maxlength="1048576" ?required=${this.catalog?.source_mode !== "local"}
+            .value=${this.sourceText} @input=${(e: Event) => {
+              this.sourceText = (e.target as HTMLTextAreaElement).value;
+              this.sourceInstall = false;
+            }}></textarea>
+        </label>` : null}
+        ${this.sourceMode !== "official" && sameSource ? html`<label>
+          <input type="checkbox" .checked=${this.sourceInstall}
+            @change=${(e: Event) => { this.sourceInstall = (e.target as HTMLInputElement).checked; }}>${t.sourceInstall}
+        </label>` : null}
+        <div class="actions">
+          <button type="submit" class="primary" ?disabled=${this.sourceBusy}>${t.sourceSave}</button>
+          <button type="button" ?disabled=${this.sourceBusy} @click=${() => this.backToList()}>${t.cancel}</button>
+        </div>
+      </form>`;
+  }
 
   /** Request only the Hub's authenticated diagnostics, with a local Blob download. */
   private download = async () => {
@@ -1119,6 +1215,7 @@ class DeviceHubPanel extends LitElement {
                 <div class="menu-panel" role="menu">
                   <button role="menuitem" type="button" ?disabled=${this.refreshing}
                     @click=${this.refresh}>${t.refresh}</button>
+                  <button role="menuitem" type="button" @click=${this.openCatalogSource}>${t.catalogSource}</button>
                   <button role="menuitem" type="button" @click=${this.download}>${t.download}</button>
                   <button role="menuitem" type="button" @click=${this.showInstalledCards}>${t.installedCards}</button>
                 </div>
@@ -1129,10 +1226,11 @@ class DeviceHubPanel extends LitElement {
         <div role="status" class="notice">
           ${this.show !== "ready" ? t[this.show] :
             this.refreshing ? t.refreshing : this.announcement ? t[this.announcement] : ""}
+          ${this.announcement === "localCatalog" ? html`<button class="link" @click=${this.openCatalogSource}>${t.updateLocalCatalog}</button>` : null}
         </div>
         ${this.show === "error" ? html`<button @click=${this.load}>${t.retry}</button>` : null}
         ${this.show === "ready" && catalog ? html`
-          ${this.page === "cards" ? html`
+          ${this.page === "source" ? this.renderCatalogSource() : this.page === "cards" ? html`
             <button class="link" @click=${() => this.backToList()}>← ${t.backToDevices}</button>
             ${this.renderDashboardCards() ?? html`<p>${t.noCards}</p>`}
           ` : this.page === "detail" ? this.renderDetail()

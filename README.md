@@ -20,17 +20,32 @@ Hub reads the device catalog and extension files from the [SONOFF Device Hub Ext
 
 See [AGENTS.md](AGENTS.md) for contributor conventions and the [test guide](tests/README.md) for test commands.
 
+### Package a local build
+
+From the Hub repository root:
+
+```sh
+python tools/package/package_local.py
+```
+
+The command builds the panel, then writes `dist/<version>/sonoff_device_hub.zip` using the version in `manifest.json`. `dist/` and the generated panel files are ignored by Git. The first run installs frontend dependencies when `frontend/node_modules` is missing.
+
+### Release package
+
+Set `version` in `custom_components/sonoff_device_hub/manifest.json` to `X.Y.Z`, then push the tag `vX.Y.Z`. The package workflow builds the panel and attaches `sonoff_device_hub.zip` to that GitHub release. Pull requests and `master` upload the same zip as an Actions artifact.
+
 ### Preview a local catalog
 
 Generate `catalog.json` in an Extensions checkout with
-`python scripts/generate_catalog.py --output build/catalog.json`. Copy the
-result into `sonoff_device_hub/catalogs/` under the Home Assistant configuration
-directory. In the Device Hub integration options, select **local** and enter
-`catalog.json`. Use **Refresh catalog** to reload subsequent builds. Select
-**official** to return to the published catalog.
+`python tools/catalog/generate_catalog.py --repository OWNER/REPO --ref master --output build/catalog.json`.
+In Hub, open **⋮ → Catalog source** and select **Paste JSON** to save the
+generated content, or **Custom URL** to follow a public HTTPS catalog. Select
+**Official** to return to the published catalog. A pasted catalog is updated by
+pasting a new copy. The refresh command updates the selected remote source.
 
-Local preview shows device matches and available updates. Catalog-based
-installation and updates are available from the official catalog.
+Development sources preview device matches and updates. After selecting a source,
+open its settings again to enable installation from that source. When you change
+the URL or paste new content, installation approval resets.
 
 ## License
 

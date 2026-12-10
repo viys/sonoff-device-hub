@@ -3,6 +3,7 @@
 ## Repository
 
 - Hub is the Home Assistant integration for discovering SONOFF devices and managing compatible Blueprints and ZHA Quirks. Keep device-specific content and catalog data in [Extensions](https://github.com/viys/sonoff-device-hub-extensions). Hub owns the client and shared catalog schema.
+- Neither this repository nor Extensions has been moved or officially released. Do not keep compatibility with earlier catalog protocols, file layouts, cache shapes, or unpublished Pages snapshots, including drafts of this protocol. The catalog `schema_version` is 1. Hub reads one catalog URL, and the first published revision is 1.
 - Verify behavior against the active branch, source, and tests. Keep the README focused on installation, usage, and commands that work with the current checkout.
 
 ## Changes

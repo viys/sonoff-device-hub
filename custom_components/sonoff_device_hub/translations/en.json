@@ -6,14 +6,16 @@
     "step": {
       "user": {
         "title": "SONOFF Device Hub",
-        "description": "Set up Device Hub using the official catalog. You can select a local preview later in the integration options."
+        "description": "Set up Device Hub using the official catalog. You can select another source in the Hub panel."
       }
     }
   },
   "options": {
     "error": {
-      "invalid_source_path": "Enter just the JSON filename, such as catalog.json.",
-      "artifact_unavailable": "The file is unreadable or is outside the catalog folder.",
+      "invalid_source_path": "Enter a public HTTPS catalog URL.",
+      "artifact_unavailable": "The catalog could not be stored or loaded.",
+      "not_ready": "Device Hub is not ready.",
+      "missing_cache": "Paste the catalog JSON to continue.",
       "invalid_schema": "The catalog failed validation.",
       "invalid_json": "The catalog is not valid JSON.",
       "duplicate_key": "The catalog contains duplicate keys.",
@@ -27,10 +29,12 @@
     "step": {
       "init": {
         "title": "Catalog source",
-        "description": "For local preview, put the generated JSON in sonoff_device_hub/catalogs under your Home Assistant config directory and enter its filename.",
+        "description": "Choose a catalog source. Use a URL for a remote catalog, or paste JSON for a saved local catalog.",
         "data": {
           "catalog_source": "Source",
-          "catalog_file": "Local catalog filename"
+          "catalog_url": "Catalog URL",
+          "catalog_json": "Catalog JSON",
+          "catalog_install": "Allow installation from this source"
         }
       }
     }

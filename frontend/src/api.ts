@@ -60,7 +60,6 @@ export interface QuirkPlan {
   plan_id: string;
   action: QuirkAction;
   version: string;
-  sha256: string;
   restart_required: true;
   backup: { source: string; destination: string } | null;
 }
@@ -72,6 +71,7 @@ export interface Catalog {
   outcome: "idle" | "refreshing" | "updated" | "unchanged" | "error" | "rate_limited";
   safe_error: string | null;
   local_preview?: boolean;
+  source_mode?: "official" | "custom" | "local";
 }
 export type MatchState = "compatible" | "unknown" | "incompatible";
 export interface Device {
@@ -210,7 +210,7 @@ export function isQuirkPlan(value: unknown): value is QuirkPlan {
   return record(value) && typeof value.plan_id === "string" && /^[a-f0-9]{32}$/.test(value.plan_id) &&
     ["install", "update", "remove"].includes(String(value.action)) &&
     typeof value.version === "string" && /^\d+\.\d+\.\d+$/.test(value.version) &&
-    typeof value.sha256 === "string" && /^[a-f0-9]{64}$/.test(value.sha256) && value.restart_required === true &&
+    value.restart_required === true &&
     (value.backup === null || (record(value.backup) &&
       typeof value.backup.source === "string" && /^[^/\\\r\n]+\.py$/.test(value.backup.source) &&
       typeof value.backup.destination === "string" && /^[^/\\\r\n]+\.back$/.test(value.backup.destination)));

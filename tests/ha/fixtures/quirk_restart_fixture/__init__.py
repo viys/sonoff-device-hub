@@ -14,9 +14,9 @@ from zigpy.types import EUI64, NWK
 from zigpy.zcl.clusters.general import Ota
 
 from custom_components.sonoff_device_hub import registry
-from custom_components.sonoff_device_hub.quirk_ha import QuirkObservation, cached_target
-from custom_components.sonoff_device_hub.quirk_lifecycle import QuirkLifecycle, ReviewedQuirk, ReviewedQuirkBinding
-from custom_components.sonoff_device_hub.runtime import active_runtime
+from custom_components.sonoff_device_hub.quirks.quirk_ha import QuirkObservation, cached_target
+from custom_components.sonoff_device_hub.quirks.quirk_lifecycle import QuirkLifecycle, ReviewedQuirk, ReviewedQuirkBinding
+from custom_components.sonoff_device_hub.runtime.runtime import active_runtime
 
 _EXTENSION = "test-sonoff.c3-restart"
 _DEVICE = "fixture-c3"

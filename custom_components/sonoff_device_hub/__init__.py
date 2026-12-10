@@ -8,13 +8,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.loader import async_get_integration
 
-from .const import CONF_CATALOG_FILE, DOMAIN
-from .blueprint_journal import JournalError
+from .runtime.const import CONF_CATALOG_INSTALL, CONF_CATALOG_LOCAL_DIGEST, CONF_CATALOG_MODE, CONF_CATALOG_URL, DOMAIN
+from .blueprints.blueprint_journal import JournalError
 from .diagnostics import HubDiagnosticsView
-from .extensions_source import ExtensionsSource
-from .panel import PANEL_PATH, async_setup_panel
-from .runtime import Runtime
-from .websocket import register_commands
+from .catalog.extensions_source import ExtensionsSource
+from .panel.panel import PANEL_PATH, async_setup_panel
+from .runtime.runtime import Runtime
+from .panel.websocket import register_commands
 
 type HubEntry = ConfigEntry[Runtime]
 _LOGGER = logging.getLogger(__name__)
@@ -35,11 +35,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
 
     integration = await async_get_integration(hass, DOMAIN)
     version = str(integration.version)
-    catalog_file = entry.options.get(CONF_CATALOG_FILE, "")
-    # Preview data never retargets native HA blueprint ownership or artifact URLs.
     source = ExtensionsSource.from_entry()
-    runtime = Runtime(hass, version, source, catalog_file=catalog_file)
+    runtime = Runtime(
+        hass, version, source, catalog_file="", catalog_mode=entry.options.get(CONF_CATALOG_MODE, "official"),
+        catalog_url=entry.options.get(CONF_CATALOG_URL, ""),
+        catalog_install=entry.options.get(CONF_CATALOG_INSTALL, False),
+    )
     await runtime.registry.async_load()
+    # A crash between replacing the cache and saving options must not grant trust to new pasted bytes.
+    if runtime.registry.mode == "local" and (
+        runtime.registry.catalog is None
+        or runtime.registry.catalog.digest != entry.options.get(CONF_CATALOG_LOCAL_DIGEST)
+    ):
+        runtime.registry.allow_install = False
     await runtime.cards.async_load()
     try:
         await runtime.blueprints.journal.async_load()
@@ -67,7 +75,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubEntry) -> bool:
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: HubEntry) -> None:
-    """Reload when repository/ref options change so catalog downloads retarget."""
+    """Reload external option updates after an in-place panel switch is persisted."""
+    registry = entry.runtime_data.registry
+    if (entry.options.get(CONF_CATALOG_MODE, "official") == registry.mode
+            and entry.options.get(CONF_CATALOG_URL, "") == registry.url
+            and (registry.mode == "official" or entry.options.get(CONF_CATALOG_INSTALL, False) == registry.allow_install)):
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

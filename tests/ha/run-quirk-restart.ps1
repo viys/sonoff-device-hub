@@ -7,8 +7,12 @@ $stage = "build/p0-c3/ha-sandbox/$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Force "$stage/custom_components/quirk_restart_fixture", "$stage/custom_components/sonoff_device_hub", "$stage/c3-quirks" | Out-Null
 Copy-Item tests/ha/fixtures/quirk_restart_fixture/*.py, tests/ha/fixtures/quirk_restart_fixture/*.json "$stage/custom_components/quirk_restart_fixture"
 $hubVersion = (Get-Content custom_components/sonoff_device_hub/manifest.json -Raw | ConvertFrom-Json).version
+npm ci --prefix frontend
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+npm run build --prefix frontend
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $hubOutput = 'build/p0-c3/hub-under-test'
-python scripts/package_marketplace.py $hubVersion --output $hubOutput
+python tools/package/package_marketplace.py $hubVersion --output $hubOutput
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Expand-Archive -LiteralPath "$hubOutput/$hubVersion/sonoff_device_hub.zip" -DestinationPath "$stage/custom_components/sonoff_device_hub" -Force
 [IO.File]::WriteAllLines((Join-Path $PWD "$stage/configuration.yaml"), [string[]]@('frontend:', 'config:', 'quirk_restart_fixture: {}'))

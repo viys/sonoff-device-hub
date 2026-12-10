@@ -19,7 +19,9 @@ New-Item -ItemType Directory -Force -Path $fixtures,$component | Out-Null
 
 # Test the package exactly as a user would install it.
 $version = (Get-Content "$root/custom_components/sonoff_device_hub/manifest.json" -Raw | ConvertFrom-Json).version
-python -B "$root/scripts/package_marketplace.py" $version --output $package
+npm ci --prefix "$root/frontend"
+npm run build --prefix "$root/frontend"
+python -B "$root/tools/package/package_marketplace.py" $version --output $package
 Expand-Archive -LiteralPath "$package/$version/sonoff_device_hub.zip" -DestinationPath $component
 Copy-Item -LiteralPath "$PSScriptRoot/fixtures/dashboard_card_fixture" -Destination "$config/custom_components" -Recurse
 Copy-Item -LiteralPath "$extensions/dashboard/upstream/trv-schedule-card.json" -Destination "$fixtures/card.json"

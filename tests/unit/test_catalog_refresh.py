@@ -1,0 +1,213 @@
+"""Exercise refresh and persistence with the device-first catalog format."""
+
+import asyncio
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, call, patch
+
+from custom_components.sonoff_device_hub.config_flow import DeviceHubOptionsFlow
+from custom_components.sonoff_device_hub.runtime.discovery import LocalDevice, build_view
+from custom_components.sonoff_device_hub.runtime.events import EventLog
+from custom_components.sonoff_device_hub.catalog.registry import Registry, Response, read_local_catalog
+from custom_components.sonoff_device_hub.catalog.registry_schema import CatalogError
+from custom_components.sonoff_device_hub.catalog.public_urls import PublicResolver
+from support.catalog_sample import sample_catalog_bytes, sample_catalog_text
+
+
+DEVICE = {
+    "id": "tp-wgzba",
+    "manufacturer": "SONOFF",
+    "model": "TP-WGZBA",
+    "match_rules": [
+        {"id": "tp-zha", "integration": "zha", "predicates": {"manufacturer": "SONOFF", "model": "TP-WGZBA"}},
+        {"id": "tp-mqtt", "integration": "mqtt", "predicates": {"manufacturer": "SONOFF", "model_id": "TP-WGZBA"}},
+    ],
+    "blueprints": ["door_window_link_tp_wgzba"],
+    "quirks": ["sonoff.tp-wgzba"],
+}
+
+
+class FakeHass:
+    """Run registry work on an event loop without starting Home Assistant."""
+
+    async def async_add_executor_job(self, target, *args):
+        """Run synchronous registry operations off the event loop."""
+        return await asyncio.to_thread(target, *args)
+
+    def async_create_background_task(self, coro, name):
+        """Schedule a named refresh task."""
+        return asyncio.create_task(coro, name=name)
+
+
+class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
+    """Exercise single-request Pages refresh and isolated local files."""
+
+    async def asyncSetUp(self):
+        """Make independent cache and HA config paths for each test."""
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.hass = FakeHass()
+        self.hass.config = SimpleNamespace(path=lambda *parts: str(self.root.joinpath(*parts)))
+        self.cache = self.root / ".storage" / "sonoff_device_hub.catalog"
+        self.fetch = AsyncMock()
+
+    def catalog(self, revision=3, version="1.0.0"):
+        """Build a valid schema 1 body with one device, Blueprint and Quirk."""
+        return json.dumps({
+            "schema_version": 1, "revision": revision, "dashboard": {},
+            "devices": [{
+                "id": DEVICE["id"], "manufacturer": DEVICE["manufacturer"], "model": DEVICE["model"],
+                "match_rules": DEVICE["match_rules"],
+                "blueprints": ["door_window_link_tp_wgzba"], "quirks": ["sonoff.tp-wgzba"],
+            }],
+            "blueprints": {"door_window_link_tp_wgzba": {
+                "version": version,
+                "import_url": "https://github.com/viys/sonoff-device-hub-extensions/blob/master/blueprints/automation/sonoff/door_window_link_tp_wgzba.yaml",
+            }},
+            "quirks": {"sonoff.tp-wgzba": {
+                "version": "1.0.0",
+                "download_url": "https://viys.github.io/sonoff-device-hub-extensions/quirks/sonoff.tp-wgzba/1.0.0/quirk.py",
+            }},
+        }).encode()
+
+    async def test_official_uses_one_request_per_refresh(self):
+        """Cache valid bytes and reject invalid, conflicting and older responses."""
+        registry = Registry(self.hass, self.cache, EventLog(), self.fetch, catalog_file="")
+        await registry.async_load()
+        self.fetch.return_value = Response(200, '"v3"', self.catalog())
+        self.assertEqual((await registry.async_refresh())["revision"], 3)
+        for response, error in (
+            (Response(304), None),
+            (Response(200, body=self.catalog(version="2.0.0")), "same_revision"),
+            (Response(200, body=self.catalog(revision=2)), "older_revision"),
+            (Response(200, body=b"{}"), "invalid_schema"),
+        ):
+            self.fetch.reset_mock()
+            self.fetch.return_value = response
+            self.assertEqual((await registry.async_refresh())["safe_error"], error)
+            self.fetch.assert_awaited_once_with('"v3"')
+            self.assertEqual(registry.catalog.raw, self.catalog())
+        self.fetch.side_effect = TimeoutError
+        self.assertEqual((await registry.async_refresh())["safe_error"], "timeout")
+        self.assertEqual(registry.catalog.raw, self.catalog())
+
+    async def test_local_accepts_rebuild_and_keeps_separate_last_good(self):
+        """Replace local bytes at the same revision without a network fetch."""
+        path = self.root / "sonoff_device_hub" / "catalogs" / "preview.json"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(self.catalog())
+        registry = Registry(self.hass, self.cache, EventLog(), self.fetch, catalog_file=path.name)
+        await registry.async_load()
+        self.assertTrue((await registry.async_refresh())["local_preview"])
+        path.write_bytes(self.catalog(version="2.0.0"))
+        await registry.async_refresh()
+        self.assertEqual(registry.catalog.data["blueprints"]["door_window_link_tp_wgzba"]["version"], "2.0.0")
+        path.write_bytes(b"invalid")
+        self.assertEqual((await registry.async_refresh())["safe_error"], "invalid_json")
+        self.assertEqual(registry.catalog.raw, self.catalog(version="2.0.0"))
+        with self.assertRaisesRegex(CatalogError, "invalid_source_path"):
+            read_local_catalog(self.hass, "../private.json")
+        other = Registry(self.hass, self.cache, EventLog(), self.fetch, catalog_file="")
+        await other.async_load()
+        self.assertIsNone(other.catalog)
+        self.fetch.assert_not_awaited()
+
+    async def test_options_validate_target_before_switching(self):
+        """Keep existing options on failure and reuse the verified official cache."""
+        raw = sample_catalog_bytes()
+        initial = {"other_option": "kept"}
+        registry = Registry(self.hass, self.cache, EventLog(), self.fetch, mode="official")
+        await registry.async_load()
+        self.fetch.return_value = Response(200, '"official"', self.catalog())
+        await registry.async_refresh()
+        entry = SimpleNamespace(options=initial, runtime_data=SimpleNamespace(registry=registry))
+        flow = DeviceHubOptionsFlow(entry)
+        with patch.object(flow, "async_create_entry", side_effect=lambda **fields: fields), patch.object(
+            flow, "async_show_form", side_effect=lambda **fields: fields,
+        ):
+            rejected = await flow.async_step_init({"catalog_source": "local", "catalog_json": "{}"})
+            self.assertEqual(rejected["errors"], {"base": "invalid_schema"})
+            self.assertEqual(entry.options, initial)
+            saved = await flow.async_step_init({"catalog_source": "local", "catalog_json": raw.decode()})
+            self.assertEqual(saved["data"], {**initial, "catalog_mode": "local", "catalog_url": "", "catalog_install": False})
+            self.assertEqual(registry.catalog.raw, raw)
+            self.assertEqual((await registry.async_refresh(manual=True))["safe_error"], "local_catalog")
+            self.fetch.assert_awaited_once()
+
+    async def test_custom_refresh_waits_for_switch_and_isolates_cache(self):
+        """One request per refresh, isolated ETags and preservation on invalid switches."""
+        raw = sample_catalog_bytes()
+        registry = Registry(self.hass, self.cache, EventLog(), mode="official")
+        first = "https://example.com/first.json"
+        second = "https://example.com/second.json"
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def fetch_catalog(url, *, etag=None):
+            """Hold a refresh while a new source is selected."""
+            if url == first and etag:
+                entered.set()
+                await release.wait()
+                return Response(304)
+            return Response(200, '"one"' if url == first else '"two"', raw)
+
+        with patch("custom_components.sonoff_device_hub.catalog.registry._fetch_json", side_effect=fetch_catalog) as fetch:
+            await registry.async_select("custom", first, None, False)
+            first_path = registry.path
+            refreshing = asyncio.create_task(registry.async_refresh())
+            await asyncio.wait_for(entered.wait(), 2)
+            changing = asyncio.create_task(registry.async_select("custom", second, None, True))
+            await asyncio.sleep(0)
+            self.assertEqual(registry.url, first)
+            release.set()
+            await refreshing
+            await changing
+            self.assertEqual(fetch.await_args_list, [call(first, etag=None), call(first, etag='"one"'), call(second, etag=None)])
+            self.assertEqual(registry.url, second)
+            self.assertNotEqual(registry.path, first_path)
+            self.assertFalse(registry.allow_install)
+            await registry.async_select("custom", second, None, True)
+            self.assertTrue(registry.allow_install)
+            with self.assertRaisesRegex(CatalogError, "invalid_source_path"):
+                await registry.async_select("custom", "https://127.0.0.1/catalog.json", None, False)
+            with self.assertRaises(CatalogError):
+                await registry.async_select("local", "", "{}", False)
+            self.assertEqual(registry.url, second)
+            self.assertEqual(registry.catalog.etag, '"two"')
+
+    async def test_pasted_source_restores_without_network(self):
+        """Pasted state survives restart, handles same revision updates, and revokes prior trust."""
+        raw = sample_catalog_text()
+        registry = Registry(self.hass, self.cache, EventLog(), mode="official")
+        await registry.async_select("local", "", raw, True)
+        self.assertFalse(registry.allow_install)
+        await registry.async_select("local", "", None, True)
+        self.assertTrue(registry.allow_install)
+        changed = raw.replace("TP-WGZBA Weekly Schedule", "Fork schedule")
+        await registry.async_select("local", "", changed, True)
+        self.assertFalse(registry.allow_install)
+        restored = Registry(self.hass, self.cache, EventLog(), self.fetch, mode="local")
+        await restored.async_load()
+        self.assertEqual(restored.catalog.raw, changed.encode())
+        self.assertEqual((await restored.async_refresh(manual=True))["safe_error"], "local_catalog")
+        self.fetch.assert_not_awaited()
+
+    async def test_public_resolver_rejects_private_results(self):
+        """Reject a public-looking hostname before connecting to a private result."""
+        resolver = PublicResolver()
+        with patch("aiohttp.resolver.ThreadedResolver.resolve", return_value=[{"host": "192.168.1.1"}]):
+            with self.assertRaisesRegex(OSError, "non-public address"):
+                await resolver.resolve("example.com")
+
+    async def test_catalog_links_project_updates_by_id(self):
+        """Render device bindings and update flags by stable id."""
+        raw = sample_catalog_text()
+        registry = Registry(self.hass, self.cache, EventLog(), mode="official")
+        await registry.async_select("local", "", raw, False)
+        devices = ([LocalDevice("tp", "Panel", "SONOFF", "TP-WGZBA", None, "zha")], 0)
+        updates = {("zha_quirk", "sonoff.tp-wgzba"), ("dashboard_card", "tp-wgzba-schedule-card"),
+                   ("blueprint", "door_window_link_tp_wgzba")}
+        view = build_view(devices, registry.catalog.data, "0.4.0", updates)
+        self.assertTrue(view.devices[0]["update_available"])
+        self.assertIn("door_window_link_tp_wgzba", {row["id"] for row in view.blueprints("tp")})

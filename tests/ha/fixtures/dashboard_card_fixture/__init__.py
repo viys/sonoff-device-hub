@@ -3,7 +3,6 @@
 from hashlib import sha256
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from homeassistant.components import websocket_api
 from homeassistant.core import callback
@@ -12,13 +11,15 @@ import probatio as p
 
 async def async_setup(hass, config):
     """Replace network and physical-device access inside the disposable test host."""
-    from custom_components.sonoff_device_hub import dashboard_cards, registry, runtime
-    from custom_components.sonoff_device_hub.card_asset import CardError
-    from custom_components.sonoff_device_hub.discovery import LocalDevice
+    from custom_components.sonoff_device_hub import runtime
+    from custom_components.sonoff_device_hub.cards import dashboard_cards
+    from custom_components.sonoff_device_hub.cards.card_asset import CardError
+    from custom_components.sonoff_device_hub.catalog import registry
+    from custom_components.sonoff_device_hub.runtime.discovery import LocalDevice
 
     root = Path(hass.config.path("dashboard-fixture"))
     card, device, asset = await hass.async_add_executor_job(_read_fixture, root)
-    device = {**device, "dashboard": ["upstream/trv-schedule-card"]}
+    device = {**device, "dashboard": ["trv-schedule-card"]}
     devices = [
         LocalDevice(device_id, f"Fixture {device_id}", "SONOFF", "Radiator valve", "TRV-ZBL", "mqtt")
         for device_id in ("one", "two")
@@ -28,31 +29,64 @@ async def async_setup(hass, config):
     first_digest = sha256(asset).hexdigest()
     second_digest = sha256(updated).hexdigest()
 
-    async def fetch_index(_etag):
-        """Provide a slim catalog; test controls select its next revision."""
-        blueprints = {
-            relative: "1.0.0"
-            for relative in device.get("blueprints") or []
-        }
-        index = {
+    async def fetch_catalog_data(_url, *, etag=None):
+        """Return one schema 1 catalog. The test host changes only its revision."""
+        del etag
+        blueprints = {}
+        blueprint_ids = []
+        for relative in device.get("blueprints") or []:
+            name = str(relative).replace("\\", "/").rsplit("/", 1)[-1]
+            if name.endswith(".yaml"):
+                name = name[:-5]
+            elif name.endswith(".yml"):
+                name = name[:-4]
+            blueprint_ids.append(name)
+            blueprints[name] = {
+                "version": "1.0.0",
+                "import_url": f"https://github.com/viys/sonoff-device-hub-extensions/blob/master/blueprints/{relative}",
+            }
+        quirks = {}
+        quirk_ids = []
+        for quirk_id in device.get("quirks") or []:
+            text = str(quirk_id)
+            if "/" in text:
+                publisher, _, name = text.replace("_", "-").partition("/")
+                text = f"{publisher}.{name}"
+            quirk_ids.append(text)
+            quirks[text] = {
+                "version": "1.0.0",
+                "download_url": f"https://example.com/quirks/{text}/1.0.0/quirk.py",
+            }
+        catalog = {
             "schema_version": 1,
             "revision": mode["revision"],
-            "devices": [device["id"]],
+            "devices": [{
+                "id": device["id"],
+                "manufacturer": device.get("manufacturer", "SONOFF"),
+                "model": device.get("model", "TRV-ZBL"),
+                "match_rules": device.get("match_rules") or [{
+                    "id": "fixture-mqtt",
+                    "integration": "mqtt",
+                    "predicates": {"manufacturer": "SONOFF", "model_id": device.get("model", "TRV-ZBL")},
+                }],
+                "blueprints": blueprint_ids,
+                "dashboard": ["trv-schedule-card"],
+                "quirks": quirk_ids,
+            }],
             "blueprints": blueprints,
-            "quirks": {path: "1.0.0" for path in device.get("quirks", [])},
+            "quirks": quirks,
+            "dashboard": {
+                "trv-schedule-card": {
+                    "title": card.get("title", "TRV schedule"),
+                    "integrations": card.get("integrations") or ["mqtt"],
+                    "version": card.get("version"),
+                    "download_url": card.get("download_url") or (
+                        "https://github.com/owner/test-card/releases/download/v1.0.0/trv-schedule-card.js"
+                    ),
+                },
+            },
         }
-        return registry.Response(200, body=json.dumps(index).encode())
-
-    async def fetch_catalog_data(url, *, etag=None):
-        """Route index and referenced record requests through the native resolver."""
-        path = urlsplit(url).path
-        if path.endswith("/registry/index.json"):
-            return await fetch_index(etag)
-        if path.endswith(f"/devices/{device['id']}.json"):
-            return registry.Response(200, body=json.dumps(device).encode())
-        if path.endswith("/dashboard/upstream/trv-schedule-card.json"):
-            return registry.Response(200, body=json.dumps(card).encode())
-        return registry.Response(404)
+        return registry.Response(200, body=json.dumps(catalog).encode())
 
     async def resolve_live(_card):
         """Supply tip bytes the way Hub would after following latest Release."""

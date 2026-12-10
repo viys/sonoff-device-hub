@@ -8,6 +8,65 @@ const panelPath = fileURLToPath(
   new URL("../../custom_components/sonoff_device_hub/frontend/panel.js", import.meta.url),
 );
 
+test("catalog menu switches between URL and pasted JSON, and explains a local refresh", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<sonoff-device-hub></sonoff-device-hub>");
+    await page.addScriptTag({ path: panelPath, type: "module" });
+    await page.evaluate(() => {
+      const state = { mode: "official", url: "", requests: [] };
+      const snapshot = () => ({ revision: 3, freshness: "fresh", last_checked_at: null,
+        generated_at: null, outcome: "updated", safe_error: null, source_mode: state.mode });
+      window.catalogSourceTest = state;
+      document.querySelector("sonoff-device-hub").hass = {
+        connection: Object.assign(new EventTarget(), { connected: true }),
+        callWS: async (msg) => {
+          state.requests.push(msg);
+          switch (msg.type) {
+            case "sonoff_device_hub/get_status": return { api_version: 1, app_version: "0.4.0", readiness: "ready",
+              capabilities: ["status", "catalog", "discovery", "diagnostics"] };
+            case "sonoff_device_hub/get_catalog_status": return snapshot();
+            case "sonoff_device_hub/refresh_catalog": return { ...snapshot(), safe_error: "local_catalog" };
+            case "sonoff_device_hub/get_catalog_source": return { mode: state.mode, url: state.url, allow_install: false };
+            case "sonoff_device_hub/set_catalog_source":
+              if (msg.pasted === "bad") throw Error("invalid_json");
+              Object.assign(state, { mode: msg.mode, url: msg.url ?? "" });
+              return snapshot();
+            default: return { items: [], next_cursor: null, inventory_revision: "fixture", catalog_revision: 3 };
+          }
+        },
+      };
+    });
+    const open = async () => {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Catalog source" }).click();
+    };
+    await open();
+    await page.getByRole("radio", { name: "Custom URL" }).check();
+    await page.getByLabel("Catalog URL").fill("https://example.com/catalog.json");
+    await page.getByRole("button", { name: "Validate and save" }).click();
+    await page.waitForFunction(() => window.catalogSourceTest.mode === "custom");
+    await open();
+    await page.getByRole("radio", { name: "Paste JSON" }).check();
+    await page.getByLabel("Catalog JSON").fill("bad");
+    await page.getByRole("button", { name: "Validate and save" }).click();
+    await page.getByText("The catalog source could not be saved.", { exact: false }).waitFor();
+    assert.equal(await page.evaluate(() => window.catalogSourceTest.mode), "custom");
+    await page.getByLabel("Catalog JSON").fill('{"schema_version":1}');
+    await page.getByRole("button", { name: "Validate and save" }).click();
+    await page.waitForFunction(() => window.catalogSourceTest.mode === "local");
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Refresh catalog" }).click();
+    await page.getByRole("button", { name: "Update local catalog" }).click();
+    await page.getByRole("radio", { name: "Official" }).check();
+    await page.getByRole("button", { name: "Validate and save" }).click();
+    await page.waitForFunction(() => window.catalogSourceTest.mode === "official");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("status panel uses HA auth, allows keyboard retry, and discards stale responses", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
 
@@ -190,7 +249,7 @@ test("device-first home opens a managed device detail without top-level extensio
               fixture.quirkAction = message.action;
               return {
                 plan_id: "b".repeat(32), action: message.action, version: fixture.quirkPlanVersion,
-                sha256: "a".repeat(64), restart_required: true,
+                restart_required: true,
                 backup: message.action === "install" ? { source: "local.py", destination: "local.back" } : null,
               };
             case "sonoff_device_hub/approve_quirk":

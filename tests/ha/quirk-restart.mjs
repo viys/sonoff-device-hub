@@ -106,7 +106,6 @@ try {
   await page.getByRole("button", { name: "Install Quirk", exact: true }).click();
   await page.getByRole("heading", { name: "Review Quirk change" }).waitFor();
   await page.getByText("HUB-C3-RESTART-FIXTURE · fixture-c3", { exact: true }).waitFor();
-  await page.getByText(ownerPlan.sha256, { exact: true }).waitFor();
   assert.equal((await admin.send(hub("get_quirk"))).quirk.state, "idle");
   await page.screenshot({ path: evidence });
   await page.getByRole("button", { name: "Confirm changes", exact: true }).click();

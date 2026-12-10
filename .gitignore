@@ -8,6 +8,8 @@ __pycache__/
 
 # Distribution / packaging
 node_modules/
+/custom_components/sonoff_device_hub/frontend/panel.js
+/custom_components/sonoff_device_hub/frontend/THIRD_PARTY_LICENSES.md
 .Python
 build/
 develop-eggs/
