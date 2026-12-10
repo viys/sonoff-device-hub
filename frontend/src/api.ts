@@ -64,7 +64,6 @@ export interface QuirkPlan {
   backup: { source: string; destination: string } | null;
 }
 export interface Catalog {
-  revision: number | null;
   freshness: "fresh" | "stale" | "missing";
   last_checked_at: string | null;
   generated_at: string | null;
@@ -148,7 +147,7 @@ interface Page<T> {
   items: T[];
   next_cursor: string | null;
   inventory_revision: string;
-  catalog_revision: number | null;
+  catalog_revision: string | number | null;
 }
 
 /** Recognize simple objects before inspecting any properties. */
@@ -218,7 +217,7 @@ export function isQuirkPlan(value: unknown): value is QuirkPlan {
 
 /** Validate the browsing state and safe timestamps. */
 export function isCatalog(value: unknown): value is Catalog {
-  return record(value) && (value.revision === null || Number.isSafeInteger(value.revision)) &&
+  return record(value) &&
     (value.local_preview === undefined || typeof value.local_preview === "boolean") &&
     ["fresh", "stale", "missing"].includes(String(value.freshness)) &&
     ["idle", "refreshing", "updated", "unchanged", "error", "rate_limited"].includes(String(value.outcome)) &&
@@ -364,7 +363,8 @@ export async function list<T>(
           record(value) && Array.isArray(value.items) && value.items.length <= 100 &&
           value.items.every(isItem) && (value.next_cursor === null || typeof value.next_cursor === "string") &&
           typeof value.inventory_revision === "string" &&
-          (value.catalog_revision === null || Number.isSafeInteger(value.catalog_revision)),
+          (value.catalog_revision === null || typeof value.catalog_revision === "string" ||
+            Number.isSafeInteger(value.catalog_revision)),
         { ...filter, limit: 100, ...(next ? { cursor: next } : {}) });
 
         const revision = JSON.stringify([page.inventory_revision, page.catalog_revision]);

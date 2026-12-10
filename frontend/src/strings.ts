@@ -35,7 +35,7 @@ const en = {
   updateLocalCatalog: "Update local catalog",
   fresh: "Catalog up to date", stale: "Cached catalog · stale", missing: "No verified catalog",
   freshnessError: "Catalog could not be refreshed.",
-  lastChecked: "Last checked", generated: "Catalog generated", revision: "Revision", notAvailable: "Unavailable",
+  lastChecked: "Last checked", generated: "Catalog generated", notAvailable: "Unavailable",
   deviceSearch: "Search devices…",
   noDevices: "No eligible SONOFF devices found.",
   noSearch: "No results for this search.",

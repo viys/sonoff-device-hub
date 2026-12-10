@@ -192,7 +192,10 @@ def validate_catalog_bundle(raw: bytes) -> dict:
     from .catalog_contract import validate_catalog
 
     try:
-        return validate_catalog(_decode(raw))
+        document = _decode(raw)
+        if isinstance(document, dict):
+            document.pop("revision", None)
+        return validate_catalog(document)
     except CatalogError:
         raise
     except (ValueError, ValidationError) as error:

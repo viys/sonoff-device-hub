@@ -17,7 +17,7 @@ class DashboardCatalogTests(unittest.TestCase):
     def test_extensions_catalog_resolves(self):
         """Load the published snapshot with the shared Hub schema."""
         self.data = self._resolve()
-        self.assertGreaterEqual(self.data["revision"], 1)
+        self.assertNotIn("revision", self.data)
         self.assertTrue(any(card["id"] == "trv-schedule-card" for card in self.data["dashboard"]))
 
     def test_mqtt_and_zha_cards_match_integrations(self):

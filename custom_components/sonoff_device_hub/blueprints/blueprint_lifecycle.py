@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from base64 import b64decode, b64encode
+import json
 from dataclasses import dataclass
 from functools import partial
 from hashlib import sha256
@@ -30,14 +31,14 @@ class LifecycleError(ValueError):
 
 @dataclass(frozen=True)
 class Plan:
-    """Bind an admin, action, catalog revision and native target to a short TTL."""
+    """Bind an admin, action, catalog bytes and native target to a short TTL."""
 
     id: str
     owner: str
     extension_id: str
     action: str
     deadline: float
-    revision: int | None
+    catalog_digest: str | None
     source_url: str | None
     path: str
     exists: bool
@@ -88,6 +89,16 @@ class BlueprintLifecycle:
     def _catalog_data(self) -> dict | None:
         current = self.registry.catalog
         return current.data if current else None
+
+    def _catalog_digest(self) -> str | None:
+        """Identify the catalog a plan was built from, including fixtures without wire bytes."""
+        current = self.registry.catalog
+        if current is None:
+            return None
+        raw = getattr(current, "raw", None)
+        if isinstance(raw, bytes):
+            return sha256(raw).hexdigest()
+        return sha256(json.dumps(current.data, sort_keys=True).encode()).hexdigest()
 
     def _available_version(self, extension_id: str) -> str | None:
         return catalog_blueprint_version(self._catalog_data(), extension_id)
@@ -238,16 +249,16 @@ class BlueprintLifecycle:
             if action != "remove" and getattr(self.registry, "mode", None) != "local" and self.registry.status()["freshness"] != "fresh":
                 raise LifecycleError("stale_catalog")
             source_url = None
-            revision = None
+            catalog_digest = None
             if action in {"install", "update"}:
                 source_url = self._import_url(extension_id)
-                revision = self.registry.catalog.data["revision"] if self.registry.catalog else None
+                catalog_digest = self._catalog_digest()
             now = monotonic()
             self._plans = {key: entry for key, entry in self._plans.items() if entry.deadline > now}
             if len(self._plans) >= _PLAN_LIMIT:
                 raise LifecycleError("plan_limit")
             plan = Plan(
-                uuid4().hex, owner, extension_id, action, now + _PLAN_TTL, revision,
+                uuid4().hex, owner, extension_id, action, now + _PLAN_TTL, catalog_digest,
                 source_url, path, present, references, previous, installed, available, journal_id,
                 getattr(self.registry, "source_generation", 0),
             )
@@ -315,12 +326,9 @@ class BlueprintLifecycle:
                     raise LifecycleError("stale_catalog")
                 # Online refresh is preferred; keep a still-fresh cache if github.com pin fails.
                 if refresh["outcome"] not in {"updated", "unchanged"}:
-                    if (
-                        self.registry.catalog is None
-                        or self.registry.catalog.data.get("revision") != plan.revision
-                    ):
+                    if self._catalog_digest() != plan.catalog_digest:
                         raise LifecycleError("stale_catalog")
-                elif refresh["revision"] != plan.revision:
+                elif self._catalog_digest() != plan.catalog_digest:
                     raise LifecycleError("plan_changed")
                 live = self._available_version(plan.extension_id)
                 if (live != plan.available_version or not getattr(self.registry, "allow_install", True)

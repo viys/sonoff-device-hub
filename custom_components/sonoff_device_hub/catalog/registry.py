@@ -115,7 +115,7 @@ def read_local_catalog(hass: HomeAssistant, filename: str) -> bytes:
 
 
 class Registry:
-    """Own refresh, revision checks and lifecycle of one active HA config entry."""
+    """Own refresh and lifecycle of one active HA config entry."""
 
     def __init__(
         self, hass: HomeAssistant, cache_path: Path, events: EventLog,
@@ -169,7 +169,7 @@ class Registry:
             await self.hass.async_add_executor_job(self._discard_cache)
             return
         if self.catalog:
-            self.events.record("cache_load", revision=self.catalog.data["revision"])
+            self.events.record("cache_load")
 
     def _read_cache(self) -> CachedCatalog | None:
         """Recover bounded, internally consistent data or refuse corrupted history."""
@@ -245,7 +245,6 @@ class Registry:
             freshness = "fresh" if timedelta() <= age < FRESH_FOR else "stale"
         return {
             "schema_version": current.data["schema_version"] if current else None,
-            "revision": current.data["revision"] if current else None,
             "freshness": freshness,
             "outcome": self.outcome,
             "last_checked_at": current.checked.isoformat().replace("+00:00", "Z") if current else None,
@@ -292,7 +291,7 @@ class Registry:
             target = Registry(self.hass, self.base_path, self.events, mode=mode, url=url)
             changed = target.source_key != self.source_key or (mode == "local" and pasted is not None)
             if mode == "local" and pasted is not None:
-                # Repeated local revisions are intentional because paste is a manual replacement.
+                # Replacing a pasted catalog is intentional.
                 try:
                     raw = pasted.encode("utf-8")
                 except UnicodeError as error:
@@ -342,17 +341,13 @@ class Registry:
         except OSError:
             pass
 
+    def catalog_token(self) -> str | None:
+        """Identify the cached catalog bytes for cursors and in-flight checks."""
+        return None if self.catalog is None else self.catalog.digest
+
     def _accept_bundle(self, raw: bytes, etag: str | None, checked: datetime) -> CachedCatalog:
-        """Validate wire bytes and enforce revision ordering for one catalog."""
-        data = self._validate_bundle(raw)
-        previous = self.catalog
-        if previous is not None and not self.catalog_file and self.mode != "local":
-            old = previous.data["revision"]
-            if data["revision"] < old:
-                raise CatalogError("older_revision")
-            if data["revision"] == old and raw != previous.raw:
-                raise CatalogError("same_revision")
-        return CachedCatalog(raw, data, etag, checked, {})
+        """Validate one catalog and keep its wire bytes."""
+        return CachedCatalog(raw, self._validate_bundle(raw), etag, checked, {})
 
     def _validate_bundle(self, raw: bytes) -> dict:
         """Accept only the current catalog protocol."""
@@ -430,8 +425,7 @@ class Registry:
             self.catalog = candidate
             self.error = None
             self.outcome = "updated" if response.status == 200 else "unchanged"
-            revision = candidate.data["revision"]
-            self.events.record("cache_save", correlation=correlation, revision=revision)
+            self.events.record("cache_save", correlation=correlation)
             self.events.record(f"refresh_{response.status}", correlation=correlation,
-                               revision=revision, duration_ms=int((monotonic() - start) * 1000))
+                               duration_ms=int((monotonic() - start) * 1000))
         return self.status()

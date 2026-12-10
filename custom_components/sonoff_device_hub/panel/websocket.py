@@ -165,7 +165,7 @@ async def _handle(
     elif suffix == "list_supported_devices":
         items = await runtime.async_supported_devices()
         try:
-            reply = _page(runtime, items, msg, "supported", runtime.registry.status().get("revision"))
+            reply = _page(runtime, items, msg, "supported", runtime.registry.catalog_token())
         except CursorError:
             connection.send_error(message_id, "stale_cursor", "Restart the list from the first page")
             return

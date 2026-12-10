@@ -53,10 +53,10 @@ class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
         self.cache = self.root / ".storage" / "sonoff_device_hub.catalog"
         self.fetch = AsyncMock()
 
-    def catalog(self, revision=3, version="1.0.0"):
+    def catalog(self, version="1.0.0"):
         """Build a valid schema 1 body with one device, Blueprint and Quirk."""
         return json.dumps({
-            "schema_version": 1, "revision": revision, "dashboard": {},
+            "schema_version": 1, "dashboard": {},
             "devices": [{
                 "id": DEVICE["id"], "manufacturer": DEVICE["manufacturer"], "model": DEVICE["model"],
                 "match_rules": DEVICE["match_rules"],
@@ -73,25 +73,29 @@ class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
         }).encode()
 
     async def test_official_uses_one_request_per_refresh(self):
-        """Cache valid bytes and reject invalid, conflicting and older responses."""
+        """Cache valid bytes, replace a changed catalog, and reject an invalid body."""
         registry = Registry(self.hass, self.cache, EventLog(), self.fetch, catalog_file="")
         await registry.async_load()
-        self.fetch.return_value = Response(200, '"v3"', self.catalog())
-        self.assertEqual((await registry.async_refresh())["revision"], 3)
+        original = self.catalog()
+        self.fetch.return_value = Response(200, '"v3"', original)
+        self.assertEqual((await registry.async_refresh())["outcome"], "updated")
         for response, error in (
             (Response(304), None),
-            (Response(200, body=self.catalog(version="2.0.0")), "same_revision"),
-            (Response(200, body=self.catalog(revision=2)), "older_revision"),
             (Response(200, body=b"{}"), "invalid_schema"),
         ):
             self.fetch.reset_mock()
             self.fetch.return_value = response
             self.assertEqual((await registry.async_refresh())["safe_error"], error)
             self.fetch.assert_awaited_once_with('"v3"')
-            self.assertEqual(registry.catalog.raw, self.catalog())
+            self.assertEqual(registry.catalog.raw, original)
+        updated = self.catalog(version="2.0.0")
+        self.fetch.reset_mock()
+        self.fetch.return_value = Response(200, '"v4"', updated)
+        self.assertIsNone((await registry.async_refresh())["safe_error"])
+        self.assertEqual(registry.catalog.raw, updated)
         self.fetch.side_effect = TimeoutError
         self.assertEqual((await registry.async_refresh())["safe_error"], "timeout")
-        self.assertEqual(registry.catalog.raw, self.catalog())
+        self.assertEqual(registry.catalog.raw, updated)
 
     async def test_local_accepts_rebuild_and_keeps_separate_last_good(self):
         """Replace local bytes at the same revision without a network fetch."""

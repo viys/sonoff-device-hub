@@ -111,7 +111,7 @@ class FixtureRegistry:
         self.offline = False
         self.publish(1)
 
-    def publish(self, revision):
+    def publish(self, marker):
         from custom_components.sonoff_device_hub.catalog.extensions_source import ExtensionsSource
 
         self.source = ExtensionsSource(DEFAULT_EXTENSIONS_REPOSITORY, DEFAULT_EXTENSIONS_REF)
@@ -120,7 +120,7 @@ class FixtureRegistry:
             f"blueprints/automation/sonoff/{EXTENSION}.yaml"
         )
         self.catalog = SimpleNamespace(data={
-            "revision": revision,
+            "marker": marker,
             "devices": [{"id": "tp-wgzba", "blueprints": [EXTENSION]}],
             "blueprints": {EXTENSION: {"import_url": url, "version": "1.0.0"}},
             "dashboard": [],
@@ -130,7 +130,6 @@ class FixtureRegistry:
         return {
             "outcome": "error" if self.offline else "unchanged",
             "freshness": "stale" if self.offline else "fresh",
-            "revision": self.catalog.data["revision"],
         }
 
     async def async_refresh(self):

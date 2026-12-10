@@ -22,7 +22,6 @@ def sample_catalog() -> dict:
     """Return one device set covering blueprint, quirk, and card projection."""
     return {
         "schema_version": 1,
-        "revision": 1,
         "blueprints": {
             "door_window_link_tp_wgzba": _blueprint("door_window_link_tp_wgzba"),
             "remote_source_link_snzb02dr2": _blueprint("remote_source_link_snzb02dr2"),

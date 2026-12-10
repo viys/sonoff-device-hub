@@ -30,7 +30,7 @@ async def async_setup(hass, config):
     second_digest = sha256(updated).hexdigest()
 
     async def fetch_catalog_data(_url, *, etag=None):
-        """Return one schema 1 catalog. The test host changes only its revision."""
+        """Return one schema 1 catalog. Card bytes change with the fixture control."""
         del etag
         blueprints = {}
         blueprint_ids = []
@@ -59,7 +59,6 @@ async def async_setup(hass, config):
             }
         catalog = {
             "schema_version": 1,
-            "revision": mode["revision"],
             "devices": [{
                 "id": device["id"],
                 "manufacturer": device.get("manufacturer", "SONOFF"),

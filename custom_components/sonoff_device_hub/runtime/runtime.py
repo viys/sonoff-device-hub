@@ -255,8 +255,8 @@ class Runtime:
                 )
         return updates
 
-    async def async_view(self, *, include_updates: bool = False) -> tuple[DiscoveryView, int | None]:
-        """Read HA locally and compute matching from one captured catalog revision."""
+    async def async_view(self, *, include_updates: bool = False) -> tuple[DiscoveryView, str | None]:
+        """Read HA locally and compute matching from one captured catalog."""
         current = self.registry.catalog
         data = current.data if current else None
         inventory = read_inventory(self.hass)
@@ -273,7 +273,7 @@ class Runtime:
             self._last_count_event = now
             # Only safe aggregate values reach the ring and HA logger.
             self.events.record("match_counts", counts={**view.counts, **view.counts["reason_counts"]})
-        return view, data["revision"] if data else None
+        return view, current.digest if current else None
 
     async def async_supported_devices(self) -> list[dict]:
         """List every resolved catalog device with optional in-home match overlay."""
@@ -330,12 +330,12 @@ class Runtime:
         """Export allowlisted data, excluding HA wrapper and registry identity."""
         # A refresh might finish during worker matching. Retry to align aggregate
         # counts with the catalog status reported to the user.
-        view, revision = await self.async_view()
+        view, token = await self.async_view()
         status = self.registry.status()
-        if revision != status["revision"]:
-            view, revision = await self.async_view()
+        if token != self.registry.catalog_token():
+            view, token = await self.async_view()
             status = self.registry.status()
-        discovery = view.counts if revision == status["revision"] else None
+        discovery = view.counts if token == self.registry.catalog_token() else None
         result = {
             "schema_version": 1,
             "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -344,7 +344,7 @@ class Runtime:
             "api_version": API_VERSION,
             "readiness": "ready",
             "catalog": {
-                "schema_version": status["schema_version"], "revision": status["revision"],
+                "schema_version": status["schema_version"],
                 "generated_at": status["generated_at"], "last_checked_at": status["last_checked_at"],
                 "freshness": status["freshness"], "last_outcome": status["outcome"],
                 "safe_error_code": status["safe_error"],
