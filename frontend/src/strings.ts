@@ -9,6 +9,7 @@ const en = {
   updatesSummary: "updates available",
   quirks: "ZHA Quirks", quirkInstall: "Install", quirkUpdate: "Update", quirkRemove: "Uninstall",
   quirkInstallFor: "Install the ZHA Quirk for",
+  quirkUpdateFor: "Update the ZHA Quirk for",
   quirkRemoveFor: "Uninstall the ZHA Quirk for",
   quirkBackup: "Back up",
   quirkRecovery: "An interrupted Quirk change could not finish. Retry Install or Uninstall.",

@@ -104,7 +104,10 @@ async def _handle(
         reply = runtime.registry.status()
     elif suffix == "get_catalog_source":
         registry = runtime.registry
-        reply = {"mode": registry.mode or "official", "url": registry.url, "allow_install": registry.allow_install}
+        reply = {
+            "mode": registry.mode or "official", "url": registry.url,
+            "pasted": registry.remembered_pasted(), "allow_install": registry.allow_install,
+        }
     elif suffix == "set_catalog_source":
         registry = runtime.registry
         try:

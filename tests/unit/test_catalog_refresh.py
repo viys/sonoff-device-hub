@@ -12,6 +12,7 @@ from custom_components.sonoff_device_hub.config_flow import DeviceHubOptionsFlow
 from custom_components.sonoff_device_hub.runtime.discovery import LocalDevice, build_view
 from custom_components.sonoff_device_hub.runtime.events import EventLog
 from custom_components.sonoff_device_hub.catalog.registry import Registry, Response, read_local_catalog
+from custom_components.sonoff_device_hub.runtime.const import PUBLISHED_CATALOG_URL
 from custom_components.sonoff_device_hub.catalog.registry_schema import CatalogError
 from custom_components.sonoff_device_hub.catalog.public_urls import PublicResolver
 from support.catalog_sample import sample_catalog_bytes, sample_catalog_text
@@ -196,6 +197,27 @@ class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored.catalog.raw, changed.encode())
         self.assertEqual((await restored.async_refresh(manual=True))["safe_error"], "local_catalog")
         self.fetch.assert_not_awaited()
+
+    async def test_remembered_url_and_paste_survive_other_sources(self):
+        """Keep the last custom URL and pasted catalog after another source is saved."""
+        raw = sample_catalog_text()
+        url = "https://example.com/catalog.json"
+        registry = Registry(self.hass, self.cache, EventLog(), mode="official")
+        with patch(
+            "custom_components.sonoff_device_hub.catalog.registry._fetch_json",
+            return_value=Response(200, '"saved"', sample_catalog_bytes()),
+        ) as fetch:
+            await registry.async_select("custom", url, None, False)
+            await registry.async_select("local", "", raw, False)
+            self.assertEqual(registry.url, url)
+            self.assertEqual(registry.remembered_pasted(), raw)
+            await registry.async_select("official", "", None, False)
+            self.assertEqual(registry.mode, "official")
+            self.assertEqual(registry.url, url)
+            self.assertEqual(registry.remembered_pasted(), raw)
+            fetch.assert_awaited_with(PUBLISHED_CATALOG_URL, etag=None)
+        await registry.async_select("local", "", None, False)
+        self.assertEqual(registry.catalog.raw.decode(), raw)
 
     async def test_public_resolver_rejects_private_results(self):
         """Reject a public-looking hostname before connecting to a private result."""

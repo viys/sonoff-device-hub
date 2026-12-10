@@ -34,6 +34,12 @@ MANUAL_COOLDOWN = 10
 _ETAG = re.compile(r'(?:W/)?"[\x21\x23-\x7e]{0,254}"')
 _USER_AGENT = "SONOFF-Device-Hub"
 _LOCAL_FILENAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.json")
+_PASTED_SOURCE = "local:pasted"
+
+
+def _cache_path(base: Path, source_key: str) -> Path:
+    """Cache file for one source, beside the base catalog path."""
+    return base.with_suffix(f".catalog-{sha256(source_key.encode()).hexdigest()[:24]}")
 
 
 @dataclass(frozen=True)
@@ -131,17 +137,15 @@ class Registry:
         self.catalog_file = catalog_file
         self.base_path = cache_path
         self.mode = mode
-        self.url = url if mode == "custom" else ""
+        self.url = url
         self.allow_install = mode in (None, "official") or allow_install
         self.source_key = (
             f"remote:{self.url}" if mode == "custom"
-            else "local:pasted" if mode == "local"
+            else _PASTED_SOURCE if mode == "local"
             else f"local:{catalog_file}" if catalog_file
             else PUBLISHED_CATALOG_URL
         )
-        self.path = cache_path if mode is None and catalog_file is None else cache_path.with_suffix(
-            f".catalog-{sha256(self.source_key.encode()).hexdigest()[:24]}"
-        )
+        self.path = cache_path if mode is None and catalog_file is None else _cache_path(cache_path, self.source_key)
         self._fetch_injected = fetch is not None
         self.fetch = fetch
         self.catalog: CachedCatalog | None = None
@@ -278,17 +282,19 @@ class Registry:
         """Validate a candidate before replacing the active source and its snapshot."""
         if mode not in {"official", "custom", "local"}:
             raise CatalogError("invalid_source_path")
+        url = url.strip()
         if mode == "custom":
             try:
                 validate_public_url(url)
             except ValueError as error:
                 raise CatalogError("invalid_source_path") from error
+        remembered_url = url if mode == "custom" else (url or self.url)
         async with self._source_lock:
             if self._closed:
                 raise CatalogError("not_ready")
             if self._flight is not None and not self._flight.done():
                 await asyncio.shield(self._flight)
-            target = Registry(self.hass, self.base_path, self.events, mode=mode, url=url)
+            target = Registry(self.hass, self.base_path, self.events, mode=mode, url=remembered_url)
             changed = target.source_key != self.source_key or (mode == "local" and pasted is not None)
             if mode == "local" and pasted is not None:
                 # Replacing a pasted catalog is intentional.
@@ -301,7 +307,9 @@ class Registry:
                 target.catalog = candidate
             elif not changed and self.catalog is not None:
                 target.catalog = self.catalog
-            elif mode != "local":
+            elif mode == "local":
+                await target.async_load()
+            else:
                 await target.async_load()
                 if (await target.async_refresh())["outcome"] == "error":
                     raise CatalogError(target.error or "invalid_schema")
@@ -322,6 +330,27 @@ class Registry:
         if self.mode == "local" and self.allow_install and self.catalog:
             options[CONF_CATALOG_LOCAL_DIGEST] = self.catalog.digest
         return options
+
+    def remembered_pasted(self) -> str:
+        """Return the last pasted catalog, including after another source is active."""
+        if self.mode == "local" and self.catalog is not None:
+            return self.catalog.raw.decode("utf-8")
+        path = _cache_path(self.base_path, _PASTED_SOURCE)
+        try:
+            with path.open("rb") as stream:
+                content = stream.read(MAX_CACHE + 1)
+        except OSError:
+            return ""
+        if len(content) > MAX_CACHE:
+            return ""
+        try:
+            envelope = json.loads(content)
+            wire = envelope["wire"]
+            if envelope["source"] != _PASTED_SOURCE or not isinstance(wire, str):
+                return ""
+        except (ValueError, TypeError, KeyError):
+            return ""
+        return wire
 
     async def async_close(self) -> None:
         """Stop the owned refresh and finish any persistence already in flight."""
@@ -362,26 +391,16 @@ class Registry:
         self.events.record("refresh_start", correlation=correlation)
         stage = "refresh_failure"
         try:
-            if self.mode in {"official", "custom"}:
-                conditional = previous.etag if previous else None
-                response = await (self.fetch(conditional) if self._fetch_injected else _fetch_json(
-                    self.url or PUBLISHED_CATALOG_URL, etag=conditional,
-                ))
-            elif self.catalog_file:
+            if self.catalog_file:
                 raw = await self.hass.async_add_executor_job(read_local_catalog, self.hass, self.catalog_file)
                 response = Response(200, body=raw)
-            elif self.catalog_file == "":
-                conditional = previous.etag if previous else None
-                # A Pages refresh performs exactly one request, including on errors.
-                response = await (
-                    self.fetch(conditional) if self._fetch_injected
-                    else _fetch_json(PUBLISHED_CATALOG_URL, etag=conditional)
-                )
             else:
                 conditional = previous.etag if previous else None
+                # A remembered custom URL must not replace the official catalog.
+                address = self.url if self.mode == "custom" else PUBLISHED_CATALOG_URL
                 response = await (
                     self.fetch(conditional) if self._fetch_injected
-                    else _fetch_json(PUBLISHED_CATALOG_URL, etag=conditional)
+                    else _fetch_json(address, etag=conditional)
                 )
 
             etag = response.etag if response.etag and _ETAG.fullmatch(response.etag) else None

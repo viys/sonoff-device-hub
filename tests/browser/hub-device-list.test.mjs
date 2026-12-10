@@ -15,7 +15,7 @@ test("catalog menu switches between URL and pasted JSON, and explains a local re
     await page.setContent("<sonoff-device-hub></sonoff-device-hub>");
     await page.addScriptTag({ path: panelPath, type: "module" });
     await page.evaluate(() => {
-      const state = { mode: "official", url: "", requests: [] };
+      const state = { mode: "official", url: "", pasted: "", requests: [] };
       const snapshot = () => ({ revision: 3, freshness: "fresh", last_checked_at: null,
         generated_at: null, outcome: "updated", safe_error: null, source_mode: state.mode });
       window.catalogSourceTest = state;
@@ -28,10 +28,11 @@ test("catalog menu switches between URL and pasted JSON, and explains a local re
               capabilities: ["status", "catalog", "discovery", "diagnostics"] };
             case "sonoff_device_hub/get_catalog_status": return snapshot();
             case "sonoff_device_hub/refresh_catalog": return { ...snapshot(), safe_error: "local_catalog" };
-            case "sonoff_device_hub/get_catalog_source": return { mode: state.mode, url: state.url, allow_install: false };
+            case "sonoff_device_hub/get_catalog_source": return {
+              mode: state.mode, url: state.url, pasted: state.pasted, allow_install: false };
             case "sonoff_device_hub/set_catalog_source":
               if (msg.pasted === "bad") throw Error("invalid_json");
-              Object.assign(state, { mode: msg.mode, url: msg.url ?? "" });
+              Object.assign(state, { mode: msg.mode, url: msg.url ?? state.url, pasted: msg.pasted ?? state.pasted });
               return snapshot();
             default: return { items: [], next_cursor: null, inventory_revision: "fixture", catalog_revision: 3 };
           }
@@ -43,25 +44,43 @@ test("catalog menu switches between URL and pasted JSON, and explains a local re
       await page.getByRole("menuitem", { name: "Catalog source" }).click();
     };
     await open();
+    await page.getByRole("button", { name: "My Devices" }).click();
+    await page.getByLabel("Search devices…").waitFor();
+    await open();
     await page.getByRole("radio", { name: "Custom URL" }).check();
     await page.getByLabel("Catalog URL").fill("https://example.com/catalog.json");
+    await page.getByRole("radio", { name: "Official" }).check();
+    await page.getByRole("radio", { name: "Custom URL" }).check();
+    assert.equal(await page.getByLabel("Catalog URL").inputValue(), "https://example.com/catalog.json");
     await page.getByRole("button", { name: "Validate and save" }).click();
     await page.waitForFunction(() => window.catalogSourceTest.mode === "custom");
+    assert.equal(await page.getByLabel("Catalog URL").inputValue(), "https://example.com/catalog.json");
     await open();
     await page.getByRole("radio", { name: "Paste JSON" }).check();
     await page.getByLabel("Catalog JSON").fill("bad");
     await page.getByRole("button", { name: "Validate and save" }).click();
     await page.getByText("The catalog source could not be saved.", { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.catalogSourceTest.mode), "custom");
-    await page.getByLabel("Catalog JSON").fill('{"schema_version":1}');
+    const pasted = '{"schema_version":1}';
+    await page.getByLabel("Catalog JSON").fill(pasted);
+    await page.getByRole("radio", { name: "Custom URL" }).check();
+    assert.equal(await page.getByLabel("Catalog URL").inputValue(), "https://example.com/catalog.json");
+    await page.getByRole("radio", { name: "Paste JSON" }).check();
+    assert.equal(await page.getByLabel("Catalog JSON").inputValue(), pasted);
     await page.getByRole("button", { name: "Validate and save" }).click();
     await page.waitForFunction(() => window.catalogSourceTest.mode === "local");
+    assert.equal(await page.getByLabel("Catalog JSON").inputValue(), pasted);
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Refresh catalog" }).click();
     await page.getByRole("button", { name: "Update local catalog" }).click();
     await page.getByRole("radio", { name: "Official" }).check();
     await page.getByRole("button", { name: "Validate and save" }).click();
     await page.waitForFunction(() => window.catalogSourceTest.mode === "official");
+    await open();
+    await page.getByRole("radio", { name: "Custom URL" }).check();
+    assert.equal(await page.getByLabel("Catalog URL").inputValue(), "https://example.com/catalog.json");
+    await page.getByRole("radio", { name: "Paste JSON" }).check();
+    assert.equal(await page.getByLabel("Catalog JSON").inputValue(), pasted);
   } finally {
     await browser.close();
   }
@@ -167,6 +186,47 @@ test("status panel uses HA auth, allows keyboard retry, and discards stale respo
   }
 });
 
+test("startup not_ready keeps loading until the entry can answer", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<sonoff-device-hub></sonoff-device-hub>");
+    await page.addScriptTag({ path: panelPath, type: "module" });
+    await page.evaluate(() => {
+      const pending = ["unknown_command", "not_ready"];
+      const panel = document.querySelector("sonoff-device-hub");
+      panel.hass = {
+        connection: Object.assign(new EventTarget(), { connected: true }),
+        callWS: (message) => {
+          if (message.type === "sonoff_device_hub/get_status") {
+            const code = pending.shift();
+            if (code) return Promise.reject({ code, message: "starting" });
+            return Promise.resolve({
+              api_version: 1, app_version: "0.4.1", readiness: "ready",
+              capabilities: ["status", "catalog", "discovery", "diagnostics"],
+            });
+          }
+          if (message.type === "sonoff_device_hub/get_catalog_status") {
+            return Promise.resolve({
+              freshness: "fresh", outcome: "updated", safe_error: null,
+              last_checked_at: null, generated_at: null,
+            });
+          }
+          return Promise.resolve({
+            items: [], next_cursor: null, inventory_revision: "fixture", catalog_revision: null,
+          });
+        },
+      };
+    });
+    await page.getByText("Loading Device Hub…").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Retry" }).count(), 0);
+    await page.getByText("v0.4.1", { exact: true }).waitFor({ timeout: 5000 });
+    await page.getByText("Catalog up to date", { exact: true }).waitFor();
+  } finally {
+    await browser.close();
+  }
+});
+
 test("device-first home opens a managed device detail without top-level extension tabs", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -254,7 +314,8 @@ test("device-first home opens a managed device detail without top-level extensio
               };
             case "sonoff_device_hub/approve_quirk":
               fixture.quirkRequests.push(message);
-              fixture.quirk.installed_version = fixture.quirkAction === "install" ? fixture.quirkPlanVersion : null;
+              fixture.quirk.installed_version = fixture.quirkAction === "remove" ? null : fixture.quirkPlanVersion;
+              if (fixture.quirkAction === "update") fixture.quirk.update_available = false;
               return { quirk: fixture.quirk };
             default:
               return { items: [], next_cursor: null, inventory_revision: "fixture", catalog_revision: 3 };
@@ -319,6 +380,29 @@ test("device-first home opens a managed device detail without top-level extensio
     await uninstall.waitFor();
     assert.deepEqual(await page.evaluate(() => window.blueprintFixture.quirkRequests.slice(-2)), [
       { type: "sonoff_device_hub/prepare_quirk", action: "install", device_id: "dev-1" },
+      { type: "sonoff_device_hub/approve_quirk", plan_id: "b".repeat(32), device_id: "dev-1" },
+    ]);
+    await page.evaluate(() => {
+      const fixture = window.blueprintFixture;
+      fixture.quirk.installed_version = "1.0.0";
+      fixture.quirk.available_version = "1.0.1";
+      fixture.quirk.update_available = true;
+      fixture.quirkPlanVersion = "1.0.1";
+      fixture.quirk.state = "idle";
+    });
+    await page.getByRole("button", { name: "← My Devices", exact: true }).click();
+    await page.getByRole("button", { name: /TP-WGZBA/ }).click();
+    const update = page.getByRole("button", { name: "Update", exact: true });
+    confirmDelete = false;
+    await update.click();
+    assert.equal(dialogMessages.at(-1), "Update the ZHA Quirk for TP-WGZBA 1.0.1?");
+    assert.equal(await page.evaluate(() => window.blueprintFixture.quirkRequests.length), 6);
+    confirmDelete = true;
+    await update.click();
+    await page.getByRole("button", { name: "Uninstall", exact: true }).waitFor();
+    assert.equal(await update.count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.blueprintFixture.quirkRequests.slice(-2)), [
+      { type: "sonoff_device_hub/prepare_quirk", action: "update", device_id: "dev-1" },
       { type: "sonoff_device_hub/approve_quirk", plan_id: "b".repeat(32), device_id: "dev-1" },
     ]);
     await page.getByRole("button", { name: "← My Devices", exact: true }).click();

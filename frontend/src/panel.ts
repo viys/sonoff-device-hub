@@ -14,6 +14,15 @@ type Page = "list" | "detail" | "cards" | "catalog" | "source";
 type SourceMode = "official" | "custom" | "local";
 type Show = "loading" | "ready" | "reconnecting" | "error";
 
+/** Cold start: the websocket is up before this config entry exists. */
+const ENTRY_WAIT_MS = 500;
+const ENTRY_WAIT_LIMIT = 360;
+
+function entryStillStarting(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === "not_ready" || code === "unknown_command";
+}
+
 class DeviceHubPanel extends LitElement {
   static properties = {
     hass: { attribute: false },
@@ -31,13 +40,15 @@ class DeviceHubPanel extends LitElement {
     detailLoading: { state: true },
     cards: { state: true }, cardEntity: { state: true }, cardBusy: { state: true },
     sourceMode: { state: true }, sourceUrl: { state: true }, sourceText: { state: true },
-    sourceInstall: { state: true }, sourceBusy: { state: true }, sourceSavedUrl: { state: true },
+    sourceInstall: { state: true }, sourceBusy: { state: true },
+    sourceSavedUrl: { state: true }, sourceSavedText: { state: true },
   };
 
   declare private sourceMode: SourceMode;
   declare private sourceUrl: string;
   declare private sourceSavedUrl: string;
   declare private sourceText: string;
+  declare private sourceSavedText: string;
   declare private sourceInstall: boolean;
   declare private sourceBusy: boolean;
 
@@ -170,6 +181,67 @@ class DeviceHubPanel extends LitElement {
       color: var(--warning-color, #c47817);
     }
     .notice { min-height: 1.6rem; margin-block: 0.35rem; }
+
+    .catalog-source {
+      display: grid;
+      gap: 1.25rem;
+      width: min(100%, 44rem);
+      margin-top: 0.35rem;
+    }
+    .catalog-source fieldset { margin: 0; padding: 0; border: 0; }
+    .catalog-source legend { padding: 0; margin-bottom: 0.45rem; color: var(--hub-secondary); }
+    .source-choices {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border: 1px solid var(--hub-edge);
+      border-radius: 0.45rem;
+      overflow: hidden;
+      background: var(--hub-surface);
+    }
+    .source-choices label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      min-height: 2.75rem;
+      margin: 0;
+      padding: 0.35rem 0.75rem;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+    .source-choices label + label { box-shadow: inset 1px 0 0 var(--hub-edge); }
+    .source-choices input { margin: 0; border-radius: 50%; accent-color: var(--hub-accent); }
+    .source-choices label:has(input:checked) {
+      background: var(--hub-accent);
+      color: var(--text-primary-color, #fff);
+    }
+    .source-choices label:has(input:checked) input { accent-color: var(--text-primary-color, #fff); }
+    .source-choices label:has(input:focus-visible) {
+      outline: 2px solid var(--hub-accent);
+      outline-offset: -2px;
+    }
+    .catalog-source > label { display: grid; gap: 0.45rem; }
+    .catalog-source > label:has(input[type="checkbox"]) {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.65rem;
+    }
+    .catalog-source input[type="url"],
+    .catalog-source textarea {
+      width: 100%;
+      font: inherit;
+      color: inherit;
+      box-sizing: border-box;
+      border: 1px solid var(--hub-edge);
+      border-radius: 0.45rem;
+      background: var(--hub-surface);
+      padding: 0.6rem 0.75rem;
+    }
+    .catalog-source input[type="url"] { min-height: 2.75rem; }
+    .catalog-source textarea { min-height: 16rem; resize: vertical; line-height: 1.45; }
+    .catalog-source textarea:focus-visible { outline: 2px solid var(--hub-accent); outline-offset: 2px; }
 
     .search { margin-block: 1rem; }
     .search input {
@@ -348,7 +420,7 @@ class DeviceHubPanel extends LitElement {
     this.refreshing = false;
     this.menuOpen = false;
     this.sourceMode = "official";
-    this.sourceUrl = this.sourceSavedUrl = this.sourceText = "";
+    this.sourceUrl = this.sourceSavedUrl = this.sourceText = this.sourceSavedText = "";
     this.sourceInstall = this.sourceBusy = false;
     this.blueprintBusy = false;
     this.installed = [];
@@ -418,8 +490,19 @@ class DeviceHubPanel extends LitElement {
     this.selection += 1;
     if (this.show !== "ready") this.show = "loading";
     try {
-      const hub = await call(hass, "get_status", isHubStatus);
-      if (sequence !== this.sequence) return;
+      // Keep loading while the config entry is still starting.
+      let hub: HubStatus | undefined;
+      for (let attempt = 0; attempt < ENTRY_WAIT_LIMIT; attempt += 1) {
+        try {
+          hub = await call(hass, "get_status", isHubStatus);
+          break;
+        } catch (error) {
+          if (!entryStillStarting(error) || attempt + 1 === ENTRY_WAIT_LIMIT) throw error;
+          await new Promise((resolve) => setTimeout(resolve, ENTRY_WAIT_MS));
+          if (sequence !== this.sequence || !this.connection?.connected) return;
+        }
+      }
+      if (hub === undefined || sequence !== this.sequence) return;
       let catalog = await call(hass, "get_catalog_status", isCatalog);
       for (let count = 0; catalog.outcome === "refreshing" && count < 44; count += 1) {
         await new Promise((resolve) => setTimeout(resolve, 500));
@@ -443,16 +526,19 @@ class DeviceHubPanel extends LitElement {
       this.quirkWorking = false;
       this.quirkError = undefined;
       const selectedId = this.device?.id;
-      this.device = undefined;
-      this.catalogDevice = undefined;
-      this.catalogDetail = undefined;
-      this.deviceMatches = [];
-      this.blueprintStatuses = {};
-      this.quirk = undefined;
-      this.page = "list";
+      const stayOnSource = this.page === "source";
+      if (!stayOnSource) {
+        this.device = undefined;
+        this.catalogDevice = undefined;
+        this.catalogDetail = undefined;
+        this.deviceMatches = [];
+        this.blueprintStatuses = {};
+        this.quirk = undefined;
+        this.page = "list";
+      }
       this.detailLoading = false;
       this.show = "ready";
-      if (selectedId) {
+      if (!stayOnSource && selectedId) {
         const again = devices.find((item) => item.id === selectedId);
         if (again) void this.openDevice(again);
       }
@@ -491,13 +577,15 @@ class DeviceHubPanel extends LitElement {
     this.menuOpen = false;
     if (!this.hass || this.sourceBusy) return;
     try {
-      const source = await this.hass.callWS<{ mode: SourceMode; url: string; allow_install: boolean }>({
+      const source = await this.hass.callWS<{
+        mode: SourceMode; url: string; pasted?: string; allow_install: boolean;
+      }>({
         type: "sonoff_device_hub/get_catalog_source",
       });
       this.sourceMode = source.mode;
       this.sourceUrl = this.sourceSavedUrl = source.url;
+      this.sourceText = this.sourceSavedText = source.pasted ?? "";
       this.sourceInstall = source.allow_install;
-      this.sourceText = "";
       this.announcement = undefined;
       this.page = "source";
     } catch {
@@ -514,9 +602,11 @@ class DeviceHubPanel extends LitElement {
       await this.hass.callWS({
         type: "sonoff_device_hub/set_catalog_source", mode: this.sourceMode,
         ...(this.sourceMode === "custom" ? { url: this.sourceUrl } : {}),
-        ...(this.sourceMode === "local" && this.sourceText ? { pasted: this.sourceText } : {}),
+        ...(this.sourceMode === "local" && this.sourceText !== this.sourceSavedText ? { pasted: this.sourceText } : {}),
         allow_install: this.sourceInstall,
       });
+      if (this.sourceMode === "custom") this.sourceSavedUrl = this.sourceUrl;
+      if (this.sourceMode === "local") this.sourceSavedText = this.sourceText;
       this.announcement = undefined;
       await this.load();
     } catch {
@@ -529,26 +619,31 @@ class DeviceHubPanel extends LitElement {
   /** Render mutually exclusive source choices and only the active input. */
   private renderCatalogSource() {
     const t = this.text;
-    const sameSource = this.sourceMode === this.catalog?.source_mode && !this.sourceText
+    const sameSource = this.sourceMode === this.catalog?.source_mode
+      && (this.sourceMode !== "local" || this.sourceText === this.sourceSavedText)
       && (this.sourceMode !== "custom" || this.sourceUrl === this.sourceSavedUrl);
     return html`
+      <button type="button" class="link" ?disabled=${this.sourceBusy}
+        @click=${() => this.backToDevices()}>← ${t.backToDevices}</button>
       <form class="catalog-source" @submit=${this.saveCatalogSource}>
         <fieldset ?disabled=${this.sourceBusy}>
           <legend>${t.catalogSource}</legend>
-          ${(["official", "custom", "local"] as const).map((mode) => html`
-            <label><input type="radio" name="catalog-source" .value=${mode}
-              .checked=${this.sourceMode === mode} @change=${() => {
-                this.sourceMode = mode;
-                this.sourceInstall = false;
-              }}>${{ official: t.sourceOfficial, custom: t.sourceCustom, local: t.sourceLocal }[mode]}</label>
-          `)}
+          <div class="source-choices">
+            ${(["official", "custom", "local"] as const).map((mode) => html`
+              <label><input type="radio" name="catalog-source" .value=${mode}
+                .checked=${this.sourceMode === mode} @change=${() => {
+                  this.sourceMode = mode;
+                  this.sourceInstall = false;
+                }}>${{ official: t.sourceOfficial, custom: t.sourceCustom, local: t.sourceLocal }[mode]}</label>
+            `)}
+          </div>
         </fieldset>
         ${this.sourceMode === "custom" ? html`<label>${t.sourceUrl}
           <input type="url" required maxlength="2048" .value=${this.sourceUrl}
             @input=${(e: Event) => { this.sourceUrl = (e.target as HTMLInputElement).value; this.sourceInstall = false; }}>
         </label>` : null}
         ${this.sourceMode === "local" ? html`<label>${t.sourceJson}
-          <textarea rows="8" maxlength="1048576" ?required=${this.catalog?.source_mode !== "local"}
+          <textarea rows="8" maxlength="1048576" required
             .value=${this.sourceText} @input=${(e: Event) => {
               this.sourceText = (e.target as HTMLTextAreaElement).value;
               this.sourceInstall = false;
@@ -560,7 +655,7 @@ class DeviceHubPanel extends LitElement {
         </label>` : null}
         <div class="actions">
           <button type="submit" class="primary" ?disabled=${this.sourceBusy}>${t.sourceSave}</button>
-          <button type="button" ?disabled=${this.sourceBusy} @click=${() => this.backToList()}>${t.cancel}</button>
+          <button type="button" ?disabled=${this.sourceBusy} @click=${() => this.backToDevices()}>${t.cancel}</button>
         </div>
       </form>`;
   }
@@ -586,6 +681,12 @@ class DeviceHubPanel extends LitElement {
       this.announcement = "downloadError";
     }
   };
+
+  /** Leave Catalog source for the My Devices list. */
+  private backToDevices() {
+    this.homeSegment = "devices";
+    void this.backToList();
+  }
 
   /** Return to the searchable list without clearing the current filter. */
   private async backToList() {
@@ -885,15 +986,18 @@ class DeviceHubPanel extends LitElement {
     </section>`;
   }
 
-  /** Confirm install/removal in a dialog and present reviewed updates on the card. */
+  /** Confirm install, update, and removal in the same browser dialog. */
   private async changeQuirk(action: "install" | "update" | "remove" | "confirm") {
     if (!this.hass || !this.quirk || this.quirkWorking) return;
     if (this.page !== "catalog" && !this.device) return;
-    const installVersion = action === "install" ? this.quirk.available_version : null;
-    if (action === "install") {
-      const version = installVersion ? ` ${installVersion}` : "";
-      if (!window.confirm(`${this.text.quirkInstallFor} ${this.quirk.device_model}${version}?`)) return;
-    }
+    const stagedVersion = action === "install" || action === "update" ? this.quirk.available_version : null;
+    const versionLabel = stagedVersion ? ` ${stagedVersion}` : "";
+    if (action === "install" && !window.confirm(
+      `${this.text.quirkInstallFor} ${this.quirk.device_model}${versionLabel}?`,
+    )) return;
+    if (action === "update" && !window.confirm(
+      `${this.text.quirkUpdateFor} ${this.quirk.device_model}${versionLabel}?`,
+    )) return;
     if (action === "remove" && !window.confirm(`${this.text.quirkRemoveFor} ${this.quirk.device_model}?`)) return;
     const selection = this.selection;
     let plan = this.quirkPlan;
@@ -908,14 +1012,10 @@ class DeviceHubPanel extends LitElement {
           action, ...scope,
         });
         if (selection !== this.selection) return;
-        if (plan.action !== action || (installVersion && plan.version !== installVersion)) throw new Error("format");
+        if (plan.action !== action || (stagedVersion && plan.version !== stagedVersion)) throw new Error("format");
         // Display the exact backup from preflight before allowing any file change.
-        if (action === "install" && plan.backup) {
+        if ((action === "install" || action === "update") && plan.backup) {
           if (!window.confirm(`${this.text.quirkBackup} ${plan.backup.source} → ${plan.backup.destination}?`)) return;
-        }
-        if (action === "update") {
-          this.quirkPlan = plan;
-          return;
         }
       }
       if (!plan) return;
