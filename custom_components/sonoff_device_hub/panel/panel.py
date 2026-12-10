@@ -51,7 +51,7 @@ async def async_setup_panel(hass: HomeAssistant, version: str) -> None:
             PANEL_PATH,
             PANEL_PATH,
             sidebar_title=NAME,
-            sidebar_icon="mdi:information-outline",
+            sidebar_icon="mdi:hub",
             module_url=f"{MODULE_URL}?v={version}-{sha256(module).hexdigest()}",
             require_admin=True,
             config_panel_domain=DOMAIN,
