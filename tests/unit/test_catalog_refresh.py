@@ -26,7 +26,7 @@ DEVICE = {
         {"id": "tp-mqtt", "integration": "mqtt", "predicates": {"manufacturer": "SONOFF", "model_id": "TP-WGZBA"}},
     ],
     "blueprints": ["door_window_link_tp_wgzba"],
-    "quirks": ["sonoff.tp-wgzba"],
+    "quirks": ["tp-wgzba-quirk"],
 }
 
 
@@ -60,15 +60,15 @@ class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
             "devices": [{
                 "id": DEVICE["id"], "manufacturer": DEVICE["manufacturer"], "model": DEVICE["model"],
                 "match_rules": DEVICE["match_rules"],
-                "blueprints": ["door_window_link_tp_wgzba"], "quirks": ["sonoff.tp-wgzba"],
+                "blueprints": ["door_window_link_tp_wgzba"], "quirks": ["tp-wgzba-quirk"],
             }],
             "blueprints": {"door_window_link_tp_wgzba": {
                 "version": version,
                 "import_url": "https://github.com/viys/sonoff-device-hub-extensions/blob/master/blueprints/automation/sonoff/door_window_link_tp_wgzba.yaml",
             }},
-            "quirks": {"sonoff.tp-wgzba": {
+            "quirks": {"tp-wgzba-quirk": {
                 "version": "1.0.0",
-                "download_url": "https://viys.github.io/sonoff-device-hub-extensions/quirks/sonoff.tp-wgzba/1.0.0/quirk.py",
+                "download_url": "https://viys.github.io/sonoff-device-hub-extensions/quirks/tp-wgzba-quirk/1.0.0/quirk.py",
             }},
         }).encode()
 
@@ -210,7 +210,7 @@ class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
         registry = Registry(self.hass, self.cache, EventLog(), mode="official")
         await registry.async_select("local", "", raw, False)
         devices = ([LocalDevice("tp", "Panel", "SONOFF", "TP-WGZBA", None, "zha")], 0)
-        updates = {("zha_quirk", "sonoff.tp-wgzba"), ("dashboard_card", "tp-wgzba-schedule-card"),
+        updates = {("zha_quirk", "tp-wgzba-quirk"), ("dashboard_card", "tp-wgzba-schedule-card"),
                    ("blueprint", "door_window_link_tp_wgzba")}
         view = build_view(devices, registry.catalog.data, "0.4.0", updates)
         self.assertTrue(view.devices[0]["update_available"])

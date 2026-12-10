@@ -28,11 +28,11 @@ DEFAULT_LIMIT = 50
 _CURSOR = probatio.All(str, probatio.Match(r"^[1-9][0-9]{0,8}\.[a-f0-9]{64}\Z"))
 _DEVICE = probatio.All(str, probatio.Match(r"^[a-zA-Z0-9_-]{1,64}\Z"))
 _CATALOG_DEVICE = probatio.All(str, probatio.Match(r"^[a-z0-9]+(?:-[a-z0-9]+)*\Z"))
-# Blueprint stem ids (remote_temperature_...) or quirk/publisher ids (sonoff.tp-wgzba).
+# Blueprint stem ids (remote_temperature_...) or quirk slugs (tp-wgzba-quirk).
 _EXTENSION = probatio.All(
     str, probatio.Length(max=129),
     probatio.Match(
-        r"^(?:[a-z0-9]+(?:_[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*)\Z"
+        r"^(?:[a-z0-9]+(?:_[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*)\Z"
     ),
 )
 _OPERATION = probatio.All(str, probatio.Match(r"^[a-f0-9]{32}\Z"))

@@ -66,13 +66,13 @@ class SupportedDevicesTests(unittest.IsolatedAsyncioTestCase):
         ], 0)
         folder = Path(self.enterContext(TemporaryDirectory()))
         runtime = Runtime(HomeAssistant(str(folder)), "0.3.2")
-        runtime.registry.catalog = SimpleNamespace(data=self.data)
+        runtime.registry.catalog = SimpleNamespace(data=self.data, digest="0" * 64)
         # Read a Settings-imported Blueprint without a Hub installation record.
         blueprint = folder / "blueprints" / "automation" / runtime.source.blueprint_owner / "remote_source_link_snzb02dr2.yaml"
         blueprint.parent.mkdir(parents=True)
         blueprint.write_text("# sonoff_version: 0.9.0\nblueprint: {name: Sensor}\n", encoding="utf-8")
         runtime.quirks = SimpleNamespace(installed_record=Mock(side_effect=lambda extension_id: (
-            {"version": "0.9.0"} if extension_id == "sonoff.tp-wgzba" else None
+            {"version": "0.9.0"} if extension_id == "tp-wgzba-quirk" else None
         )))
         runtime.cards.async_list = AsyncMock(return_value=[
             {"id": "tp-wgzba-schedule-card", "state": "installed", "update_available": True},

@@ -23,7 +23,7 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
             fetch.return_value = _QUIRK
             entry = {"version": "1.0.0"}
             with self.assertRaisesRegex(QuirkSourceError, "invalid_source_path"):
-                await fetch_published_quirk("sonoff.tp-wgzba", entry)
+                await fetch_published_quirk("tp-wgzba-quirk", entry)
             fetch.assert_not_called()
 
     async def test_v3_quirk_fetch_uses_the_announced_location(self) -> None:
@@ -32,7 +32,7 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
         entry = {"version": "1.0.0", "download_url": url}
         with patch("custom_components.sonoff_device_hub.quirks.quirk_source._fetch_raw", new_callable=AsyncMock) as fetch:
             fetch.return_value = _QUIRK
-            self.assertEqual(await fetch_published_quirk("sonoff.tp-wgzba", entry), ("sonoff.tp-wgzba", _QUIRK))
+            self.assertEqual(await fetch_published_quirk("tp-wgzba-quirk", entry), ("tp-wgzba-quirk", _QUIRK))
             self.assertEqual(fetch.await_args.args, (url,))
 
     def _runtime(self) -> Runtime:
@@ -46,14 +46,14 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
         runtime.registry.catalog.data = {
             "devices": [
                 {"id": "tp-wgzba", "model": "TP-WGZBA", "manufacturer": "SONOFF",
-                 "quirks": ["sonoff.tp-wgzba"]},
+                 "quirks": ["tp-wgzba-quirk"]},
                 {"id": "trv-zbl", "model": "TRV-ZBL", "manufacturer": "SONOFF",
-                 "quirks": ["sonoff.trv-zbl"]},
+                 "quirks": ["trv-zbl-quirk"]},
             ],
             "quirks": {
-                "sonoff.tp-wgzba": {
+                "tp-wgzba-quirk": {
                     "version": "1.0.0",
-                    "download_url": "https://example.com/quirks/sonoff.tp-wgzba/1.0.0/quirk.py",
+                    "download_url": "https://example.com/quirks/tp-wgzba-quirk/1.0.0/quirk.py",
                 },
             },
         }
@@ -65,11 +65,11 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
             "custom_components.sonoff_device_hub.runtime.runtime.fetch_published_quirk",
             new_callable=AsyncMock,
         ) as fetch:
-            status = await runtime.async_quirk_display_status("sonoff.tp-wgzba")
+            status = await runtime.async_quirk_display_status("tp-wgzba-quirk")
         fetch.assert_not_called()
         self.assertIsNotNone(status)
         assert status is not None
-        self.assertEqual(status["extension_id"], "sonoff.tp-wgzba")
+        self.assertEqual(status["extension_id"], "tp-wgzba-quirk")
         self.assertEqual(status["available_version"], "1.0.0")
         self.assertIsNone(status["installed_version"])
         self.assertEqual(status["device_model"], "TP-WGZBA")
@@ -82,7 +82,7 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
             "version": "1.0.0", "digest": _DIGEST,
             "device_id": GLOBAL_DEVICE_ID, "directory": "/tmp", "bytes": "", "fingerprint": "f" * 64,
         })
-        status = await runtime.async_quirk_display_status("sonoff.tp-wgzba", device_id="dev-1")
+        status = await runtime.async_quirk_display_status("tp-wgzba-quirk", device_id="dev-1")
         assert status is not None
         self.assertEqual(status["installed_version"], "1.0.0")
         self.assertEqual(status["device_id"], "dev-1")
@@ -91,7 +91,7 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
         runtime = self._runtime()
 
         async def fake_fetch(extension_id: str, entry: dict, *, official: bool = False):
-            self.assertEqual(extension_id, "sonoff.tp-wgzba")
+            self.assertEqual(extension_id, "tp-wgzba-quirk")
             self.assertTrue(entry["download_url"].endswith("/quirk.py"))
             self.assertFalse(official)
             return extension_id, _QUIRK
@@ -103,17 +103,17 @@ class QuirkBindTests(unittest.IsolatedAsyncioTestCase):
             ),
             patch.object(runtime, "async_init_quirks", AsyncMock()),
         ):
-            binding = await runtime.async_ensure_quirk_binding("sonoff.tp-wgzba")
+            binding = await runtime.async_ensure_quirk_binding("tp-wgzba-quirk")
 
-        self.assertEqual(binding.candidate.extension_id, "sonoff.tp-wgzba")
+        self.assertEqual(binding.candidate.extension_id, "tp-wgzba-quirk")
         self.assertEqual(binding.device_id, GLOBAL_DEVICE_ID)
-        self.assertIs(runtime.binding_for(extension_id="sonoff.tp-wgzba"), binding)
-        self.assertIsNone(runtime.binding_for(extension_id="sonoff.trvzbl"))
+        self.assertIs(runtime.binding_for(extension_id="tp-wgzba-quirk"), binding)
+        self.assertIsNone(runtime.binding_for(extension_id="trv-zbl-quirk"))
 
     async def test_ensure_binding_missing_catalog_raises(self) -> None:
         runtime = self._runtime()
         with self.assertRaises(QuirkPreflightError):
-            await runtime.async_ensure_quirk_binding("sonoff.missing")
+            await runtime.async_ensure_quirk_binding("missing-quirk")
 
 
 if __name__ == "__main__":

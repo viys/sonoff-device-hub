@@ -13,7 +13,7 @@ from ..catalog.public_urls import public_connector
 
 MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
 SOURCE_TIMEOUT = 60
-_EXTENSION_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*$")
+_EXTENSION_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 class QuirkSourceError(ValueError):

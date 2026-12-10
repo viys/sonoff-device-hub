@@ -28,8 +28,8 @@ def sample_catalog() -> dict:
             "trv_target_temperature_link_tp_wgzba": _blueprint("trv_target_temperature_link_tp_wgzba"),
         },
         "quirks": {
-            "sonoff.tp-wgzba": _quirk("sonoff.tp-wgzba"),
-            "sonoff.trv-zbl": _quirk("sonoff.trv-zbl"),
+            "tp-wgzba-quirk": _quirk("tp-wgzba-quirk"),
+            "trv-zbl-quirk": _quirk("trv-zbl-quirk"),
         },
         "dashboard": {
             "tp-wgzba-schedule-card": {
@@ -74,7 +74,7 @@ def sample_catalog() -> dict:
                     },
                 ],
                 "blueprints": ["door_window_link_tp_wgzba"],
-                "quirks": ["sonoff.tp-wgzba"],
+                "quirks": ["tp-wgzba-quirk"],
                 "dashboard": ["tp-wgzba-schedule-card"],
             },
             {
@@ -94,7 +94,7 @@ def sample_catalog() -> dict:
                     },
                 ],
                 "blueprints": ["trv_target_temperature_link_tp_wgzba"],
-                "quirks": ["sonoff.trv-zbl"],
+                "quirks": ["trv-zbl-quirk"],
                 "dashboard": ["trv-schedule-card"],
             },
         ],
