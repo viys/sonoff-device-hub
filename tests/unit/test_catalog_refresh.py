@@ -12,7 +12,12 @@ from custom_components.sonoff_device_hub.config_flow import DeviceHubOptionsFlow
 from custom_components.sonoff_device_hub.runtime.discovery import LocalDevice, build_view
 from custom_components.sonoff_device_hub.runtime.events import EventLog
 from custom_components.sonoff_device_hub.catalog.registry import Registry, Response, read_local_catalog
-from custom_components.sonoff_device_hub.runtime.const import PUBLISHED_CATALOG_URL
+from custom_components.sonoff_device_hub.runtime.const import (
+    DEFAULT_EXTENSIONS_REF,
+    DEFAULT_EXTENSIONS_REPOSITORY,
+    PAGES_BASE_URL,
+    PUBLISHED_CATALOG_URL,
+)
 from custom_components.sonoff_device_hub.catalog.registry_schema import CatalogError
 from custom_components.sonoff_device_hub.catalog.public_urls import PublicResolver
 from support.catalog_sample import sample_catalog_bytes, sample_catalog_text
@@ -65,11 +70,17 @@ class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
             }],
             "blueprints": {"door_window_link_tp_wgzba": {
                 "version": version,
-                "import_url": "https://github.com/viys/sonoff-device-hub-extensions/blob/master/blueprints/automation/sonoff/door_window_link_tp_wgzba.yaml",
+                "import_url": (
+                    f"https://github.com/{DEFAULT_EXTENSIONS_REPOSITORY}/blob/"
+                    f"{DEFAULT_EXTENSIONS_REF}/blueprints/automation/sonoff/"
+                    "door_window_link_tp_wgzba.yaml"
+                ),
             }},
             "quirks": {"tp-wgzba-quirk": {
                 "version": "1.0.0",
-                "download_url": "https://viys.github.io/sonoff-device-hub-extensions/quirks/tp-wgzba-quirk/1.0.0/quirk.py",
+                "download_url": (
+                    f"{PAGES_BASE_URL}/quirks/tp-wgzba-quirk/1.0.0/quirk.py"
+                ),
             }},
         }).encode()
 

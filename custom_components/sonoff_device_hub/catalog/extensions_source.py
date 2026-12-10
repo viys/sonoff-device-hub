@@ -52,9 +52,10 @@ def normalize_ref(value: str) -> str:
 class ExtensionsSource:
     """Where Hub reads catalog JSON and blueprint/quirk artifacts.
 
-    Retarget production defaults in ``const.DEFAULT_EXTENSIONS_REPOSITORY`` /
-    ``DEFAULT_EXTENSIONS_REF`` (see comments there). All URL builders and the
-    native blueprint folder name (``blueprint_owner``) follow ``repository``+``ref``.
+    Retarget production defaults in ``const.DEFAULT_HUB_REPOSITORY``,
+    ``DEFAULT_EXTENSIONS_REPOSITORY``, and ``DEFAULT_EXTENSIONS_REF`` (see
+    comments there). All URL builders and the native blueprint folder name
+    (``blueprint_owner``) follow ``repository``+``ref``.
     """
 
     repository: str

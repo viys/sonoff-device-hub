@@ -10,29 +10,35 @@ from uuid import uuid4
 
 from .quirk_config import ensure_quirks_directory
 from .quirk_preflight import MAX_QUIRK_BYTES, QuirkPreflightError, quirk_directory_path
-from ..catalog.registry_schema import quirk_version_segment
+from ..catalog.registry_schema import is_semver, quirk_version_segment
 
 
 _IDENTITY = re.compile(
     r"(?:[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*|[a-z0-9]+(?:-[a-z0-9]+)*)"
 )
 _DIGEST = re.compile(r"[a-f0-9]{64}")
+# Hub publishes only SemVer module names; other sonoff_hub_* basenames are treated as user files.
+_HUB_OWNED_NAME = re.compile(r"sonoff_hub_[a-z0-9_]+_\d+_\d+_\d+\.py")
+
+
+def is_hub_owned_quirk_filename(name: str) -> bool:
+    """Return whether a basename matches the current Hub-managed SemVer module layout."""
+    return bool(_HUB_OWNED_NAME.fullmatch(name))
 
 
 class QuirkFile:
-    """Address one exact version by a safe filename and its verified checksum."""
+    """Address one exact SemVer release by a safe filename and its verified checksum."""
 
-    def __init__(self, directory: Path, extension_id: str, digest: str, *, version: str | None = None) -> None:
+    def __init__(self, directory: Path, extension_id: str, digest: str, *, version: str) -> None:
         """Bind to operator configuration and generate a unique Python module name."""
-        if len(extension_id) > 129 or not _IDENTITY.fullmatch(extension_id) or not _DIGEST.fullmatch(digest):
+        if (
+            len(extension_id) > 129 or not _IDENTITY.fullmatch(extension_id) or not _DIGEST.fullmatch(digest)
+            or not is_semver(version)
+        ):
             raise QuirkPreflightError("invalid_request")
         self.directory = quirk_directory_path(str(directory))
         name = extension_id.replace(".", "__").replace("-", "_")
-        if version is not None:
-            segment = quirk_version_segment(version)
-            self.filename = f"sonoff_hub_{name}_{segment}.py"
-        else:
-            self.filename = f"sonoff_hub_{name}_{digest}.py"
+        self.filename = f"sonoff_hub_{name}_{quirk_version_segment(version)}.py"
         self.digest = digest
         self.version = version
 

@@ -28,7 +28,9 @@ class NativeActivationTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as scratch:
             directory = Path(scratch)
             content = b"# inert\n"
-            artifact = QuirkFile(directory, "test-sonoff.c3-inert", sha256(content).hexdigest())
+            artifact = QuirkFile(
+                directory, "test-sonoff.c3-inert", sha256(content).hexdigest(), version="1.0.0",
+            )
             artifact.path.write_bytes(b"# foreign owner\n")
             with self.assertRaisesRegex(QuirkPreflightError, "^ownership_conflict$"):
                 artifact.publish(content)
@@ -66,7 +68,7 @@ QuirkBuilder({MANUFACTURER!r}, {MODEL!r}).replaces(FixtureRevision{release}).add
                 digest = sha256(content).hexdigest()
                 verify_reviewed_quirk(content, size=len(content), artifact_digest=digest, reviewed_digest=digest, target=identity)
                 # Immutable module names avoid stale compiled code with same-size rapid updates.
-                artifact = QuirkFile(directory, "test-sonoff.c3-inert", digest)
+                artifact = QuirkFile(directory, "test-sonoff.c3-inert", digest, version=f"1.0.{release}")
                 if previous is not None:
                     previous.retire()
                 artifact.publish(content)

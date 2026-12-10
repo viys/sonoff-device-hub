@@ -46,7 +46,7 @@ SAFE_ERRORS = frozenset({
     "journal_unavailable", "idempotency_conflict", "recovery_required", "backup_unavailable",
     "references_unavailable", "blueprint_in_use", "incompatible_inputs", "forbidden",
     "remove_in_settings", "verification_failed",
-    "legacy_revision", "version_conflict", "verification_pending", "target_changed",
+    "version_conflict", "verification_pending", "target_changed",
     "digest_mismatch", "identity_mismatch", "invalid_source", "invalid_source_path",
     "zha_not_ready", "incompatible_device", "quirks_disabled", "quirks_not_configured",
     "quirks_restart_required", "quirks_config_unavailable",

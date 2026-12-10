@@ -17,9 +17,10 @@ from zigpy.const import SIG_ENDPOINTS, SIG_EP_INPUT, SIG_EP_OUTPUT, SIG_EP_PROFI
 from zigpy.device import ZigbeeDevice
 from zigpy.zcl.clusters.general import Ota
 
+from .quirk_file import is_hub_owned_quirk_filename
 from .quirk_preflight import (
     MAX_QUIRK_BYTES, EndpointEvidence, QuirkPreflightError, QuirkTarget,
-    configured_directory, custom_quirk_models, is_single_model_quirk,
+    configured_directory, custom_quirk_models,
 )
 
 
@@ -126,7 +127,7 @@ def _read_script(path: Path) -> bytes | None:
 
 
 def plan_custom_quirk_backup(directory: Path, target: QuirkTarget, candidate: bytes) -> QuirkBackup | None:
-    """Inspect loadable scripts and select at most one provable, single-model conflict."""
+    """Back up one same-model custom script; keep Hub installs independent of user filenames."""
     root = configured_directory(str(directory))
     identity = (target.manufacturer, target.model)
     dependencies = set()
@@ -151,14 +152,12 @@ def plan_custom_quirk_backup(directory: Path, target: QuirkTarget, candidate: by
                     dependencies.update(node.module.split("."))
                 if isinstance(node, (ast.Import, ast.ImportFrom)):
                     dependencies.update(part for alias in node.names for part in alias.name.split("."))
-            if name.startswith("sonoff_hub_"):
+            if is_hub_owned_quirk_filename(name):
                 continue
             models = custom_quirk_models(tree)
             if identity in models:
-                if (
-                    models != {identity} or folder != root or name == "__init__.py"
-                    or not path.stem.isidentifier() or not is_single_model_quirk(tree, identity)
-                ):
+                # Backup only stores a root basename, so package layouts stay unresolved conflicts.
+                if folder != root or name == "__init__.py":
                     raise QuirkPreflightError("custom_quirk_conflict")
                 conflicts.append((path, sha256(raw).hexdigest()))
     if not conflicts:

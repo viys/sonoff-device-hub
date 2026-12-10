@@ -17,13 +17,13 @@ from homeassistant.helpers.storage import Store
 
 from ..runtime.const import DOMAIN
 from .quirk_config import ensure_zha_custom_quirks_path
-from .quirk_file import QuirkFile
+from .quirk_file import QuirkFile, is_hub_owned_quirk_filename
 from .quirk_ha import QuirkBackup, QuirkObservation, move_quirk_backup, plan_custom_quirk_backup, require_no_conflict
 from .quirk_preflight import (
     MAX_QUIRK_BYTES, QuirkPreflightError, QuirkTarget,
     configured_directory, verify_reviewed_quirk,
 )
-from ..catalog.registry_schema import GIT_COMMIT, MAX_SEQUENCE, is_semver, quirk_update_available
+from ..catalog.registry_schema import is_semver, quirk_update_available
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _EXTENSION = re.compile(
@@ -77,7 +77,7 @@ class _Plan:
 
 
 def _installed_semver(record: dict) -> str | None:
-    version = record.get("version") or record.get("commit")
+    version = record.get("version")
     return version if isinstance(version, str) and is_semver(version) else None
 
 
@@ -92,20 +92,12 @@ def _fingerprint(target: QuirkTarget) -> str:
 
 def _valid_record(record: object) -> bool:
     """Check persisted ownership and its exact rollback bytes before use."""
-    fields = {"device_id", "directory", "digest", "bytes", "fingerprint"}
-    if not isinstance(record, dict):
+    fields = {"device_id", "directory", "digest", "bytes", "fingerprint", "version"}
+    if not isinstance(record, dict) or set(record) != fields:
         return False
-    if set(record) == fields | {"version"}:
-        revision_valid = isinstance(record["version"], str) and (
-            is_semver(record["version"]) or (0 < len(record["version"]) <= 64)
-        )
-    elif set(record) == fields | {"commit", "publication_sequence"}:
-        revision_valid = (isinstance(record["commit"], str) and GIT_COMMIT.fullmatch(record["commit"])
-                          and type(record["publication_sequence"]) is int
-                          and 1 <= record["publication_sequence"] <= MAX_SEQUENCE)
-    else:
+    if not isinstance(record["version"], str) or not is_semver(record["version"]):
         return False
-    if not revision_valid or not all(isinstance(record[field], str) for field in fields) or not (
+    if not all(isinstance(record[field], str) for field in fields) or not (
         re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", record["device_id"])
         and _DIGEST.fullmatch(record["digest"])
         and _DIGEST.fullmatch(record["fingerprint"])
@@ -158,7 +150,11 @@ def _valid_state(state: object) -> bool:
         if not all(isinstance(field, str) for field in (source, destination, digest)) or not _DIGEST.fullmatch(digest):
             return False
         path = Path(source)
-        if not path.stem.isidentifier() or path.name != source or path.suffix != ".py" or path.name.startswith("sonoff_hub_"):
+        # Accept any user basename; only reject path separators and Hub SemVer modules.
+        if (
+            path.name != source or path.suffix != ".py" or path.name.startswith(".")
+            or is_hub_owned_quirk_filename(path.name)
+        ):
             return False
         if destination not in (path.with_suffix(".back").name, path.with_suffix(f".{digest[:12]}.back").name):
             return False
@@ -248,14 +244,12 @@ class QuirkLifecycle:
         # Ownership is per extension id (model-global); device_id is display context only.
         installed = current["installed"].get(candidate.extension_id)
         installed_version = _installed_semver(installed) if installed else None
-        if installed and installed_version is None:
-            installed_version = installed.get("version") or installed.get("commit")
         available_version = candidate.commit if is_semver(candidate.commit) else None
         return {
             "extension_id": candidate.extension_id,
             "available_version": available_version,
             "installed_version": installed_version,
-            "legacy_installed": installed is not None and _installed_semver(installed) is None,
+            "legacy_installed": False,
             "update_available": quirk_update_available(installed_version, available_version),
             **self.operation_status(owner, candidate.extension_id),
             "device_id": binding.device_id, "device_model": candidate.target.model,
@@ -332,15 +326,14 @@ class QuirkLifecycle:
             ):
                 raise QuirkPreflightError("target_changed")
             old_version = _installed_semver(before)
+            if old_version is None:
+                raise QuirkPreflightError("ownership_conflict")
             old = QuirkFile(
                 Path(before["directory"]), plan.extension_id, before["digest"],
                 version=old_version,
             )
             if old.read() is None:
-                legacy = QuirkFile(Path(before["directory"]), plan.extension_id, before["digest"])
-                if legacy.read() is None:
-                    raise QuirkPreflightError("ownership_conflict")
-                old = legacy
+                raise QuirkPreflightError("ownership_conflict")
         if not global_install:
             require_no_conflict(plan.observation, self._package_root, old.path if old else None)
         candidate = plan.candidate
@@ -352,7 +345,7 @@ class QuirkLifecycle:
         if before is not None:
             installed_version = _installed_semver(before)
             if installed_version is None:
-                raise QuirkPreflightError("legacy_revision")
+                raise QuirkPreflightError("ownership_conflict")
             if not quirk_update_available(installed_version, artifact_version):
                 raise QuirkPreflightError("no_update")
         if not global_install:
@@ -508,10 +501,7 @@ class QuirkLifecycle:
         """Check Hub-owned files and that ZHA is not still applying the displaced Hub quirk."""
         displaced_path = None
         if displaced is not None:
-            old = QuirkFile(
-                Path(displaced["directory"]), extension_id, displaced["digest"],
-                version=_installed_semver(displaced),
-            )
+            old = QuirkLifecycle._owned_file(extension_id, displaced)
             if old.read() is not None:
                 raise QuirkPreflightError("verification_pending")
             displaced_path = str(old.path)
@@ -522,11 +512,7 @@ class QuirkLifecycle:
             ):
                 raise QuirkPreflightError("verification_pending")
             return
-        file = QuirkFile(
-            Path(desired["directory"]), extension_id, desired["digest"], version=_installed_semver(desired),
-        )
-        if file.read() is None:
-            file = QuirkFile(Path(desired["directory"]), extension_id, desired["digest"])
+        file = QuirkLifecycle._owned_file(extension_id, desired)
         if (file.read() is None or observation.selected_source != str(file.path)
                 or observation.active_source != str(file.path)):
             raise QuirkPreflightError("verification_pending")
@@ -566,15 +552,11 @@ class QuirkLifecycle:
 
     @staticmethod
     def _owned_file(extension_id: str, record: dict) -> QuirkFile:
-        """Resolve the SemVer or legacy digest filename for a journaled quirk."""
-        path = Path(record["directory"])
-        versioned = QuirkFile(
-            path, extension_id, record["digest"], version=_installed_semver(record),
-        )
-        if versioned.version is not None and versioned.read() is not None:
-            return versioned
-        legacy = QuirkFile(path, extension_id, record["digest"])
-        return legacy if legacy.read() is not None or versioned.version is None else versioned
+        """Resolve the SemVer filename for a journaled quirk."""
+        version = _installed_semver(record)
+        if version is None:
+            raise QuirkPreflightError("ownership_conflict")
+        return QuirkFile(Path(record["directory"]), extension_id, record["digest"], version=version)
 
     @staticmethod
     def _restore(extension_id: str, before: dict | None, after: dict | None, remove_confirmed: bool) -> None:

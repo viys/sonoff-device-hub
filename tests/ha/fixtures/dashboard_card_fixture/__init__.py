@@ -15,6 +15,10 @@ async def async_setup(hass, config):
     from custom_components.sonoff_device_hub.cards import dashboard_cards
     from custom_components.sonoff_device_hub.cards.card_asset import CardError
     from custom_components.sonoff_device_hub.catalog import registry
+    from custom_components.sonoff_device_hub.runtime.const import (
+        DEFAULT_EXTENSIONS_REF,
+        DEFAULT_EXTENSIONS_REPOSITORY,
+    )
     from custom_components.sonoff_device_hub.runtime.discovery import LocalDevice
 
     root = Path(hass.config.path("dashboard-fixture"))
@@ -43,7 +47,10 @@ async def async_setup(hass, config):
             blueprint_ids.append(name)
             blueprints[name] = {
                 "version": "1.0.0",
-                "import_url": f"https://github.com/viys/sonoff-device-hub-extensions/blob/master/blueprints/{relative}",
+                "import_url": (
+                    f"https://github.com/{DEFAULT_EXTENSIONS_REPOSITORY}/blob/"
+                    f"{DEFAULT_EXTENSIONS_REF}/blueprints/{relative}"
+                ),
             }
         quirks = {}
         quirk_ids = []

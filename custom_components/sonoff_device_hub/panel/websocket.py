@@ -46,7 +46,7 @@ _QUIRK_ERRORS = {
     "operation_pending", "ownership_conflict", "quirks_not_configured", "quirks_restart_required",
     "quirks_config_unavailable", "recovery_required", "target_changed",
     "unidentified_quirk", "unreviewed_code", "verification_pending", "version_conflict", "built_in_quirk_conflict",
-    "custom_quirk_conflict", "legacy_revision", "no_update",
+    "custom_quirk_conflict", "no_update",
 }
 
 

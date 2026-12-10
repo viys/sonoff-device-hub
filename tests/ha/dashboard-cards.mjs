@@ -29,7 +29,7 @@ await ha.waitFor(async () => (await admin.raw("dashboard_card_fixture/control", 
   "fixture transport registration");
 const form = await ha.http("/api/config/config_entries/flow", { method: "POST", token, body: { handler: domain } });
 const created = await ha.http("/api/config/config_entries/flow/" + form.flow_id, {
-  method: "POST", token, body: { extensions_repository: "viys/sonoff-device-hub-extensions", extensions_ref: "master" },
+  method: "POST", token, body: {},
 });
 assert.equal(created.type, "create_entry");
 

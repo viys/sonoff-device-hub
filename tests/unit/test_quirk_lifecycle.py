@@ -13,7 +13,7 @@ from unittest.mock import patch
 from custom_components.sonoff_device_hub.quirks.quirk_file import QuirkFile
 from custom_components.sonoff_device_hub.quirks.quirk_ha import QuirkObservation
 from custom_components.sonoff_device_hub.quirks.quirk_lifecycle import (
-    GLOBAL_DEVICE_ID, QuirkLifecycle, ReviewedQuirk, ReviewedQuirkBinding,
+    GLOBAL_DEVICE_ID, QuirkLifecycle, ReviewedQuirk, ReviewedQuirkBinding, _valid_state,
 )
 from custom_components.sonoff_device_hub.quirks.quirk_preflight import EndpointEvidence, QuirkPreflightError, QuirkTarget
 
@@ -145,6 +145,33 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(unrelated.is_file())
         self.assertEqual(self.path(item).read_bytes(), item.artifact)
 
+    def test_journal_accepts_arbitrary_backup_filenames(self):
+        """Keep pending backup basenames that users may choose outside Python identifiers."""
+        from base64 import b64encode
+
+        raw = candidate(1).artifact
+        digest = sha256(raw).hexdigest()
+        after = {
+            "device_id": GLOBAL_DEVICE_ID, "directory": str(self.directory), "digest": digest,
+            "bytes": b64encode(raw).decode(), "fingerprint": "1" * 64, "version": "1.0.1",
+        }
+        pending = {
+            "id": "a" * 32, "owner": "owner", "extension_id": EXTENSION, "action": "install",
+            "before": None, "after": after, "state": "applying",
+            "backup": {
+                "source": "tp-wgzba.py", "destination": "tp-wgzba.back", "digest": "b" * 64,
+            },
+        }
+        self.assertTrue(_valid_state({"installed": {}, "pending": pending}))
+        # Non-canonical sonoff_hub_* names are user files and may be backed up.
+        pending["backup"]["source"] = "sonoff_hub_tp_wgzba.py"
+        pending["backup"]["destination"] = "sonoff_hub_tp_wgzba.back"
+        self.assertTrue(_valid_state({"installed": {}, "pending": pending}))
+        # Canonical Hub SemVer modules are never backup sources.
+        pending["backup"]["source"] = "sonoff_hub_test_sonoff__c3_inert_1_0_1.py"
+        pending["backup"]["destination"] = "sonoff_hub_test_sonoff__c3_inert_1_0_1.back"
+        self.assertFalse(_valid_state({"installed": {}, "pending": pending}))
+
     async def test_failed_catalog_publish_keeps_the_custom_quirk_enabled(self):
         """Never disable a user's script when the new Hub file cannot be published."""
         item = candidate(1)
@@ -223,31 +250,6 @@ class QuirkLifecycleTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(QuirkPreflightError, "^ownership_conflict$"):
             await self.manager.async_rollback("owner", plan["plan_id"])
         self.assertEqual(self.path(second).read_bytes(), second.artifact)
-
-    async def test_legacy_record_retains_ownership_without_inventing_commit(self):
-        """Allow removal of a managed legacy file without inventing a commit."""
-        item = candidate(1)
-        await self.apply("install", item)
-        self.activate(item)
-        # Rewrite to pre-SemVer on-disk naming + non-SemVer journal label.
-        versioned = self.path(item)
-        digest_path = QuirkFile(self.directory, EXTENSION, item.artifact_digest).path
-        versioned.replace(digest_path)
-        legacy = self.host.persisted["installed"][EXTENSION]
-        legacy["version"] = "owned-without-semver"
-        self.observation = replace(
-            self.observation, selected_source=str(digest_path), active_source=str(digest_path),
-        )
-        self.manager = await self.reload()
-        binding = ReviewedQuirkBinding(self.manager, "device", candidate(2))
-        status = self.manager.describe("owner", binding)
-        self.assertTrue(status["legacy_installed"])
-        self.assertEqual(status["installed_version"], "owned-without-semver")
-        with self.assertRaisesRegex(QuirkPreflightError, "^legacy_revision$"):
-            await self.manager.async_prepare("owner", "device", "update", EXTENSION, binding.candidate)
-        await self.apply("remove")
-        self.assertFalse(digest_path.exists())
-        self.assertEqual(self.host.persisted["installed"], {})
 
     async def test_new_commit_with_equal_bytes_does_not_offer_update(self):
         """Keep the installed file when a PR commit changes only unrelated content."""

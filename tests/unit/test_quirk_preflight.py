@@ -10,7 +10,8 @@ from unittest.mock import Mock, patch
 
 from custom_components.sonoff_device_hub.quirks import quirk_ha
 from custom_components.sonoff_device_hub.quirks.quirk_ha import (
-    QuirkObservation, cached_target, move_quirk_backup, plan_custom_quirk_backup, require_no_conflict,
+    QuirkBackup, QuirkObservation, cached_target, move_quirk_backup, plan_custom_quirk_backup,
+    require_no_conflict,
 )
 from custom_components.sonoff_device_hub.quirks.quirk_preflight import (
     EndpointEvidence, QuirkPreflightError, QuirkTarget,
@@ -111,8 +112,35 @@ class QuirkPreflightTests(unittest.TestCase):
             move_quirk_backup(root, approved, restore=True)
             self.assertEqual(target.read_bytes(), CANDIDATE)
 
-    def test_shared_filtered_and_v1_conflicts_are_left_in_place(self):
-        """Protect overlapping scripts when exclusivity or match scope cannot be proved."""
+    def test_backup_allows_arbitrary_same_model_filenames(self):
+        """Back up same-model conflicts even when the user chose a non-identifier name."""
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            target = root / "tp-wgzba.py"
+            target.write_bytes(CANDIDATE)
+            approved = plan_custom_quirk_backup(root, TARGET, CANDIDATE)
+            self.assertEqual(approved, QuirkBackup(
+                "tp-wgzba.py", "tp-wgzba.back", sha256(CANDIDATE).hexdigest(),
+            ))
+            move_quirk_backup(root, approved)
+            self.assertFalse(target.exists())
+            self.assertEqual((root / "tp-wgzba.back").read_bytes(), CANDIDATE)
+
+    def test_backup_skips_only_canonical_hub_modules(self):
+        """Treat non-SemVer sonoff_hub_* names as user scripts while ignoring Hub releases."""
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            owned = root / "sonoff_hub_tp_wgzba_quirk_1_0_0.py"
+            owned.write_bytes(CANDIDATE)
+            self.assertIsNone(plan_custom_quirk_backup(root, TARGET, CANDIDATE))
+            fake = root / "sonoff_hub_tp_wgzba.py"
+            fake.write_bytes(CANDIDATE)
+            approved = plan_custom_quirk_backup(root, TARGET, CANDIDATE)
+            self.assertEqual(approved.source, "sonoff_hub_tp_wgzba.py")
+            self.assertEqual(approved.destination, "sonoff_hub_tp_wgzba.back")
+
+    def test_shared_filtered_and_v1_same_model_scripts_are_backed_up(self):
+        """Back up any root script that declares the target model, regardless of quirk shape."""
         with TemporaryDirectory() as scratch:
             root = Path(scratch)
             script = root / "conflict.py"
@@ -122,10 +150,24 @@ class QuirkPreflightTests(unittest.TestCase):
                 b'class Legacy:\n    signature = {MODELS_INFO: [("SONOFF", "C3-FIXTURE")]}\n',
             ):
                 script.write_bytes(source)
-                with self.assertRaisesRegex(QuirkPreflightError, "^custom_quirk_conflict$"):
-                    plan_custom_quirk_backup(root, TARGET, CANDIDATE)
+                approved = plan_custom_quirk_backup(root, TARGET, CANDIDATE)
+                self.assertEqual(approved.source, "conflict.py")
+                self.assertEqual(approved.destination, "conflict.back")
                 self.assertEqual(script.read_bytes(), source)
                 self.assertFalse(script.with_suffix(".back").exists())
+
+    def test_package_layouts_remain_unresolved_conflicts(self):
+        """Refuse installs when the same-model script lives outside the backup basename model."""
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            package = root / "custom"
+            package.mkdir()
+            (package / "__init__.py").write_text("")
+            script = package / "conflict.py"
+            script.write_bytes(CANDIDATE)
+            with self.assertRaisesRegex(QuirkPreflightError, "^custom_quirk_conflict$"):
+                plan_custom_quirk_backup(root, TARGET, CANDIDATE)
+            self.assertEqual(script.read_bytes(), CANDIDATE)
 
     def test_observes_paired_device_through_native_zha_proxy(self):
         """Follow the HA 2026.11 proxy shape without making a radio request."""

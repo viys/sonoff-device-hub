@@ -2,9 +2,17 @@
 
 import json
 
+from custom_components.sonoff_device_hub.runtime.const import (
+    DEFAULT_EXTENSIONS_REF,
+    DEFAULT_EXTENSIONS_REPOSITORY,
+    PAGES_BASE_URL,
+)
 
-_BLOB = "https://github.com/viys/sonoff-device-hub-extensions/blob/master/blueprints/automation/sonoff"
-_PAGES = "https://viys.github.io/sonoff-device-hub-extensions"
+_BLOB = (
+    f"https://github.com/{DEFAULT_EXTENSIONS_REPOSITORY}/blob/{DEFAULT_EXTENSIONS_REF}"
+    "/blueprints/automation/sonoff"
+)
+_PAGES = PAGES_BASE_URL
 
 
 def _blueprint(name: str) -> dict:

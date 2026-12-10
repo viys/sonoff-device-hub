@@ -197,14 +197,8 @@ class Runtime:
         catalog_data = self.registry.catalog.data if self.registry.catalog else None
         available = catalog_quirk_version(catalog_data, extension_id)
         installed_version = None
-        if installed:
-            version = installed.get("version") or installed.get("commit")
-            installed_version = version if isinstance(version, str) and is_semver(version) else (
-                version if isinstance(version, str) else None
-            )
-        legacy = installed is not None and not (
-            isinstance(installed.get("version"), str) and is_semver(installed["version"])
-        )
+        if installed and isinstance(installed.get("version"), str) and is_semver(installed["version"]):
+            installed_version = installed["version"]
         operation = self.quirks.operation_status(owner, extension_id) if self.quirks is not None else {
             "state": "idle", "operation_id": None, "pending_action": None,
         }
@@ -212,11 +206,8 @@ class Runtime:
             "extension_id": extension_id,
             "available_version": available,
             "installed_version": installed_version,
-            "legacy_installed": legacy,
-            "update_available": semver_update_available(
-                installed_version if installed_version and is_semver(installed_version) else None,
-                available,
-            ),
+            "legacy_installed": False,
+            "update_available": semver_update_available(installed_version, available),
             **operation,
             "device_id": device_id or GLOBAL_DEVICE_ID,
             "device_model": model,
