@@ -734,6 +734,14 @@ class DeviceHubPanel extends LitElement {
     return installed ?? available ?? null;
   }
 
+  /** Hide a GitHub tag that only repeats the SemVer already shown. */
+  private releaseTag(tag: string | null, version: string | null) {
+    if (!tag) return null;
+    if (!version) return tag;
+    const bare = tag.startsWith("v") ? tag.slice(1) : tag;
+    return version.split(" -> ").some((part) => part === tag || part === bare) ? null : tag;
+  }
+
   /** Open a managed device and load only its applicable blueprints and quirk. */
   private async openDevice(device: Device) {
     if (!this.hass) return;
@@ -927,6 +935,11 @@ class DeviceHubPanel extends LitElement {
         const integrations = this.page === "catalog"
           ? this.catalogDetail?.dashboard.find((item) => item.id === card.id)?.integrations
           : undefined;
+        const version = this.formatVersions(
+          card.installed_version, card.available_version, !!card.update_available,
+        );
+        const tag = card.source === "github_release"
+          ? this.releaseTag(card.installed_tag ?? card.candidate_tag, version) : null;
         return html`<article class="card">
         <div>
           <b>${card.title}</b>
@@ -934,15 +947,11 @@ class DeviceHubPanel extends LitElement {
             ${integrations?.length ? html`
               <span class="muted">${integrations.map((item) => item.toUpperCase()).join(" · ")}</span>
             ` : null}
-            ${this.formatVersions(card.installed_version, card.available_version, !!card.update_available)
-              ? html`<span class="muted">${this.formatVersions(card.installed_version, card.available_version, !!card.update_available)}</span>` : null}
-            ${card.source === "github_release" ? html`
-              ${card.installed_tag || card.candidate_tag ?
-                html`<span class="muted">${card.installed_tag ?? card.candidate_tag}</span>` : null}
-              ${card.repository ? html`
-                <a class="upstream" href=${`https://github.com/${card.repository}`}
-                  target="_blank" rel="noopener noreferrer">${t.cardContribute}</a>
-              ` : null}
+            ${version ? html`<span class="muted">${version}</span>` : null}
+            ${tag ? html`<span class="muted">${tag}</span>` : null}
+            ${card.source === "github_release" && card.repository ? html`
+              <a class="upstream" href=${`https://github.com/${card.repository}`}
+                target="_blank" rel="noopener noreferrer">${card.repository}</a>
             ` : null}
           </div>
           ${card.state === "external" ? html`<p>${t.cardExternal}</p>` : null}
