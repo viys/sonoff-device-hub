@@ -22,6 +22,22 @@ from ..catalog.registry_schema import is_semver, semver_update_available
 
 _ROUTE_READY = f"{DOMAIN}.card_route"
 _DIGEST = re.compile(r"^[a-f0-9]{64}$")
+_RELEASE_REPOSITORY = re.compile(
+    r"^https://github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/"
+    r"[A-Za-z0-9][A-Za-z0-9._-]{0,99})/releases/download/[^/]+/"
+)
+
+
+def card_repository(card: dict) -> str:
+    """Use the curated repository, or the owner/repo in a GitHub Release URL."""
+    repository = card.get("repository")
+    if isinstance(repository, str) and repository:
+        return repository
+    url = card.get("download_url")
+    if not isinstance(url, str):
+        return ""
+    match = _RELEASE_REPOSITORY.match(url)
+    return match.group(1) if match else ""
 
 
 def card_selection(card: dict) -> str | None:
@@ -266,7 +282,7 @@ class DashboardCards:
                 installed_tag = None
         return {
             "id": card["id"], "title": card["title"], "element": card.get("element", card["id"]),
-            "author": card.get("author", ""), "repository": card.get("repository") or "",
+            "author": card.get("author", ""), "repository": card_repository(card),
             "source": source,
             "state": ("yaml_pending" if pending else "external" if external else "installed" if active else "available"),
             "installed_version": (

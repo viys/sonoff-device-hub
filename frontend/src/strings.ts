@@ -70,7 +70,6 @@ const en = {
   cardYamlAdd: "Add this module under lovelace.resources and reload Dashboard resources.",
   cardYamlRemove: "Remove this resource from YAML and reload Dashboard resources.",
   cardCommunity: "Community contribution",
-  cardContribute: "Contribution repository",
   cardSetup: "Reload the browser, then add this card on a Dashboard.",
   cardSetupDocs: "How to add cards",
 } as const;

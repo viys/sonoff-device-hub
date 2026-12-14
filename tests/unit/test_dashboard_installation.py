@@ -96,6 +96,22 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         row, = recovered_collection.async_items()
         self.assertEqual(row["url"], asset_url(CARD["id"], FIRST))
 
+    async def test_release_url_fills_missing_repository(self):
+        """A third-party catalog entry names its repository from the Release URL."""
+        card = {
+            "id": "trv-schedule-card", "title": "TRV-ZBL Weekly Schedule",
+            "element": "trv-schedule-card", "source": "github_release", "version": "1.0.0",
+            "download_url": (
+                "https://github.com/ifi-smarthome/trv-schedule-card/releases/download/"
+                "v1.0.0/trv-schedule-card.js"
+            ),
+        }
+        status, = await self.cards.async_list([card])
+        self.assertEqual(status["repository"], "ifi-smarthome/trv-schedule-card")
+        pages = {**card, "download_url": "https://example.com/dashboard/sonoff/card.js", "source": "extensions"}
+        first_party, = await self.cards.async_list([pages])
+        self.assertEqual(first_party["repository"], "")
+
     async def test_catalog_release_update_uses_confirmed_entry(self):
         """Version and selection come from one snapshot; unavailable metadata keeps the install."""
         def release(version: str, release_id: int) -> dict:

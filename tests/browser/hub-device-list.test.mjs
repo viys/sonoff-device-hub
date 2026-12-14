@@ -444,9 +444,10 @@ test("Dashboard card lifecycle stays on the device and handles external, failed 
               items: [{
                 id: "fixture-card", title: "Fixture schedule", element: "fixture-card",
                 author: "Fixture author", repository: "fixture/cards", source: "github_release", state: state.card,
+                installed_version: "1.0.0", available_version: "1.0.0",
                 candidate_tag: state.card === "available" ? "v1" : null,
                 candidate_digest: state.card === "available" ? "a".repeat(64) : null,
-                installed_tag: null, previous_url: null, withdrawn: false,
+                installed_tag: "v1.0.0", previous_url: null, withdrawn: false,
                 owned: state.card === "yaml_pending",
                 resource_url: state.card === "yaml_pending" ? "/sonoff_device_hub_cards/fixture-card/fixture-card.js" : null,
               }],
@@ -467,6 +468,10 @@ test("Dashboard card lifecycle stays on the device and handles external, failed 
     });
     await page.getByRole("button", { name: /Bedroom valve/ }).click();
     await page.getByText("This card is already managed outside Hub.").waitFor();
+    const repository = page.getByRole("link", { name: "fixture/cards" });
+    assert.equal(await repository.getAttribute("href"), "https://github.com/fixture/cards");
+    assert.equal(await page.getByText("v1.0.0", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("1.0.0", { exact: true }).count(), 1);
     assert.equal(await page.getByRole("button", { name: "Install", exact: true }).count(), 0);
     await page.getByRole("button", { name: "← My Devices" }).click();
     await page.evaluate(() => { window.dashboardFixture.card = "available"; });
