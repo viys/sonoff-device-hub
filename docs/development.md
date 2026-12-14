@@ -70,4 +70,8 @@ python -B -m unittest discover -s tools/catalog/tests
 
 ## 发布和回滚
 
-Hub 发版、干净安装验收与回滚步骤待 workflow 定稿后补充。当前源码打包入口见[本地构建](#本地构建)。
+1. 在功能分支更新 `manifest.json` 的版本，通过 PR 以 Squash 方式合入 `dev`。等待 `dev` 上的 `package` 检查通过，确认要发布的提交。
+2. 获得发版批准后，在该提交上创建并推送与版本对应的稳定标签（格式为 `vX.Y.Z`）。普通分支推送、PR 和手动运行工作流只检查和打包。
+3. [Package integration](../.github/workflows/package.yml) 检查标签指向的提交属于 `dev` 历史、版本匹配且从 `master` 到该提交之间没有合并提交。打包通过后，工作流校验 ZIP、重新核对标签和分支，再将 `master` 快进到同一提交，最后上传 ZIP 和 SHA256SUMS.txt 到 GitHub Release。
+
+如果检查期间 `master` 有变化，先核对新基线，再重新运行整个工作流。如果快进成功但上传失败，确认标签和 `master` 仍指向同一提交后可重试。需要回滚代码时，在 `dev` 通过 PR 撤销变更并发布新版本，保留原标签和分支历史。

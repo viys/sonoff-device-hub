@@ -2,7 +2,7 @@ name: Package integration
 
 on:
   push:
-    branches: [master]
+    branches: [dev, master]
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   pull_request:
   workflow_dispatch:
@@ -11,18 +11,30 @@ permissions:
   contents: read
 
 concurrency:
-  group: package-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: package-${{ github.ref_type == 'tag' && 'release-master' || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   package:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+      master: ${{ steps.plan.outputs.master }}
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Validate tagged commit against dev and master
+        id: plan
+        if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+        run: |
+          python tools/package/release_master.py --tag "$GITHUB_REF_NAME" \
+            --candidate "$(git rev-parse HEAD)" --github-output "$GITHUB_OUTPUT"
+      - name: Test release safeguards against local Git remotes
+        run: python -m unittest discover -s tests/unit -p test_release_master.py
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -39,7 +51,9 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             test "${GITHUB_REF#refs/tags/v}" = "$version"
           fi
-      - run: python tools/package/package_marketplace.py "${{ steps.version.outputs.version }}" --output dist
+      - run: python tools/package/package_marketplace.py "$VERSION" --output dist
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
       - uses: actions/upload-artifact@v4
         with:
           name: sonoff_device_hub-${{ steps.version.outputs.version }}
@@ -49,22 +63,35 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.package.outputs.candidate }}
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           name: sonoff_device_hub-${{ needs.package.outputs.version }}
           path: dist
+      - name: Verify package and fast-forward master
+        env:
+          CANDIDATE: ${{ needs.package.outputs.candidate }}
+          EXPECTED_MASTER: ${{ needs.package.outputs.master }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          python tools/package/release_master.py --tag "$GITHUB_REF_NAME" \
+            --candidate "$CANDIDATE" --expected-master "$EXPECTED_MASTER" --push
       - name: Publish the Home Assistant package
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${{ needs.package.outputs.version }}"
-          tag="v$version"
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" dist/sonoff_device_hub.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
           else
