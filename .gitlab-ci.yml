@@ -1,0 +1,138 @@
+# Hub 内部检查。只在目标为 master 的合并请求上运行。
+# 不打安装包，不发布，不部署，不引用外部 CI 模板。
+#
+# 镜像：
+# - frontend 使用 Node 24 Bookworm，便于安装 Chrome。
+# - python-test 使用 tests/ha/run-quirk-restart.ps1 中的固定 Home Assistant 镜像摘要。
+#   该镜像带有 shell、Git、homeassistant、zha、zhaquirks 和 zigpy。
+#   必须清空入口命令，否则容器会启动 Home Assistant 而不是执行测试。
+# 超时：frontend 含浏览器测试，与 Python 测试同为 30 分钟。
+# 缓存：只缓存 npm 下载目录 .npm，不缓存 node_modules。
+# 可中断：请在项目中开启“自动取消冗余流水线”。
+# 调度：不指定 tags。个人 dev-xxx 分支在打开指向 master 的合并请求之前不运行。
+
+stages:
+  - test
+
+default:
+  interruptible: true
+  timeout: 30 minutes
+
+variables:
+  NODE_IMAGE: "node:24-bookworm"
+  HA_IMAGE: "ghcr.io/home-assistant/home-assistant@sha256:6785d1eca68747a524c156faae1b139ed415c07357386ae6fe17291986e59e82"
+  npm_config_cache: "$CI_PROJECT_DIR/.npm"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"
+    - when: never
+
+frontend:
+  stage: test
+  image: $NODE_IMAGE
+  cache:
+    key:
+      prefix: "node24-bookworm-frontend"
+      files:
+        - frontend/package-lock.json
+    paths:
+      - .npm
+  script:
+    - |
+      set -eu
+      node --version
+      npm --version
+      npm ci --prefix frontend
+      npm --prefix frontend run typecheck
+      npm --prefix frontend run lint
+      npm --prefix frontend run build
+      test -s custom_components/sonoff_device_hub/frontend/panel.js
+      test -s custom_components/sonoff_device_hub/frontend/THIRD_PARTY_LICENSES.md
+      cd frontend
+      npx playwright install --with-deps chrome
+      npm test
+
+# Home Assistant 镜像里已有同名 tools 包，会挡住仓库的 tools 命名空间。
+# 只把 tools.package 指回仓库，发布保护测试就能随全量发现一起执行。
+python-test:
+  stage: test
+  image:
+    name: $HA_IMAGE
+    entrypoint: [""]
+  script:
+    - |
+      set -eu
+      echo "HA 镜像 ${HA_IMAGE}"
+      command -v sh >/dev/null
+      git --version
+      python --version
+      python -B - << 'PY'
+      import importlib
+      import importlib.metadata as metadata
+      import shutil
+      import sys
+
+      required = ("homeassistant", "zha", "zhaquirks", "zigpy")
+      missing = []
+      for name in required:
+          try:
+              importlib.import_module(name)
+          except Exception as error:
+              missing.append(f"{name}: {type(error).__name__}: {error}")
+              continue
+          try:
+              print("依赖可用", name, metadata.version(name))
+          except metadata.PackageNotFoundError:
+              print("依赖可用", name)
+      if shutil.which("git") is None:
+          missing.append("git")
+      if missing:
+          print("缺少测试依赖，不能通过:", "; ".join(missing))
+          sys.exit(1)
+      PY
+      mkdir -p "$CI_PROJECT_DIR/.ci-import"
+      cat > "$CI_PROJECT_DIR/.ci-import/sitecustomize.py" << 'PY'
+      import importlib.machinery
+      import os
+      import sys
+      from pathlib import Path
+
+      package_dir = Path(os.environ["CI_PROJECT_DIR"]) / "tools" / "package"
+
+      class RepoToolsPackageFinder:
+          def find_spec(self, fullname, path, target=None):
+              if fullname != "tools.package":
+                  return None
+              spec = importlib.machinery.ModuleSpec(fullname, None, is_package=True)
+              spec.submodule_search_locations = [str(package_dir)]
+              return spec
+
+      sys.meta_path.insert(0, RepoToolsPackageFinder())
+      PY
+      export PYTHONPATH="$CI_PROJECT_DIR/.ci-import${PYTHONPATH:+:$PYTHONPATH}"
+      if python -B -m unittest discover -s tests -v > /tmp/hub-unittest.txt 2>&1; then
+        status=0
+      else
+        status=$?
+      fi
+      cat /tmp/hub-unittest.txt
+      if [ "$status" -ne 0 ]; then
+        exit "$status"
+      fi
+      python -B - << 'PY'
+      from pathlib import Path
+      import sys
+
+      text = Path("/tmp/hub-unittest.txt").read_text(encoding="utf-8", errors="replace")
+      if "Ran 0 tests" in text or "NO TESTS RAN" in text:
+          print("空测试集不能通过")
+          sys.exit(1)
+      required = ("test_release_master", "test_quirk", "test_catalog")
+      missing = [name for name in required if name not in text]
+      if missing:
+          print("详细结果未执行预期用例:", ", ".join(missing))
+          sys.exit(1)
+      print("已执行发布保护、HA 与 ZHA 相关用例")
+      PY
