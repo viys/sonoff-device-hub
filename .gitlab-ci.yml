@@ -1,4 +1,4 @@
-# Hub 内部检查。只在目标为 master 的合并请求上运行。
+# Hub 内部检查。在推送到 master，以及目标为 master 的合并请求上运行。
 # 不打安装包，不发布，不部署，不引用外部 CI 模板。
 #
 # 镜像：
@@ -10,6 +10,7 @@
 # 缓存：只缓存 npm 下载目录 .npm，不缓存 node_modules。
 # 可中断：请在项目中开启“自动取消冗余流水线”。
 # 调度：不指定 tags。个人 dev-xxx 分支在打开指向 master 的合并请求之前不运行。
+# 直接推送到 master 会另建一条分支流水线。标签和其他分支推送不运行。
 
 stages:
   - test
@@ -27,6 +28,7 @@ variables:
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "master"
     - when: never
 
 frontend:
