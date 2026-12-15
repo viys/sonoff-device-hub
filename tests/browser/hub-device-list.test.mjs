@@ -8,8 +8,14 @@ const panelPath = fileURLToPath(
   new URL("../../custom_components/sonoff_device_hub/frontend/panel.js", import.meta.url),
 );
 
+function launchBrowser() {
+  return chromium.launch({
+    args: process.env.CI ? ["--no-sandbox", "--disable-dev-shm-usage"] : [],
+  });
+}
+
 test("catalog menu switches between URL and pasted JSON, and explains a local refresh", async () => {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.setContent("<sonoff-device-hub></sonoff-device-hub>");
@@ -87,7 +93,7 @@ test("catalog menu switches between URL and pasted JSON, and explains a local re
 });
 
 test("status panel uses HA auth, allows keyboard retry, and discards stale responses", async () => {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await launchBrowser();
 
   try {
     const page = await browser.newPage();
@@ -187,7 +193,7 @@ test("status panel uses HA auth, allows keyboard retry, and discards stale respo
 });
 
 test("startup not_ready keeps loading until the entry can answer", async () => {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     await page.setContent("<sonoff-device-hub></sonoff-device-hub>");
@@ -228,7 +234,7 @@ test("startup not_ready keeps loading until the entry can answer", async () => {
 });
 
 test("device-first home opens a managed device detail without top-level extension tabs", async () => {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     let confirmDelete = false;
@@ -413,7 +419,7 @@ test("device-first home opens a managed device detail without top-level extensio
 });
 
 test("Dashboard card lifecycle stays on the device and handles external, failed and YAML installs", async () => {
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await launchBrowser();
   try {
     const page = await browser.newPage();
     page.on("dialog", (dialog) => dialog.accept());

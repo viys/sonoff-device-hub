@@ -2,7 +2,7 @@
 # 不打安装包，不发布，不部署，不引用外部 CI 模板。
 #
 # 镜像：
-# - frontend 使用 Node 24 Bookworm，便于安装 Chrome。
+# - frontend 使用 Node 24 Bookworm，便于安装 Playwright 自带的 Chromium。
 # - python-test 使用 tests/ha/run-quirk-restart.ps1 中的固定 Home Assistant 镜像摘要。
 #   该镜像带有 shell、Git、homeassistant、zha、zhaquirks 和 zigpy。
 #   必须清空入口命令，否则容器会启动 Home Assistant 而不是执行测试。
@@ -53,7 +53,7 @@ frontend:
       test -s custom_components/sonoff_device_hub/frontend/panel.js
       test -s custom_components/sonoff_device_hub/frontend/THIRD_PARTY_LICENSES.md
       cd frontend
-      npx playwright install --with-deps chrome
+      npx playwright install --with-deps chromium
       npm test
 
 # Home Assistant 镜像里已有同名 tools 包，会挡住仓库的 tools 命名空间。
