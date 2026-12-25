@@ -79,15 +79,14 @@ def upstream(key: str, source: dict, mode: str, models: set | None = None) -> tu
 def build(overrides: list[str], *, mode: str = "auto") -> tuple[dict, dict[str, bytes]]:
     """Resolve all declared resources and fail closed on unavailable upstream files."""
     root = gen.REPO_ROOT
-    pins = gen.load_yaml(root / "quirks/catalog.yaml")
-    cards = gen.load_cards(root / "dashboard/catalog.yaml")
+    devices, pins, cards = gen.load_sources(root)
     local = {}
     for item in overrides:
         key, _, path = item.partition("=")
         if key not in pins or key in local or not path:
             raise ValueError(f"unknown, duplicate or incomplete override: {key}")
         local[key] = Path(path)
-    doc = gen.build_catalog({}, {})
+    doc = gen.build_catalog(pins, cards, devices)
     doc["schema_version"] = gen.SCHEMA_VERSION
     files = {}
     for key, entry in doc["blueprints"].items():
@@ -112,17 +111,16 @@ def build(overrides: list[str], *, mode: str = "auto") -> tuple[dict, dict[str, 
         files[path] = raw
     sources.check_quirk_overlaps(doc['quirks'], files)
     for key, source in cards.items():
-        if "repository" in source:
-            raw, version = upstream(key, source, mode)
-            path = f"dashboard/upstream/{key}.js"
-        else:
-            card = sources.resolve_card(key, source, {}, root)
-            path = f"dashboard/sonoff/{key}.js"
-            raw = (root / "dashboard/sonoff" / card["asset"]).read_bytes()
-            version = card["version"]
+        card = sources.resolve_card(key, source, {}, root)
+        path = f"dashboard/sonoff/{key}.js"
+        raw = (root / "dashboard/sonoff" / card["asset"]).read_bytes()
+        version = card["version"]
         files[path] = raw
-        doc["dashboard"][key] = dict(title=source["title"], integrations=source["integrations"],
-                                      version=version, download_url=path)
+        entry = dict(title=source["title"], integrations=source["integrations"],
+                     version=version, download_url=path)
+        if source.get("description"):
+            entry["description"] = source["description"]
+        doc["dashboard"][key] = entry
     for path, raw in files.items():
         if not 0 < len(raw) <= sources.MAX_DOWNLOAD:
             raise ValueError(f"invalid size: {path}")

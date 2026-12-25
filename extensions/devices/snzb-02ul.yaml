@@ -1,0 +1,19 @@
+model: SNZB-02UL
+image: images/snzb-02ul.png
+integrations: [zha, mqtt]
+
+blueprints:
+  ha_pages_snzb02ul: [zha, mqtt]
+  remote_sources_snzb02ul: [zha, mqtt]
+  send_memo_manual_15_snzb02ul: [zha]
+  weather_response_snzb02ul: [zha, mqtt]
+
+quirks:
+  repository: xiedonhong/zha-device-handlers
+  branch: snzb-02ul
+  commit: 24eba91194f112aeb767d1501475590f75d5b391
+  file: zhaquirks/sonoff/snzb02ul.py
+  version: 1.0.1
+
+dashboard:
+  snzb-02ul-memo-card: [zha]

@@ -1,0 +1,13 @@
+model: SNZB-02DR2
+image: images/snzb-02dr2.png
+integrations: [zha, mqtt]
+
+blueprints:
+  remote_source_link_snzb02dr2: [zha, mqtt]
+
+quirks:
+  repository: zigpy/zha-device-handlers
+  pr: 5271
+  commit: 15a213fbc1670a8e154a3760900ccf4b77069143
+  file: zhaquirks/sonoff/snzb02dr2.py
+  version: 1.0.0

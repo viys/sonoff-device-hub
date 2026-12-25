@@ -1,0 +1,6 @@
+model: [SWV-ZF2, SWV-ZF2E, SWV-ZF2U, SWV-ZN2E, SWV-ZN2U]
+image: images/swv-zf2.png
+integrations: [zha, mqtt]
+
+dashboard:
+  swv-schedule: [zha]

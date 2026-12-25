@@ -1,0 +1,13 @@
+model: [TEST-PANEL, TEST-PANEL-B]
+integrations: [zha, mqtt]
+quirks:
+  id: panel-quirk
+  repository: example/handlers
+  commit: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  branch: panel
+  file: zhaquirks/panel.py
+  version: 1.0.0
+dashboard:
+  local-card: [zha]
+blueprints:
+  fixture_link: [zha]

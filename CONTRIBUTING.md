@@ -6,9 +6,9 @@ Include the extension definition, device references, and relevant tests in the s
 
 ## Add a device or matching rule
 
-1. Add a stable device ID to [`extensions/devices/catalog.yaml`](extensions/devices/catalog.yaml) and set `model` and `integrations`.
+1. Add [`extensions/devices/<device-id>.yaml`](extensions/devices) and set `model` and `integrations`. The filename without `.yaml` is the device ID.
 2. Check the device identifiers recorded in Home Assistant. The default rules match the `SONOFF` manufacturer. ZHA uses `model`, and Zigbee2MQTT uses `model_id` under the `mqtt` integration. For exceptions, define `match_rules` according to the shared schema.
-3. Reference existing extension IDs in the device's `blueprints` mapping or the `quirks` and `dashboard` lists. A device entry can omit extension references when you are only adding a model.
+3. Put Blueprint bindings in `blueprints`, one Quirk source in `quirks`, and card bindings in `dashboard`. A device file can omit those fields when you are only adding a model.
 4. If user-facing compatibility changes, describe the affected models, integrations, and verified prerequisites in the pull request.
 
 Use a string such as `model: TEST-A` or a list such as `model: [TEST-A, TEST-B]`. Group models only when they share the artwork, integrations and extensions. Supported shows one product and searches every model. My Devices keeps the actual model of each physical device.
@@ -17,7 +17,7 @@ Generated catalogs and local ZIPs always store `devices[].model` as a nonempty l
 
 ### Optional product artwork
 
-Place a static PNG up to 1 MiB and 2048 × 2048 pixels in `extensions/devices/images/`. Use lowercase letters, digits, underscores and hyphens in the basename, starting with a letter or digit. Set `image: images/trv-zbl.png` in `extensions/devices/catalog.yaml`. Share one path across models with the same artwork. Omit the field for a placeholder. Use a new filename for changed artwork because Hub caches URLs across restarts.
+Place a static PNG up to 1 MiB and 2048 × 2048 pixels in `extensions/devices/images/`. Use lowercase letters, digits, underscores and hyphens in the basename, starting with a letter or digit. Set `image: images/trv-zbl.png` in the device file. Share one path across models with the same artwork. Omit the field for a placeholder. Use a new filename for changed artwork because Hub caches URLs across restarts.
 
 The initial artwork comes from Zigbee2MQTT at `https://www.zigbee2mqtt.io/images/devices/<MODEL>.png`, for example [TRV-ZBL](https://www.zigbee2mqtt.io/images/devices/TRV-ZBL.png). The single-channel valve group uses `swv-zf.png` from SWV-ZFE. Only use shared artwork after checking the models.
 
@@ -31,22 +31,21 @@ Production publishes each Blueprint to one fixed Pages address and does not put 
 
 ## Register or update a ZHA Quirk
 
-1. In [`extensions/quirks/catalog.yaml`](extensions/quirks/catalog.yaml), set `repository`, `file`, the full 40-character `commit`, and a SemVer `version`. Use either `pr` or `branch` to identify the source of the commit.
-2. Add the ID to each applicable device's `quirks` list. Confirm that the upstream script explicitly registers the ZHA manufacturer and model for every referenced device, including when several models share one Quirk.
+1. In the device file's `quirks` mapping, set `repository`, `file`, the full 40-character `commit`, and a SemVer `version`. Use either `pr` or `branch` to identify the source of the commit. The Quirk ID defaults to `<device-id>-quirk`; set `id` when it differs, as with `swv1c-quirk`.
+2. Confirm that the upstream script explicitly registers the ZHA manufacturer and model for every referenced device, including when several models share one Quirk. If two devices share a Quirk, repeat the same source and ID.
 3. Record the upstream change and raise `version` when the published script changes. Production serves `quirks/<id>/quirk.py` and keeps the version in the catalog. Same-version edits leave the production file unchanged. Local generation writes the upstream pin URL and does not contact GitHub.
 
 ## Add or update a Dashboard card
 
 | Source | How to register it |
 | --- | --- |
-| Official SONOFF card | Put the JavaScript file in [`extensions/dashboard/sonoff/`](extensions/dashboard/sonoff). Add the card metadata, a SemVer `version`, and supported `integrations` under `sonoff` in [`extensions/dashboard/catalog.yaml`](extensions/dashboard/catalog.yaml). |
-| Third-party card | Add the `repository`, title, author, license, and `integrations` under `upstream` in `extensions/dashboard/catalog.yaml`. The upstream project must publish a stable GitHub Release with a JavaScript asset. The default asset name is `<id>.js`. Set `asset` if the filename differs. |
+| Official SONOFF card | Put the JavaScript file in [`extensions/dashboard/sonoff/`](extensions/dashboard/sonoff). Put `@name`, `@version` and `@description` in one leading `/** … */` block. Declare the card on each device as `dashboard: { <id>: [platforms] }`. |
 
-Add the card ID to the device's `dashboard` list and use the card's `integrations` to specify supported integrations. For third-party cards, verify the license, Release asset, and entity requirements. Offline generation keeps the card entry and leaves the download URL empty when GitHub cannot be reached. Third-party cards keep their GitHub Release URLs.
+Dashboard cards are official SONOFF modules only. Local card platforms must be nonempty and stay inside the device platforms. The same local card on two devices must use the same platform list. Hub rejects a catalog whose Dashboard download URL is a GitHub Release asset.
 
-Production publishes an official SONOFF module to a fixed `dashboard/sonoff/<file>.js` address. Raise `version` in the dashboard catalog when the module changes. Same-version edits leave the production file unchanged.
+Production publishes an official SONOFF module to a fixed `dashboard/sonoff/<file>.js` address. Raise `@version` when the module changes. Same-version edits leave the production file unchanged.
 
-For each official SONOFF module, add or update a dedicated Node test named `<stem>.test.mjs` under [`extensions/dashboard/tests/`](extensions/dashboard/tests). Shared checks belong in `extensions/dashboard/tests/common/`. The Dashboard suite looks up the module for each catalog card and dedicated test, and fails when a module or dedicated test is missing or extra.
+For each official SONOFF module, add or update a dedicated Node test named `<stem>.test.mjs` under [`extensions/dashboard/tests/`](extensions/dashboard/tests). Shared checks belong in `extensions/dashboard/tests/common/`. The Dashboard suite looks up each local module and dedicated test, and fails when a module or dedicated test is missing or extra.
 
 ## Validate before submitting
 

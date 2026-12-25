@@ -1,3 +1,9 @@
+/**
+ * @name SWV Watering Schedule
+ * @version 1.0.5
+ * @description View, create and edit watering schedules
+ *              for SONOFF smart water valves.
+ */
 // Standalone Home Assistant dashboard module. All protocol integers are big-endian.
 const epoch = Date.UTC(2000, 0, 1) / 1000;
 const addr = /^(?:[0-9a-f]{2}:){7}[0-9a-f]{2}$/i;

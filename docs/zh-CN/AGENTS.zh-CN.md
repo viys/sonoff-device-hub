@@ -23,12 +23,10 @@
 custom_components/sonoff_device_hub/    集成与共享目录契约
 frontend/                               面板源码
 tests/                                  Hub 单元、浏览器和隔离 HA 测试
-extensions/devices/catalog.yaml
+extensions/devices/<device-id>.yaml
 extensions/devices/images/*.png
 extensions/blueprints/automation/sonoff/*.yaml
 extensions/blueprints/tests/test_<stem>.py
-extensions/quirks/catalog.yaml
-extensions/dashboard/catalog.yaml
 extensions/dashboard/sonoff/<id>.js
 extensions/dashboard/tests/<stem>.test.mjs
 config/testing/                         覆盖率门槛和 Python 测试依赖
@@ -38,18 +36,17 @@ tools/dashboard/run_coverage.mjs
 tools/package/package_local.py
 ```
 
-设备的 `blueprints` 映射及 `quirks` 和 `dashboard` 列表使用稳定 ID。卡片声明 `integrations`。Zigbee2MQTT 匹配 `model_id`。ZHA 匹配 `model`。
+每台设备对应 `extensions/devices/<device-id>.yaml`。设备的 `blueprints` 映射使用稳定 ID。可选的 `quirks` 映射保存一份来源，Quirk ID 默认为 `<device-id>-quirk`。`dashboard` 映射用平台列表声明 SONOFF 官方卡片。Zigbee2MQTT 匹配 `model_id`。ZHA 匹配 `model`。
 
 我的设备列表、Supported 网格、设备详情页和型号详情页使用设备可选字段 `image: images/<name>.png`。多个型号可共用同一路径，换图时使用新文件名。正式环境托管 `devices/images/<name>.png`，预览环境链接到 master 的原始文件，Local ZIP 只包含被引用的图片。Hub 按来源和 URL 私有缓存，换图不需要提升扩展版本。
 
 ## Dashboard 卡片
 
-- 第三方来源写在 `extensions/dashboard/catalog.yaml` 的 `upstream` 下。生成器记录当前为 Hub 选定的稳定 Release 资源。
-- SONOFF 官方模块写在 `sonoff` 下，并在条目上写 SemVer `version`。JavaScript 文件不携带版本号。这些条目不需要许可字段。
-- 设备列出卡片 ID。可选字段是 `element` 和 `asset`。少用的屏蔽列表是 `blocked_tags` 和 `blocked_sha256`。
-- 上游卡片必须来自带 JavaScript 资源的稳定 GitHub Release。不支持用分支加提交分发。默认资源名是 `<id>.js`，文件名不同则设置 `asset`。第三方卡片仍使用各自的 GitHub Release 地址。
-- 正式发布从固定的 Pages 路径提供 SONOFF 官方模块。预览使用 `master` 上的 raw 地址，并且不复制文件。地址和相同版本检查见目录生成。
-- SONOFF 官方协议辅助函数用 `extensions/dashboard/tests/` 下的 Node 测试覆盖。每个官方模块主干保留一个专用的 `<stem>.test.mjs`。公共检查放在 `extensions/dashboard/tests/common/`。运行 Dashboard 测试时，会查找每个目录卡片对应的模块，以及每个专用测试对应的模块。模块缺失、未登记，或专用测试缺少、多余，都会使测试失败。
+- SONOFF 官方模块放在 `extensions/dashboard/sonoff/<id>.js`。文件头必须有且仅有一个含 `@name`、`@version` 和 `@description` 的 `/** … */` 块。生成器读取这些字段，不执行 JavaScript。
+- 设备用 `dashboard: { <id>: [平台] }` 声明本地卡片。平台列表不能为空，且必须属于该设备平台。同一张本地卡片出现在两台设备上时，平台声明必须一致。
+- Dashboard 只收录 SONOFF 官方模块，不声明第三方卡片。Hub 会拒绝 Dashboard 下载地址指向 GitHub Release 资产的目录。
+- 正式发布从固定的 Pages 路径提供 SONOFF 官方模块。预览使用 `master` 上的 raw 地址，并且不复制文件。地址和相同版本检查见目录生成。模块字节变化时提高 `@version`。
+- SONOFF 官方协议辅助函数用 `extensions/dashboard/tests/` 下的 Node 测试覆盖。每个官方模块主干保留一个专用的 `<stem>.test.mjs`。公共检查放在 `extensions/dashboard/tests/common/`。运行 Dashboard 测试时，会查找每个本地模块，以及每个专用测试对应的模块。模块缺失、未登记，或专用测试缺少、多余，都会使测试失败。
 
 ## 蓝图
 
@@ -57,7 +54,7 @@ tools/package/package_local.py
 
 目录生成和 CI 会检查设备选择器及分组输入。明确排除已声明平台时构建失败。看到候选平台或无法确定平台的警告时，请按输入路径核对选择器和实际动作。警告不会自动添加平台。
 
-自动化 YAML 放在 `extensions/blueprints/automation/sonoff/`。去掉 `.yaml` 的文件名就是蓝图 ID。在 `blueprint.description` 里单独成段写一行 `version: X.Y.Z`，蓝图变更时更新版本。在 `extensions/devices/catalog.yaml` 中按设备填写 `blueprints` 映射，显式列出支持的平台。例如 TP-WGZBA 填写 `trv_target_temperature_link_tp_wgzba: [zha, mqtt]`，TRV-ZBL 填写 `trv_target_temperature_link_tp_wgzba: [zha]`。无蓝图时可省略该映射。每个文件名在 `extensions/blueprints/tests/` 下保留一个专用测试。
+自动化 YAML 放在 `extensions/blueprints/automation/sonoff/`。去掉 `.yaml` 的文件名就是蓝图 ID。在 `blueprint.description` 里单独成段写一行 `version: X.Y.Z`，蓝图变更时更新版本。在各设备文件的 `blueprints` 映射中显式列出支持的平台。例如 TP-WGZBA 填写 `trv_target_temperature_link_tp_wgzba: [zha, mqtt]`，TRV-ZBL 填写 `trv_target_temperature_link_tp_wgzba: [zha]`。无蓝图时可省略该映射。每个文件名在 `extensions/blueprints/tests/` 下保留一个专用测试。
 
 面板把现有 `source_url` 交给 Home Assistant 的原生蓝图导入页。不要新增 Hub 下载代理，不要改写 YAML 注释，也不要替换用户文件。正式导入地址是固定的 Pages 路径。预览导入地址是本仓库的 `master` blob 链接，不带 commit SHA。Home Assistant 更新蓝图时会再次获取这个已保存的地址。
 
@@ -65,7 +62,7 @@ Hub 根据当前目录里该条目的导入地址定位已安装蓝图，并且�
 
 ## Quirk
 
-在 `extensions/quirks/catalog.yaml` 记录 `repository`、`file`、完整 40 位 `commit`、`pr` 或 `branch` 之一，以及 SemVer `version`。上游脚本必须为每个被引用的设备明确注册 ZHA 制造商和型号，多个型号共用一个 Quirk 时也一样。
+在设备文件的 `quirks` 映射中记录 `repository`、`file`、完整 40 位 `commit`、`pr` 或 `branch` 之一，以及 SemVer `version`。仅当 Quirk ID 不是 `<device-id>-quirk` 时才设置 `id`。上游脚本必须为每个被引用的设备明确注册 ZHA 制造商和型号，多个型号共用一个 Quirk 时也一样。
 
 本地生成把 `version` 和上游固定提交的下载 URL 写入目录，并且不访问 GitHub。正式发布把当前脚本放在 `quirks/<id>/quirk.py`。版本号留在目录条目中。预览保持上游固定提交。更新来源时记录上游变更。
 
@@ -81,7 +78,7 @@ python tools/catalog/generate_catalog.py --repository OWNER/REPO --ref master --
 python -B -m unittest discover -s tools/catalog/tests
 ```
 
-本地生成读取当前工作树。访问不到 GitHub 时，第三方卡片仍留在目录中，下载 URL 和版本留空。这条命令不发布 Pages 文件。它的蓝图和 SONOFF 官方 Dashboard 链接使用仓库引用，Quirk 链接使用上游固定提交。
+本地生成读取当前工作树。这条命令不发布 Pages 文件。它的蓝图和 SONOFF 官方 Dashboard 链接使用仓库引用，Quirk 链接使用上游固定提交。
 
 正式发布和预览使用不同地址。版本号留在目录条目中，不写进路径。生产站把选中的文件复制到 `catalog.json` 旁边的固定路径：
 
@@ -91,7 +88,7 @@ python -B -m unittest discover -s tools/catalog/tests
 
 预览站已暂停自动更新。正式发布和回滚均不读取或保留预览目录。下次实际部署后，`preview/catalog.json` 将不再可用。预览蓝图使用本仓库的 `blob/master` 链接。预览的 SONOFF 官方 Dashboard 使用 `master` 上的 raw 文件。预览 Quirk 保持上游固定提交。这些预览链接不包含本仓库的 commit SHA。
 
-新资源合并前先在 GitHub 个人分支验证。master CI 通过后，生产站逐项发布新增和升版资源。同版或降版保留线上文件、元数据和设备关联，降版还会告警。已有蓝图关联在同版本且源文件与发布文件一致时允许修正平台标注。移除源声明和关联后，生产站自动下架该资源并删除站内文件。更名等同于删除旧 ID 并发布新 ID。第三方卡片按本次运行查到的有效上游 Release 升版，网络异常或历史标签无法比较时保留原条目。空条目可在获取有效版本后恢复。若 `blocked_tags` 禁用了线上标签，且没有可用的升级版本，清空该卡片的版本和下载地址，保留设备关联。各项结果见发布日志。
+新资源合并前先在 GitHub 个人分支验证。master CI 通过后，生产站逐项发布新增和升版资源。同版或降版保留线上文件、元数据和设备关联，降版还会告警。已有蓝图关联在同版本且源文件与发布文件一致时允许修正平台标注。移除源声明和关联后，生产站自动下架该资源并删除站内文件。更名等同于删除旧 ID 并发布新 ID。各项结果见发布日志。
 
 ## 面板
 

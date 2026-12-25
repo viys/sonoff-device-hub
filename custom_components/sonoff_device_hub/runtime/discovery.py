@@ -435,6 +435,7 @@ def catalog_device_detail(catalog: dict | None, catalog_device_id: str) -> dict 
         dashboard.append({
             "id": card["id"],
             "title": card.get("title", card["id"]),
+            "description": card.get("description") or "",
             "integrations": list(card.get("integrations") or ()),
             "repository": card.get("repository"),
             "source": "github_release" if "repository" in card else "extensions",

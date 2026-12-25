@@ -10,24 +10,36 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import quote
 
+import yaml
+
 from tools.catalog.tests.diagnostics import FIXTURE_ROOT, CatalogTestCase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from catalog_sources import download, resolve_card, resolve_quirk
 from generate_catalog import (
-    REPO_ROOT, check_blueprint_inputs, load_devices, build_catalog, build_from_sources, load_cards, load_yaml, main, read_baseline, stage_quirks,
+    REPO_ROOT, check_blueprint_inputs, load_devices, load_sources, build_catalog, build_from_sources, load_yaml, main, read_baseline, stage_quirks,
     verify_remote_file,
 )
+from catalog_sources import parse_card_header
 
 
 def catalog_groups(root=REPO_ROOT):
-    """Split the authoring catalogs into the records a publish test must cover."""
-    cards = load_cards(root / "dashboard" / "catalog.yaml")
+    """Split the authoring sources into the records a publish test must cover."""
+    _devices, pins, cards = load_sources(root)
     return (
-        load_yaml(root / "quirks" / "catalog.yaml"),
+        pins,
         {key: source for key, source in cards.items() if "repository" not in source},
         {key: source for key, source in cards.items() if "repository" in source},
     )
+
+
+def write_device_tree(root: Path, devices: dict) -> Path:
+    """Write one YAML file per fictional device under a temporary source tree."""
+    folder = root / "devices"
+    folder.mkdir(parents=True, exist_ok=True)
+    for device_id, entry in devices.items():
+        (folder / f"{device_id}.yaml").write_text(yaml.safe_dump(entry, sort_keys=False), encoding="utf-8")
+    return root
 
 
 def card_asset(key, source):
@@ -137,27 +149,30 @@ class TestCatalogSources(CatalogTestCase):
             "panel": {"model": "PANEL", "integrations": ["zha", "mqtt"], "blueprints": {"demo": ["zha", "mqtt"]}},
             "valve": {"model": "VALVE", "integrations": ["zha", "mqtt"], "blueprints": {"demo": ["zha"]}},
         }
-        with patch("generate_catalog.load_yaml", return_value=manifest):
-            devices = {d["id"]: d for d in load_devices(Path("devices.yaml"))}
+        with TemporaryDirectory() as directory:
+            devices = {d["id"]: d for d in load_devices(write_device_tree(Path(directory), manifest))}
             return devices["panel"], devices["valve"]
 
     def test_model_groups(self):
         """Expand all variants into precise rules with unique IDs and reject bad source lists."""
         manifest = {"fixture": {"model": ["A", "B"], "integrations": ["zha", "mqtt"]}}
-        with patch("generate_catalog.load_yaml", return_value=manifest):
+        with TemporaryDirectory() as directory:
+            root = write_device_tree(Path(directory), manifest)
             # Only the catalog device holds an array. Each predicate is a scalar.
-            device, = load_devices(Path("devices.yaml"))
+            device, = load_devices(root)
             rules = device["match_rules"]
             self.assertEqual(device["model"], ["A", "B"])
             self.assertEqual(len({r["id"] for r in rules}), 4)
             for kind, field in (("zha", "model"), ("mqtt", "model_id")):
                 self.assertEqual([r["predicates"][field] for r in rules if r["integration"] == kind], ["A", "B"])
             manifest["fixture"]["model"] = "A"
-            self.assertEqual(load_devices(Path("devices.yaml"))[0]["model"], ["A"])
+            write_device_tree(root, manifest)
+            self.assertEqual(load_devices(root)[0]["model"], ["A"])
             for invalid in ([], ["A", "A"], [" "], ["A", 2], None):
                 manifest["fixture"]["model"] = invalid
+                write_device_tree(root, manifest)
                 with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "model"):
-                    load_devices(Path("devices.yaml"))
+                    load_devices(root)
 
     def test_selector_evidence(self):
         """Check grouped filters independently for each model and input."""
@@ -243,7 +258,7 @@ class TestCatalogSources(CatalogTestCase):
         # Shared IDs must appear once per YAML file, regardless of the number of devices.
         authored = (REPO_ROOT / "blueprints").rglob("*.yaml")
         self.assertCountEqual(doc["blueprints"], (path.stem for path in authored))
-        devices = load_yaml(REPO_ROOT / "devices" / "catalog.yaml")
+        devices = {path.stem: load_yaml(path) for path in (REPO_ROOT / "devices").glob("*.yaml")}
         links = {d["id"]: d["blueprints"] for d in doc["devices"]}
         self.assertCountEqual((d["id"] for d in doc["devices"]), devices)
         for device_id, device in devices.items():
@@ -290,9 +305,7 @@ class TestCatalogSources(CatalogTestCase):
             self.assertTrue(doc["dashboard"][key]["download_url"].endswith(
                 f"/feature/test/extensions/dashboard/sonoff/{card_asset(key, source)}",
             ))
-        for key in upstream:
-            self.assert_diagnostic(f"WARNING: {key}: latest release not refreshed (offline)")
-            self.assertIsNone(doc["dashboard"][key]["download_url"])
+        self.assertFalse(upstream)
 
     def test_preview_links_follow_master_and_production_copies_files(self):
         """Preview uses branch links. Production serves fixed Pages copies of the same files."""
@@ -314,7 +327,7 @@ class TestCatalogSources(CatalogTestCase):
                 {}, repository="example/fork", ref=sha, pages=pages, publish=True, host_on_pages=True,
             )
         checked = [call.args[0] for call in verify.call_args_list]
-        devices = load_yaml(REPO_ROOT / "devices/catalog.yaml")
+        devices = {path.stem: load_yaml(path) for path in (REPO_ROOT / "devices").glob("*.yaml")}
         images = {key: "devices/" + d["image"] for key, d in devices.items() if "image" in d}
         for catalog, base in ((hosted, pages), (preview, "https://raw.githubusercontent.com/example/fork/master/extensions")):
             self.assertEqual(
@@ -333,8 +346,7 @@ class TestCatalogSources(CatalogTestCase):
         self.assertCountEqual(checked, [f"https://raw.githubusercontent.com/example/fork/{sha}/extensions/{path}"
                                         for path in paths] * 2)
         self.assertFalse(any(path.startswith(("blueprints/", "dashboard/")) for path in preview_blobs))
-        for key in upstream:
-            self.assert_diagnostic(f"WARNING: {key}: latest release not refreshed (offline)")
+        self.assertFalse(upstream)
         for key, entry in preview["blueprints"].items():
             self.assertEqual(
                 entry["import_url"],
@@ -375,7 +387,7 @@ class TestCatalogSources(CatalogTestCase):
         """Check resolved URLs and digests for each resource in the supplied catalog."""
         # Simulate GitHub responses for precisely the pins declared by this source.
         quirks, local, upstream = catalog_groups(root)
-        devices = load_devices(root / "devices/catalog.yaml")
+        devices = load_devices(root)
         responses = {}
         scripts = {}
         for key, source in quirks.items():
@@ -469,13 +481,7 @@ class TestCatalogSources(CatalogTestCase):
             self.assertTrue(doc["dashboard"][key]["download_url"].endswith(
                 "/dashboard/sonoff/" + card_asset(key, source),
             ))
-        for key, source in upstream.items():
-            asset = card_asset(key, source)
-            self.assertEqual(
-                doc["dashboard"][key]["download_url"],
-                f"https://github.com/{source['repository']}/releases/download/v1.2.3/{asset}",
-            )
-            self.assertEqual(doc["dashboard"][key]["version"], "1.2.3")
+        self.assertFalse(upstream)
         pages_base = "https://owner.github.io/fork"
         pages = build(pages=pages_base, publish=True, host_on_pages=True)
         for key in quirks:
@@ -491,10 +497,6 @@ class TestCatalogSources(CatalogTestCase):
                 pages["dashboard"][key]["download_url"],
                 f"{pages_base}/dashboard/sonoff/{card_asset(key, source)}",
             )
-        fallback = build(previous=doc, release=None, publish=True)
-        for key in upstream:
-            self.assert_diagnostic(f"WARNING: {key}: latest release not refreshed (rate limited)")
-            self.assertEqual(fallback["dashboard"][key]["download_url"], doc["dashboard"][key]["download_url"])
         if not check_failures:
             return
         # Missing-file tests need both resource types, irrespective of the working tree.
@@ -595,19 +597,16 @@ class TestCatalogSources(CatalogTestCase):
         self.assertEqual(retained["release"]["url"], url)
         self.assertEqual(retained["version"], "1.2.0")
 
-    def test_local_card_version_comes_from_the_catalog(self):
-        """A first-party card takes its SemVer from the dashboard catalog, not the JavaScript file."""
-        local = {
-            key: source
-            for key, source in load_cards(REPO_ROOT / "dashboard/catalog.yaml").items()
-            if "repository" not in source
-        }
+    def test_local_card_version_comes_from_the_header(self):
+        """A first-party card takes its SemVer from the JavaScript header."""
+        _devices, _pins, cards = load_sources(REPO_ROOT)
+        local = {key: source for key, source in cards.items() if "repository" not in source}
         for key, source in local.items():
             self.assertNotIn("license", source)
             self.assertRegex(source["version"], r"^[0-9]+\.[0-9]+\.[0-9]+$")
             self.assertEqual(resolve_card(key, source, {}, REPO_ROOT)["version"], source["version"])
             script = REPO_ROOT / "dashboard/sonoff" / source.get("asset", f"{key}.js")
-            self.assertFalse(script.read_bytes().startswith(b"// sonoff_version:"))
+            self.assertEqual(parse_card_header(script)["version"], source["version"])
         key = "fixture-card"
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -623,13 +622,31 @@ class TestCatalogSources(CatalogTestCase):
             declared["version"] = "2.0.0"
             self.assertEqual(resolve_card(key, declared, {}, root)["version"], "2.0.0")
 
-    def test_grouped_manifest_rejects_duplicate_card_ids(self):
-        """Dashboard IDs are unique across both authoring groups."""
+    def test_shared_local_card_and_platform_conflict(self):
+        """A shared local card keeps one definition and rejects conflicting platforms."""
+        header = (
+            "/**\n * @name Shared card\n * @version 1.0.0\n"
+            " * @description Shared fixture card.\n */\nexport {};\n"
+        )
         with TemporaryDirectory() as directory:
-            path = Path(directory) / "catalog.yaml"
-            path.write_text("upstream: {duplicate: {repository: owner/card}}\nsonoff: {duplicate: {}}\n", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "duplicate card"):
-                load_cards(path)
+            root = Path(directory)
+            module = root / "dashboard/sonoff/shared-card.js"
+            module.parent.mkdir(parents=True)
+            module.write_text(header, encoding="utf-8")
+            write_device_tree(root, {
+                "alpha": {"model": "ALPHA", "integrations": ["zha", "mqtt"], "dashboard": {"shared-card": ["zha"]}},
+                "beta": {"model": "BETA", "integrations": ["zha", "mqtt"], "dashboard": {"shared-card": ["zha"]}},
+            })
+            devices, _pins, cards = load_sources(root)
+            self.assertEqual(cards["shared-card"]["integrations"], ["zha"])
+            self.assertEqual({item["id"]: item["dashboard"] for item in devices},
+                             {"alpha": ["shared-card"], "beta": ["shared-card"]})
+            write_device_tree(root, {
+                "alpha": {"model": "ALPHA", "integrations": ["zha", "mqtt"], "dashboard": {"shared-card": ["zha"]}},
+                "beta": {"model": "BETA", "integrations": ["zha", "mqtt"], "dashboard": {"shared-card": ["mqtt"]}},
+            })
+            with self.assertRaisesRegex(ValueError, "conflicting platforms"):
+                load_sources(root)
 
     def test_stage_leaves_live_backup_to_deployment(self):
         """Acceptance must not guess which live files will exist when the tag deploys."""

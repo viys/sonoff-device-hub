@@ -373,9 +373,13 @@ class ProductionSiteTests(CatalogTestCase):
     def test_legacy_binding_identity(self):
         """Reject stale identity rules before copying platforms to an old device."""
         key = "demo"
-        manifest = {"panel": {"model": "PANEL", "integrations": ["zha", "mqtt"], "blueprints": {key: ["zha"]}}}
-        self.enterContext(patch.object(generator, "load_yaml", return_value=manifest))
-        source, = generator.load_devices(Path("devices.yaml"))
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        (folder / "devices").mkdir()
+        (folder / "devices/panel.yaml").write_text(
+            "model: PANEL\nintegrations: [zha, mqtt]\nblueprints: {demo: [zha]}\n", encoding="utf-8",
+        )
+        self.enterContext(patch.object(generator, "REPO_ROOT", folder))
+        source, = generator.load_devices(folder)
         # Keep the ID and file stable while changing one part of the legacy identity.
         zha, mqtt = source["match_rules"]
         other = dict(mqtt, predicates=dict(mqtt["predicates"], model_id="OTHER-MODEL"))
@@ -401,14 +405,19 @@ class ProductionSiteTests(CatalogTestCase):
             blueprint = "blueprints/automation/sonoff/demo.yaml"
             script = "quirks/demo/quirk.py"
             module = "dashboard/sonoff/demo.js"
-            devices = sources / "devices/catalog.yaml"
-            pins = sources / "quirks/catalog.yaml"
-            cards = sources / "dashboard/catalog.yaml"
-            devices.write_text("demo: {model: DEMO, integrations: [zha, mqtt], blueprints: {demo: [zha]}, quirks: [demo], dashboard: [demo]}")
-            pins.write_text("demo: {version: 1.0.0}")
-            cards.write_text("upstream: {}\nsonoff: {demo: {version: 1.0.0, title: Demo, integrations: [zha]}}")
+            devices = sources / "devices/demo.yaml"
+            pins = devices
+            cards = sources / module
+            devices.write_text(
+                "model: DEMO\nintegrations: [zha, mqtt]\nblueprints: {demo: [zha]}\n"
+                "quirks: {id: demo, version: 1.0.0}\ndashboard: {demo: [zha]}\n",
+                encoding="utf-8",
+            )
             (sources / blueprint).write_text('blueprint: {description: "version: 1.0.0"}')
-            (sources / module).write_bytes(b"old js")
+            (sources / module).write_text(
+                "/**\n * @name Demo\n * @version 1.0.0\n * @description Demo card.\n */\nexport {};\n",
+                encoding="utf-8",
+            )
             preview = b'{"schema_version":1,"devices":[]}'
             preview_source = root / "preview-snapshot"
             preview_source.mkdir()
@@ -482,9 +491,12 @@ class ProductionSiteTests(CatalogTestCase):
                 self.assertEqual((root / "held/changed.txt").read_text().strip(), "false")
                 # Upgrade the blueprint, retain a changed pin and retire the card.
                 (sources / blueprint).write_text('blueprint: {description: "version: 1.0.1"}')
-                pins.write_text("demo: {version: 1.0.0, branch: changed}")
-                devices.write_text("demo: {model: DEMO, integrations: [zha, mqtt], blueprints: {demo: [zha]}, quirks: [demo]}")
-                cards.write_text("upstream: {}\nsonoff: {}")
+                devices.write_text(
+                    "model: DEMO\nintegrations: [zha, mqtt]\nblueprints: {demo: [zha]}\n"
+                    "quirks: {id: demo, version: 1.0.0, branch: changed}\n",
+                    encoding="utf-8",
+                )
+                cards.unlink()
                 self.assertEqual(build("mixed"), 0)
                 resolve.assert_called_once()
                 snap = root / "mixed"
@@ -507,8 +519,12 @@ class ProductionSiteTests(CatalogTestCase):
                 self.assertEqual(original, {p.relative_to(site): p.read_bytes() for p in site.rglob("*") if p.is_file()})
                 self.assertEqual(build("retry-after-rollback"), 0)
                 self.assertEqual((root / "retry-after-rollback/changed.txt").read_text().strip(), "true")
-                pins.write_text("[invalid")
+                devices.write_text("[invalid")
                 self.assert_cli_error("while parsing a flow sequence", build, "invalid")
-                pins.write_text("demo: {version: 1.0.0}")
+                devices.write_text(
+                    "model: DEMO\nintegrations: [zha, mqtt]\nblueprints: {demo: [zha]}\n"
+                    "quirks: {id: demo, version: 1.0.0, branch: changed}\n",
+                    encoding="utf-8",
+                )
                 (sources / blueprint).unlink()
                 self.assert_cli_error("missing blueprint: automation/sonoff/demo.yaml", build, "missing")

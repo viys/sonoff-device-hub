@@ -44,9 +44,9 @@ python -m tools.package.package_extensions --offline
 
 将 `build/local-extensions/` 下的 ZIP 用作 Hub 来源，与集成安装包分开使用。打包后安装所需文件均在 ZIP 内。请仅分享有权分发的资源。
 
-本地打包将通过校验的上游 Quirk 和第三方 Dashboard 文件缓存在 `.cache/extensions/`，Git 会忽略该目录。默认只下载缓存缺失、损坏、被禁用或来源发生变化的资源。缓存完整时不会请求 GitHub，也不会检查 Dashboard 是否有新版本。命令会打印固定提交或发布标签，并标明使用缓存还是下载。匿名请求受限时可设置 `GH_TOKEN`。
+本地打包将通过校验的上游 Quirk 缓存在 `.cache/extensions/`，Git 会忽略该目录。默认只下载缓存缺失、损坏或来源发生变化的 Quirk。缓存完整时不会请求 GitHub。命令会打印固定提交，并标明使用缓存还是下载。匿名请求受限时可设置 `GH_TOKEN`。
 
-- `--refresh` 重新校验 Quirk 固定提交，并下载第三方 Dashboard 最新的合规稳定版。各项资源下载成功后分别更新缓存，刷新失败则停止打包。
+- `--refresh` 重新校验 Quirk 固定提交。各项资源下载成功后分别更新缓存，刷新失败则停止打包。
 - `--offline` 禁止联网。缓存缺失或不可用时停止打包并提示资源 ID。首次使用前先联网执行一次默认打包。两个参数不能同时使用。
 - 蓝图、SONOFF Dashboard 和 `--quirk` 指定的覆盖文件始终读取本地文件。覆盖文件不会写入上游缓存。预览和正式发布都不使用此缓存。
 
@@ -70,7 +70,7 @@ ZIP 内和输出目录中的 `catalog.json` 内容一致，都使用 UTF-8 编�
 | Quirk 隔离 HA 验收 | 运行 `pwsh -File tests/ha/run-quirk-restart.ps1`。脚本使用本机回环端口 `18130`，验证权限、操作确认以及安装、更新和卸载后每次重启时 ZHA 原生集群的变化。设备为模拟设备，无需无线硬件。 |
 | Dashboard 隔离 HA 验收 | 运行 `pwsh -File tests/ha/run-dashboard-cards.ps1 -Mode storage`，再用 `-Mode yaml` 运行。两者分别使用本机回环端口 `18155` 和 `18156`，从工作区或可信的 `-ExtensionsZip <path>` 中选择一个已关联兼容设备的 SONOFF 自有模块，使用两台模拟设备验证 Hub 资源管理。两种模式都会传入损坏的模块内容，确认原资源仍可用后重新尝试更新。storage 模式另检查 Hub 的 Supported 页面刷新，YAML 模式重新加载引用的资源文件。测试不操作卡片内部控件。 |
 
-请准备 PowerShell 7、Node.js 24、前端依赖、Playwright Chromium、Docker 和脚本固定的 Home Assistant 2026.11.1 本地镜像。两个脚本默认构建 Hub ZIP，传入 `-HubZip <路径>` 可复用已有包。Dashboard 脚本默认读取工作区中的 SONOFF 自有模块，传入 `-ExtensionsZip <路径>` 可改用可信 ZIP 中的同一模块。无需下载第三方卡片。每个脚本使用独立的临时容器和专用卷。
+请准备 PowerShell 7、Node.js 24、前端依赖、Playwright Chromium、Docker 和脚本固定的 Home Assistant 2026.11.1 本地镜像。两个脚本默认构建 Hub ZIP，传入 `-HubZip <路径>` 可复用已有包。Dashboard 脚本默认读取工作区中的 SONOFF 自有模块，传入 `-ExtensionsZip <路径>` 可改用可信 ZIP 中的同一模块。每个脚本使用独立的临时容器和专用卷。
 
 Python 测试数据和断言主要在 [`tests/support/`](../../tests/support) 与 [`tests/unit/`](../../tests/unit)，隔离 HA 脚本和测试夹具在 [`tests/ha/`](../../tests/ha)。面板模拟测试、隔离 HA 验收和真机试用应分别记录结果。
 
@@ -85,11 +85,11 @@ python -m pip install -r config/testing/requirements.txt
 python tools/catalog/generate_catalog.py --repository OWNER/REPO --ref master --output build/catalog.json
 ```
 
-这条命令读取当前工作树，不发布 Pages 文件。访问不到 GitHub 时，第三方卡片仍保留条目，下载地址和版本留空。蓝图和 SONOFF 官方 Dashboard 使用命令里的仓库引用，Quirk 使用上游固定提交。在 Hub 中打开 **More actions → Catalog source → Paste JSON**，粘贴 `build/catalog.json`，再选择 **Validate and save**，可以预览设备匹配。要从该来源安装，目录中的扩展地址必须能从 Home Assistant 访问。
+这条命令读取当前工作树，不发布 Pages 文件。蓝图和 SONOFF 官方 Dashboard 使用命令里的仓库引用，Quirk 使用上游固定提交。在 Hub 中打开 **More actions → Catalog source → Paste JSON**，粘贴 `build/catalog.json`，再选择 **Validate and save**，可以预览设备匹配。要从该来源安装，目录中的扩展地址必须能从 Home Assistant 访问。
 
-正式站点和预览站点的地址不同，版本号留在目录条目中，不写进路径。生产站把选中的文件复制到 `catalog.json` 旁边：`blueprints/automation/sonoff/<id>.yaml`、`dashboard/sonoff/<file>.js`、`quirks/<id>/quirk.py`。Home Assistant 更新蓝图时会再次获取导入时保存的地址，所以正式地址保持不变。Hub 根据该目录条目定位已安装副本：GitHub 地址是 `blueprints/automation/<所有者>/<id>.yaml`，其他地址，包括 GitHub Pages，是 `blueprints/automation/<主机名>/<id>.yaml`。预览站已暂停自动更新。正式发布和回滚均不读取或保留预览目录。下次实际部署后，`preview/catalog.json` 将不再可用。预览蓝图使用本仓库的 `blob/master` 链接，预览的 SONOFF 官方 Dashboard 使用 `master` 上的 raw 文件，预览 Quirk 保持上游固定提交。这些预览链接不包含本仓库的 commit SHA。第三方 Dashboard 卡片仍使用各自的 GitHub Release 地址。
+正式站点和预览站点的地址不同，版本号留在目录条目中，不写进路径。生产站把选中的文件复制到 `catalog.json` 旁边：`blueprints/automation/sonoff/<id>.yaml`、`dashboard/sonoff/<file>.js`、`quirks/<id>/quirk.py`。Home Assistant 更新蓝图时会再次获取导入时保存的地址，所以正式地址保持不变。Hub 根据该目录条目定位已安装副本：GitHub 地址是 `blueprints/automation/<所有者>/<id>.yaml`，其他地址，包括 GitHub Pages，是 `blueprints/automation/<主机名>/<id>.yaml`。预览站已暂停自动更新。正式发布和回滚均不读取或保留预览目录。下次实际部署后，`preview/catalog.json` 将不再可用。预览蓝图使用本仓库的 `blob/master` 链接，预览的 SONOFF 官方 Dashboard 使用 `master` 上的 raw 文件，预览 Quirk 保持上游固定提交。这些预览链接不包含本仓库的 commit SHA。
 
-新资源合并前先在 GitHub 个人分支验证。master CI 通过后，生产站逐项发布新增和升版资源。同版或降版保留线上文件、元数据和设备关联，降版还会告警。已有蓝图关联在同版本且源文件与发布文件一致时允许修正平台标注。移除源声明和关联后，生产站自动下架该资源并删除站内文件。更名等同于删除旧 ID 并发布新 ID。第三方卡片按本次运行查到的有效上游 Release 升版，网络异常或历史标签无法比较时保留原条目。空条目可在获取有效版本后恢复。若 `blocked_tags` 禁用了线上标签，且没有可用的升级版本，清空该卡片的版本和下载地址，保留设备关联。各项结果见发布日志。
+新资源合并前先在 GitHub 个人分支验证。master CI 通过后，生产站逐项发布新增和升版资源。同版或降版保留线上文件、元数据和设备关联，降版还会告警。已有蓝图关联在同版本且源文件与发布文件一致时允许修正平台标注。移除源声明和关联后，生产站自动下架该资源并删除站内文件。更名等同于删除旧 ID 并发布新 ID。各项结果见发布日志。
 
 首次切换前备份完整的生产站目录、摘要及对应 Hub 构建。重建本地 ZIP，协调发布 Hub 和目录后刷新缓存。旧客户端和数组格式的 ZIP 与新协议不兼容。生产仅为已知型号且文件与线上一致的旧关联转换平台。遇到未知关联先核实清单，文件不同则先恢复发布版 YAML。失败时成套恢复站点快照和配套 Hub。迁移后常规回退使用映射格式快照。
 

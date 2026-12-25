@@ -82,7 +82,7 @@ class PackageContractTest(CatalogTestCase):
         for key, entry in package["quirks"].items():
             entry["download_url"] = f"quirks/{key}/quirk.py"
         for key, entry in package["dashboard"].items():
-            entry.update(version="1.0.0", download_url=f"dashboard/upstream/{key}.js")
+            entry.update(version="1.0.0", download_url=f"dashboard/sonoff/{key}.js")
         for device in package["devices"]:
             if "image" in device:
                 device["image"] = device["image"].split("/extensions/")[1]

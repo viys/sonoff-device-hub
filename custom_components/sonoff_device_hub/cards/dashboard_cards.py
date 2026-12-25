@@ -284,6 +284,7 @@ class DashboardCards:
                 installed_tag = None
         return {
             "id": card["id"], "title": card["title"], "element": card.get("element", card["id"]),
+            "description": card.get("description") or "",
             "author": card.get("author", ""), "repository": card_repository(card),
             "source": source,
             "state": ("yaml_pending" if pending else "external" if external else "installed" if active else "available"),

@@ -55,6 +55,13 @@ def validate_catalog(document: dict) -> dict:
     return _validate_catalog(document)
 
 
+def _github_release_url(url: str) -> bool:
+    """Return whether a URL is a GitHub Release asset download."""
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    return host in {"github.com", "www.github.com"} and "/releases/download/" in parsed.path
+
+
 def validate_public_url(url: str) -> str:
     """Validate the public HTTPS URL syntax before any network resolution."""
     if any(char.isspace() or ord(char) < 32 for char in url) or "\\" in url:
@@ -153,7 +160,7 @@ def _validate_catalog(document: dict, *, package: bool = False) -> dict:
                 paths = {
                     "blueprints": (f"blueprints/automation/sonoff/{key}.yaml",),
                     "quirks": (f"quirks/{key}/quirk.py",),
-                    "dashboard": (f"dashboard/upstream/{key}.js", f"dashboard/sonoff/{key}.js"),
+                    "dashboard": (f"dashboard/sonoff/{key}.js",),
                 }
                 if not entry["version"] or url not in paths[kind]:
                     raise ValueError(f"invalid package resource: {key}")
@@ -168,8 +175,10 @@ def _validate_catalog(document: dict, *, package: bool = False) -> dict:
                 raise ValueError(f"invalid Blueprint import URL: {key}")
             if kind == "quirks" and not path.endswith(".py"):
                 raise ValueError(f"invalid Quirk download URL: {key}")
-            if kind == "dashboard" and (entry["version"] is None or not re.fullmatch(
-                r"[a-z0-9][a-z0-9._-]{0,95}\.js", path.rsplit("/", 1)[-1],
-            )):
+            if kind == "dashboard" and (
+                entry["version"] is None
+                or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,95}\.js", path.rsplit("/", 1)[-1])
+                or _github_release_url(url)
+            ):
                 raise ValueError(f"invalid card download URL: {key}")
     return {**document, "dashboard": [{"id": key, **value} for key, value in document["dashboard"].items()]}

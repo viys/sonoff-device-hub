@@ -1,8 +1,15 @@
 /**
- * SONOFF SNZB-02UL Memo v0.0.3 | SPDX-License-Identifier: Apache-2.0
+ * @name SNZB02UL E-ink Memo
+ * @version 1.0.1
+ * @description Compose, preview and send a four-line memo
+ *              to the SONOFF SNZB-02UL e-ink display.
+ */
+/* SPDX-License-Identifier: Apache-2.0 */
+/**
+ * SONOFF SNZB-02UL Memo
  * Home Assistant 备忘录卡片单文件版
  * 1. 将本文件复制到 /config/www/snzb-02ul-memo-card.js。
- * 2. 在仪表盘资源中添加 JavaScript 模块 /local/snzb-02ul-memo-card.js?v=0.0.3
+ * 2. 在仪表盘资源中添加 JavaScript 模块 /local/snzb-02ul-memo-card.js
  *    如果已加载同名卡片，请更新原有资源，避免重复注册。刷新整个页面。
  * 3. 添加 SNZB-02UL Memo 卡片，或使用手动卡片配置
  *    type: custom:snzb-02ul-memo-card
@@ -185,7 +192,7 @@ class Snzb02ulMemoCard extends HTMLElement {
           </svg>
         </div>
         <div class="row">
-          <label for="memo">${t.text} <small>v0.0.3</small></label>
+          <label for="memo">${t.text} <small>v1.0.1</small></label>
           <small id="draft-state"></small><span id="count"></span>
         </div>
         <label class="editor">
@@ -360,49 +367,3 @@ if (!customElements.get(TAG)) {
     description: "Compose and preview a four-line memo for SONOFF SNZB-02UL.",
   });
 }
-
-/*
-以下两条记录供移植回 Device Hub 扩展仓库时使用，HA 手动安装无需拆分。
-如目标仓库已有该设备，请合并 dashboard 条目，保留目标仓库其他扩展。
-
-dashboard/local/snzb-02ul-memo-card/card.json
-{
-  "id": "snzb-02ul-memo-card",
-  "title": "SNZB-02UL Memo",
-  "author": "SONOFF",
-  "license": "Apache-2.0",
-  "integrations": ["zha", "mqtt"]
-}
-
-devices/snzb-02ul.json
-{
-  "id": "snzb-02ul",
-  "manufacturer": "SONOFF",
-  "model": "SNZB-02UL",
-  "match_rules": [
-    {
-      "id": "zha-snzb-02ul",
-      "integration": "zha",
-      "predicates": {
-        "manufacturer": "SONOFF",
-        "model": "SNZB-02UL"
-      }
-    },
-    {
-      "id": "mqtt-snzb-02ul",
-      "integration": "mqtt",
-      "predicates": {
-        "manufacturer": "SONOFF",
-        "model_id": "SNZB-02UL"
-      }
-    }
-  ],
-  "blueprints": [],
-  "quirks": [
-    "sonoff/snzb02ul"
-  ],
-  "dashboard": [
-    "local/snzb-02ul-memo-card"
-  ]
-}
-*/

@@ -23,12 +23,10 @@ Some documents exist in English and in Chinese. The language link at the top of 
 custom_components/sonoff_device_hub/    integration and shared catalog contract
 frontend/                               panel source
 tests/                                  Hub unit, browser, and isolated HA tests
-extensions/devices/catalog.yaml
+extensions/devices/<device-id>.yaml
 extensions/devices/images/*.png
 extensions/blueprints/automation/sonoff/*.yaml
 extensions/blueprints/tests/test_<stem>.py
-extensions/quirks/catalog.yaml
-extensions/dashboard/catalog.yaml
 extensions/dashboard/sonoff/<id>.js
 extensions/dashboard/tests/<stem>.test.mjs
 config/testing/                         coverage thresholds and Python test requirements
@@ -38,18 +36,17 @@ tools/dashboard/run_coverage.mjs
 tools/package/package_local.py
 ```
 
-A device's `blueprints` mapping and its `quirks` and `dashboard` lists use stable ids. Cards declare `integrations`. Zigbee2MQTT matches `model_id`. ZHA matches `model`.
+Each device lives in `extensions/devices/<device-id>.yaml`. A device's `blueprints` mapping uses stable ids. An optional `quirks` mapping holds one source; the Quirk id defaults to `<device-id>-quirk`. A `dashboard` mapping lists official SONOFF card ids with platform lists. Zigbee2MQTT matches `model_id`. ZHA matches `model`.
 
 My Devices, Supported and their detail pages use the optional device field `image: images/<name>.png`. Share a path across models and rename the file when replacing artwork. Production serves `devices/images/<name>.png`, preview links to raw master, and Local ZIP includes only referenced images. Hub caches by source and URL in private storage. Image changes do not bump extension versions.
 
 ## Dashboard cards
 
-- Define third-party sources under `upstream` in `extensions/dashboard/catalog.yaml`. The generator records the current stable Release asset selected for Hub.
-- Define official SONOFF modules under `sonoff` and set a SemVer `version` on the entry. The JavaScript file does not carry a version. These entries need no license field.
-- Devices list card ids. Optional fields are `element` and `asset`. Rare blocklists are `blocked_tags` and `blocked_sha256`.
-- An upstream card must come from a stable GitHub Release that contains the JavaScript asset. Branch and commit distribution is not supported. The default asset name is `<id>.js`; set `asset` when the filename differs. Third-party cards keep their GitHub Release URLs.
-- Production serves an official SONOFF module from a fixed Pages path. Preview uses the raw `master` URL and does not copy the file. The addresses and the same-version check are defined under Catalog.
-- Cover official SONOFF protocol helpers with Node tests under `extensions/dashboard/tests/`. Keep one dedicated `<stem>.test.mjs` per official module stem. Shared checks live under `extensions/dashboard/tests/common/`. Running the Dashboard suite looks up each catalog card's module and each dedicated test's module. Missing modules, unlisted modules, or missing or extra dedicated tests fail the suite.
+- Define official SONOFF modules as `extensions/dashboard/sonoff/<id>.js`. The file header must contain one `/** … */` block with `@name`, `@version` and `@description`. The generator reads those fields and does not execute the JavaScript.
+- Devices declare local cards as `dashboard: { <id>: [platforms] }`. The platform list must be nonempty and stay inside the device platforms. The same local card on two devices must declare the same platforms.
+- Dashboard cards are official SONOFF modules only. Do not declare third-party cards. Hub rejects a catalog whose Dashboard download URL is a GitHub Release asset.
+- Production serves an official SONOFF module from a fixed Pages path. Preview uses the raw `master` URL and does not copy the file. The addresses and the same-version check are defined under Catalog. Raise `@version` when the module bytes change.
+- Cover official SONOFF protocol helpers with Node tests under `extensions/dashboard/tests/`. Keep one dedicated `<stem>.test.mjs` per official module stem. Shared checks live under `extensions/dashboard/tests/common/`. Running the Dashboard suite looks up each local module and each dedicated test's module. Missing modules, unlisted modules, or missing or extra dedicated tests fail the suite.
 
 ## Blueprints
 
@@ -57,7 +54,7 @@ Same-version exception: existing Blueprint links can receive corrected platforms
 
 Catalog generation and CI check device selectors, including grouped inputs. An explicit exclusion fails the build. Review candidate and uncertain integration warnings against the named input and the actual actions. These warnings never add platforms automatically.
 
-Store automation YAML under `extensions/blueprints/automation/sonoff/`. The filename without `.yaml` is the Blueprint id. Put a single `version: X.Y.Z` line in `blueprint.description`, in its own paragraph, and update it when the Blueprint changes. In each device's `blueprints` mapping in `extensions/devices/catalog.yaml`, list supported integrations explicitly. For example, use `trv_target_temperature_link_tp_wgzba: [zha, mqtt]` for TP-WGZBA and `trv_target_temperature_link_tp_wgzba: [zha]` for TRV-ZBL. Omit the mapping for devices without Blueprints. Keep one dedicated test per stem under `extensions/blueprints/tests/`.
+Store automation YAML under `extensions/blueprints/automation/sonoff/`. The filename without `.yaml` is the Blueprint id. Put a single `version: X.Y.Z` line in `blueprint.description`, in its own paragraph, and update it when the Blueprint changes. In each device file's `blueprints` mapping, list supported integrations explicitly. For example, use `trv_target_temperature_link_tp_wgzba: [zha, mqtt]` for TP-WGZBA and `trv_target_temperature_link_tp_wgzba: [zha]` for TRV-ZBL. Omit the mapping for devices without Blueprints. Keep one dedicated test per stem under `extensions/blueprints/tests/`.
 
 The panel passes the existing `source_url` to Home Assistant's native Blueprint import page. Do not add a Hub download proxy, rewrite YAML comments, or replace the user's files. The production import URL is a fixed Pages path. The preview import URL is the `master` blob link in this repository, without a commit SHA. Home Assistant updates a Blueprint by fetching that stored address again.
 
@@ -65,7 +62,7 @@ Hub locates each installed Blueprint from that entry's import URL in the catalog
 
 ## Quirks
 
-Record `repository`, `file`, the full 40-character `commit`, either `pr` or `branch`, and a SemVer `version` in `extensions/quirks/catalog.yaml`. The upstream script must explicitly register the ZHA manufacturer and model for every referenced device, including when several models share one Quirk.
+Record `repository`, `file`, the full 40-character `commit`, either `pr` or `branch`, and a SemVer `version` in the device file's `quirks` mapping. Set `id` only when the Quirk id is not `<device-id>-quirk`. The upstream script must explicitly register the ZHA manufacturer and model for every referenced device, including when several models share one Quirk.
 
 Local generation copies `version` and the upstream pin URL into the catalog and does not contact GitHub. Production serves the current script at `quirks/<id>/quirk.py`. The version stays in the catalog entry. Preview keeps the upstream pin. Record the upstream change when updating a source.
 
@@ -81,7 +78,7 @@ python tools/catalog/generate_catalog.py --repository OWNER/REPO --ref master --
 python -B -m unittest discover -s tools/catalog/tests
 ```
 
-Local generation reads the working tree. When GitHub cannot be reached, third-party card entries stay in the catalog and their download URL and version stay empty. This command does not publish Pages files. Its Blueprint and official SONOFF Dashboard links use the repository ref, and its Quirk links use the upstream pin.
+Local generation reads the working tree. This command does not publish Pages files. Its Blueprint and official SONOFF Dashboard links use the repository ref, and its Quirk links use the upstream pin.
 
 Production and preview publish different addresses. The version stays in the catalog entry and is not part of the path. Production copies the selected files to fixed paths beside `catalog.json`:
 
@@ -91,7 +88,7 @@ Production and preview publish different addresses. The version stays in the cat
 
 Automatic Preview updates are paused. Production deployment and rollback omit Preview. The next deployment removes `preview/catalog.json` from Pages. Preview Blueprint links use `blob/master` in this repository. Preview official SONOFF Dashboard links use the raw file at `master`. Preview Quirk links stay on the upstream pin. Those preview links omit this repository's commit SHA.
 
-Verify new resources on a GitHub branch before merging. After master CI succeeds, Production publishes new IDs and higher numeric versions independently. Equal or lower versions retain their live files, metadata and device links. For an existing Blueprint link, a same-version platform correction is allowed when the source matches the published file. Downgrades generate warnings. Removing a declaration and its references retires the resource and its hosted file. Renaming an ID removes the old one and adds the new one. Upstream cards use the latest valid Release observed during the run. Keep existing entries on network failures or incomparable legacy tags. A valid release can fill an empty entry. If the published tag is listed in `blocked_tags` and no upgrade is available, clear its version and download URL while retaining device links. Check the publication log for each decision.
+Verify new resources on a GitHub branch before merging. After master CI succeeds, Production publishes new IDs and higher numeric versions independently. Equal or lower versions retain their live files, metadata and device links. For an existing Blueprint link, a same-version platform correction is allowed when the source matches the published file. Downgrades generate warnings. Removing a declaration and its references retires the resource and its hosted file. Renaming an ID removes the old one and adds the new one. Check the publication log for each decision.
 
 ## Panel
 

@@ -426,6 +426,12 @@ class DeviceHubPanel extends LitElement {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .card-description {
+      margin: 0.35rem 0 0;
+      color: var(--hub-secondary);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
     .card-meta {
       display: flex;
       flex-wrap: wrap;
@@ -1746,6 +1752,7 @@ class DeviceHubPanel extends LitElement {
           </svg>` : null}
         <div>
           <b>${card.title}${card.installable === false ? null : this.renderNewBadge("dashboard_card", card.id)}</b>
+          ${card.description ? html`<p class="card-description">${card.description}</p>` : null}
           <div class="card-meta">
             ${detail && card.state === "installed" ? html`<span class="installed">✓ ${t.quirkInstalled}</span>` : null}
             ${detail && card.state === "available" && card.installable === false ? html`<span>${t.notAvailable}</span>` : null}

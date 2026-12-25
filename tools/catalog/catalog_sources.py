@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 # Load the single contract without importing HA or the integration entrypoint.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "custom_components/sonoff_device_hub/catalog"))
 from catalog_contract import unique_json_object, validate_catalog
+from card_header import parse_card_header
 
 # The preflight module uses only the standard library and never loads a Quirk.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "custom_components/sonoff_device_hub/quirks"))
@@ -220,7 +221,7 @@ def resolve_card(key: str, source: dict, previous: dict, root: Path) -> dict:
         module = root / "dashboard" / "sonoff" / asset
         version = source.get("version")
         if not isinstance(version, str) or not SEMVER.fullmatch(version):
-            raise ValueError(f"{module}: declare a SemVer version in the dashboard catalog")
+            raise ValueError(f"{module}: declare a SemVer @version in the card header")
         if not module.is_file() or not 0 < module.stat().st_size <= MAX_DOWNLOAD:
             raise ValueError(f"missing or invalid local card: {module}")
         return {**card, "version": version}

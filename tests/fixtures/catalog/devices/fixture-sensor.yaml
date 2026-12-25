@@ -1,0 +1,8 @@
+model: TEST-SENSOR
+quirks:
+  id: sensor-quirk
+  repository: example/handlers
+  commit: cccccccccccccccccccccccccccccccccccccccc
+  branch: sensor
+  file: zhaquirks/sensor.py
+  version: 1.0.0

@@ -30,11 +30,11 @@ describe("official dashboard inventory", () => {
     });
   }
 
-  it("rejects dashboard modules that are not listed in the catalog", () => {
+  it("pairs every official dashboard module with a dedicated test", () => {
     const expected = new Set(cards.map((card) => card.asset));
     const extra = officialModuleFiles(dashboard).filter((name) => !expected.has(name));
     if (extra.length) {
-      assert.fail(`dashboard modules missing from catalog: ${extra.join(", ")}`);
+      assert.fail(`dashboard modules missing a dedicated test: ${extra.join(", ")}`);
     }
   });
 

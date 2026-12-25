@@ -1,0 +1,7 @@
+model: TRVZB
+image: images/trvzb.png
+integrations: [zha, mqtt]
+
+blueprints:
+  trv_target_temperature_link_tp_wgzba: [zha]
+  remote_temperature_average_link_sonoff_thermostatic: [zha, mqtt]

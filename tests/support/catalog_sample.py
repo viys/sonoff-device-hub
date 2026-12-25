@@ -42,6 +42,7 @@ def sample_catalog() -> dict:
         "dashboard": {
             "test-panel-schedule-card": {
                 "title": "TEST-PANEL Weekly Schedule",
+                "description": "View and edit a weekly schedule for TEST-PANEL.",
                 "integrations": ["zha"],
                 "version": "1.0.0",
                 "download_url": f"{_PAGES}/dashboard/sonoff/test-panel-schedule-card.js",
@@ -50,7 +51,7 @@ def sample_catalog() -> dict:
                 "title": "Valve Schedule",
                 "integrations": ["mqtt"],
                 "version": "1.0.0",
-                "download_url": "https://github.com/example/test-valve-card/releases/download/v1.0.0/test-valve-card.js",
+                "download_url": f"{_PAGES}/dashboard/sonoff/test-valve-card.js",
             },
         },
         "devices": [

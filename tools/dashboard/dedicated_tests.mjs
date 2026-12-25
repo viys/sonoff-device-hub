@@ -15,45 +15,15 @@ function walkFiles(directory, predicate, files = []) {
   return files;
 }
 
-function unquote(value) {
-  return value.replace(/^['"]|['"]$/g, "");
-}
-
 export function officialCatalogCards(dashboard) {
-  const catalog = path.join(dashboard, "catalog.yaml");
-  if (!fs.existsSync(catalog)) throw new Error("dashboard catalog is missing");
-  const cards = [];
-  let group = null;
-  let current = null;
-  for (const raw of fs.readFileSync(catalog, "utf8").split(/\r?\n/)) {
-    const line = raw.replace(/#.*$/, "");
-    if (!line.trim()) continue;
-    const top = /^(sonoff|upstream):\s*$/.exec(line);
-    if (top) {
-      group = top[1];
-      current = null;
-      continue;
+  const cards = officialModuleFiles(dashboard).map((asset) => {
+    const id = path.basename(asset, ".js");
+    if (!CARD_ID.test(id) || !CARD_ASSET.test(asset)) {
+      throw new Error(`invalid dashboard file identity: ${id}`);
     }
-    if (group !== "sonoff") continue;
-    const id = /^ {2}([^\s:]+):\s*$/.exec(line);
-    if (id) {
-      if (!CARD_ID.test(id[1])) throw new Error(`invalid dashboard file identity: ${id[1]}`);
-      current = { id: id[1], asset: `${id[1]}.js` };
-      cards.push(current);
-      continue;
-    }
-    const asset = /^ {4}asset:\s*(\S+)\s*$/.exec(line);
-    if (asset && current) {
-      current.asset = unquote(asset[1]);
-      if (!CARD_ASSET.test(current.asset)) throw new Error(`invalid dashboard file identity: ${current.id}`);
-    }
-  }
-  if (!cards.length) throw new Error("no official dashboard catalog entries found");
-  const ids = new Set(cards.map((card) => card.id));
-  const assets = new Set(cards.map((card) => card.asset));
-  if (ids.size !== cards.length || assets.size !== cards.length) {
-    throw new Error("official dashboard catalog ids and assets must be unique");
-  }
+    return { id, asset };
+  });
+  if (!cards.length) throw new Error("no official dashboard modules found");
   return cards;
 }
 
@@ -115,7 +85,7 @@ export function assertDedicatedTests(dashboard) {
     details.push(`missing dashboard modules: ${problems.missingModules.join(", ")}`);
   }
   if (problems.extraModules.length) {
-    details.push(`dashboard modules missing from catalog: ${problems.extraModules.join(", ")}`);
+    details.push(`dashboard modules missing a dedicated test: ${problems.extraModules.join(", ")}`);
   }
   if (problems.missingDashboardsForTests.length) {
     details.push(`missing dashboards for tests: ${problems.missingDashboardsForTests.join(", ")}`);

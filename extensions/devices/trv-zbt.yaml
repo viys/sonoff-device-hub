@@ -1,0 +1,14 @@
+model: TRV-ZBT
+image: images/trv-zbt.png
+integrations: [zha, mqtt]
+
+blueprints:
+  trv_target_temperature_link_tp_wgzba: [zha]
+  remote_temperature_average_link_sonoff_thermostatic: [zha, mqtt]
+
+quirks:
+  repository: zigpy/zha-device-handlers
+  pr: 5234
+  commit: 69b16e882efe0de6dea6dc5156bf2444cfbd83fb
+  file: zhaquirks/sonoff/trv_zbt.py
+  version: 1.0.0

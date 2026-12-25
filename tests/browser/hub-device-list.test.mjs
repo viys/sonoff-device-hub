@@ -2053,3 +2053,62 @@ test("Local ZIP keeps UTC timestamps, offers only newer versions and encodes the
     }
   }
 });
+
+test("dashboard cards show plain-text descriptions and omit an empty line", async () => {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<sonoff-device-hub></sonoff-device-hub>");
+    await page.addScriptTag({ path: panelPath, type: "module" });
+    await page.evaluate(() => {
+      const pageOf = (items) => ({ items, next_cursor: null, inventory_revision: "fixture", catalog_revision: 1 });
+      const cards = [
+        { id: "plain", title: "Plain card", description: "Show <b>plain</b> text.", element: "plain",
+          author: "", repository: "", source: "extensions", state: "available", installed_tag: null,
+          candidate_tag: "1.0.0", candidate_digest: null, previous_url: null, resource_url: null,
+          owned: false, withdrawn: false },
+        { id: "blank", title: "Blank card", description: "", element: "blank",
+          author: "", repository: "", source: "extensions", state: "available", installed_tag: null,
+          candidate_tag: "1.0.0", candidate_digest: null, previous_url: null, resource_url: null,
+          owned: false, withdrawn: false },
+        { id: "long", title: "Long card", description: "Long ".repeat(40).trim(), element: "long",
+          author: "", repository: "", source: "extensions", state: "available", installed_tag: null,
+          candidate_tag: "1.0.0", candidate_digest: null, previous_url: null, resource_url: null,
+          owned: false, withdrawn: false },
+      ];
+      document.querySelector("sonoff-device-hub").hass = {
+        locale: { language: "en" }, connection: Object.assign(new EventTarget(), { connected: true }),
+        callWS: async (msg) => {
+          if (msg.type === "sonoff_device_hub/compare_extension_updates") return { compared: true };
+          switch (msg.type) {
+            case "sonoff_device_hub/get_status": return {
+              api_version: 1, app_version: "0.6.2", readiness: "ready",
+              capabilities: ["status", "catalog", "discovery", "diagnostics"],
+            };
+            case "sonoff_device_hub/get_catalog_status": return {
+              revision: 1, freshness: "fresh", outcome: "updated", last_checked_at: null, generated_at: null, safe_error: null,
+            };
+            case "sonoff_device_hub/list_devices": return pageOf([{
+              id: "fixture", name: "Fixture", model: "TEST-PANEL", integration: "zha",
+              state: "compatible", reasons: [], compatible_count: 1,
+            }]);
+            case "sonoff_device_hub/list_dashboard_cards": return { items: cards, entity: null };
+            case "sonoff_device_hub/get_quirk": return { quirk: null };
+            default: return pageOf([]);
+          }
+        },
+      };
+    });
+    await page.getByRole("button", { name: /Fixture/ }).click();
+    const region = page.getByRole("region", { name: "Dashboard Cards" });
+    await region.getByText("Show <b>plain</b> text.").waitFor();
+    assert.equal(await region.locator(".card-description b").count(), 0);
+    assert.equal(await region.locator(".card-description").count(), 2);
+    const blank = region.locator("article.card").filter({ hasText: "Blank card" });
+    assert.equal(await blank.locator(".card-description").count(), 0);
+    const long = region.locator(".card-description").filter({ hasText: "Long Long" });
+    assert.ok(await long.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+  } finally {
+    await browser.close();
+  }
+});

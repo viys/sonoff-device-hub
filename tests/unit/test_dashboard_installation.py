@@ -129,6 +129,9 @@ class DashboardInstallationTests(unittest.IsolatedAsyncioTestCase):
         pages = {**card, "download_url": "https://example.com/dashboard/sonoff/card.js", "source": "extensions"}
         first_party, = await self.cards.async_list([pages])
         self.assertEqual(first_party["repository"], "")
+        self.assertEqual(first_party["description"], "")
+        described, = await self.cards.async_list([{**pages, "description": "Show <b>plain</b> text."}])
+        self.assertEqual(described["description"], "Show <b>plain</b> text.")
 
     async def test_catalog_release_update_uses_confirmed_entry(self):
         """Version and selection come from one snapshot; unavailable metadata keeps the install."""

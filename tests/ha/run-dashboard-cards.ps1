@@ -34,8 +34,8 @@ if ($ExtensionsZip) {
 } else {
     # Let the fixture select a declared module, including custom asset names.
     Copy-Item -LiteralPath "$root/extensions/dashboard/sonoff" -Destination $fixtures -Recurse
-    Copy-Item -LiteralPath "$root/extensions/devices/catalog.yaml" -Destination "$fixtures/devices.yaml"
-    Copy-Item -LiteralPath "$root/extensions/dashboard/catalog.yaml" -Destination $fixtures
+    New-Item -ItemType Directory -Force -Path "$fixtures/devices" | Out-Null
+    Copy-Item -Path "$root/extensions/devices/*.yaml" -Destination "$fixtures/devices"
 }
 
 $yaml = @('frontend:', 'config:', 'dashboard_card_fixture: {}')

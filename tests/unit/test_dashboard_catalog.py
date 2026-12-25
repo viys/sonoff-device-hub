@@ -1,10 +1,12 @@
 """Validate curated card identity records and their device references."""
 
+import json
 import unittest
 
 from custom_components.sonoff_device_hub.runtime.discovery import LocalDevice, build_view
-from custom_components.sonoff_device_hub.catalog.registry_schema import validate_catalog_bundle
-from support.catalog_sample import sample_catalog_bytes
+from custom_components.sonoff_device_hub.catalog.catalog_contract import validate_catalog
+from custom_components.sonoff_device_hub.catalog.registry_schema import CatalogError, validate_catalog_bundle
+from support.catalog_sample import sample_catalog, sample_catalog_bytes
 
 
 class DashboardCatalogTests(unittest.TestCase):
@@ -20,8 +22,19 @@ class DashboardCatalogTests(unittest.TestCase):
         self.assertNotIn("revision", self.data)
         self.assertTrue(any(card["id"] == "test-valve-card" for card in self.data["dashboard"]))
 
+    def test_github_release_card_is_rejected(self):
+        """Hub accepts official Dashboard modules and rejects GitHub Release cards."""
+        document = sample_catalog()
+        document["dashboard"]["test-valve-card"]["download_url"] = (
+            "https://github.com/example/test-valve-card/releases/download/v1.0.0/test-valve-card.js"
+        )
+        with self.assertRaisesRegex(ValueError, "invalid card download URL: test-valve-card"):
+            validate_catalog(document)
+        with self.assertRaisesRegex(CatalogError, "invalid_schema"):
+            validate_catalog_bundle(json.dumps(document).encode())
+
     def test_mqtt_and_zha_cards_match_integrations(self):
-        """Upstream MQTT card and local ZHA card bind to the right integrations."""
+        """MQTT and ZHA official cards bind to the right integrations."""
         data = self._resolve()
         inventory = [
             LocalDevice("mqtt", "Valve", "SONOFF", "Valve", "TEST-VALVE", "mqtt"),

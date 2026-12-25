@@ -16,7 +16,7 @@ import shutil
 import sys
 
 from catalog_sources import REPOSITORY, download, quirk_artifact
-from generate_catalog import load_yaml
+from generate_catalog import load_sources
 
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _SOURCE_FILE = re.compile(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)+\.py")
@@ -112,7 +112,7 @@ def _copy_tree(src: Path, dest: Path, block_names: frozenset[str]) -> None:
 
 def _fill_from_sources(sources: Path, dest: Path, catalog: dict) -> None:
     """Restore quirk bytes from the git tree that owns this prefix."""
-    specs = load_yaml(sources / "quirks" / "catalog.yaml")
+    _devices, specs, _cards = load_sources(sources)
     for key, entry in (catalog.get("quirks") or {}).items():
         source = specs.get(key) if isinstance(specs, dict) else None
         if not isinstance(source, dict) or source.get("version") != entry.get("version"):

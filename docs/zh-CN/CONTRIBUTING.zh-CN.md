@@ -6,9 +6,9 @@
 
 ## 添加设备或匹配规则
 
-1. 在 [`extensions/devices/catalog.yaml`](../../extensions/devices/catalog.yaml) 增加稳定设备 ID，并设置 `model` 与 `integrations`。
+1. 新增 [`extensions/devices/<device-id>.yaml`](../../extensions/devices)，并设置 `model` 与 `integrations`。去掉 `.yaml` 的文件名就是设备 ID。
 2. 核对 Home Assistant 中记录的设备标识。默认规则匹配制造商 `SONOFF`。ZHA 使用 `model`，Zigbee2MQTT 在 `mqtt` 集成下使用 `model_id`。例外情况按共享 schema 定义 `match_rules`。
-3. 在设备的 `blueprints` 映射、`quirks` 或 `dashboard` 列表中引用已有扩展 ID。仅新增型号时可省略扩展引用。
+3. 在 `blueprints` 中填写蓝图绑定，在 `quirks` 中填写一份 Quirk 来源，在 `dashboard` 中填写卡片绑定。仅新增型号时可省略这些字段。
 4. 若影响用户兼容性，请在 PR 中说明受影响型号、集成与已验证前提。
 
 单型号可写为 `model: TEST-A`，多型号可写为 `model: [TEST-A, TEST-B]`。仅将共用图片、集成和扩展的型号归到同一条目。Supported 每个条目展示一张产品卡片，支持按任一型号搜索。My Devices 保留每台实际设备的型号。
@@ -17,7 +17,7 @@
 
 ### 可选产品图片
 
-将不超过 1 MiB、尺寸不超过 2048 × 2048 像素的静态 PNG 放入 `extensions/devices/images/`。文件名主体使用小写字母、数字、下划线和连字符，以字母或数字开头。在 `extensions/devices/catalog.yaml` 中填写 `image: images/trv-zbl.png`。相同图片的多个型号共用一个路径。省略该字段时显示占位图。Hub 重启后仍按 URL 复用缓存，替换图片时请使用新文件名。
+将不超过 1 MiB、尺寸不超过 2048 × 2048 像素的静态 PNG 放入 `extensions/devices/images/`。文件名主体使用小写字母、数字、下划线和连字符，以字母或数字开头。在设备文件中填写 `image: images/trv-zbl.png`。相同图片的多个型号共用一个路径。省略该字段时显示占位图。Hub 重启后仍按 URL 复用缓存，替换图片时请使用新文件名。
 
 首批图片来自 Zigbee2MQTT 的 `https://www.zigbee2mqtt.io/images/devices/<MODEL>.png`，例如 [TRV-ZBL](https://www.zigbee2mqtt.io/images/devices/TRV-ZBL.png)。单通道水阀组共用取自 SWV-ZFE 的 `swv-zf.png`。请先核对型号再共用图片。
 
@@ -31,20 +31,19 @@
 
 ## 注册或更新 ZHA Quirk
 
-1. 在 [`extensions/quirks/catalog.yaml`](../../extensions/quirks/catalog.yaml) 设置 `repository`、`file`、完整 40 位 `commit` 与 SemVer `version`。用 `pr` 或 `branch` 标明提交来源。
-2. 将 ID 加入适用设备的 `quirks` 列表。确认上游脚本为所有引用设备明确注册了 ZHA 制造商与型号。
+1. 在设备文件的 `quirks` 映射中设置 `repository`、`file`、完整 40 位 `commit` 与 SemVer `version`。用 `pr` 或 `branch` 标明提交来源。Quirk ID 默认为 `<device-id>-quirk`；不同时设置 `id`，例如 `swv1c-quirk`。
+2. 确认上游脚本为所有引用设备明确注册了 ZHA 制造商与型号。两台设备共用一个 Quirk 时，重复同一份来源和 ID。
 3. 更新来源时记录上游变更，并在已发布脚本变化时提高 `version`。正式发布把脚本放在 `quirks/<id>/quirk.py`，版本号留在目录中。同版本修改会保留生产站原文件。本地生成写入上游固定提交的下载 URL，并且不访问 GitHub。
 
 ## 添加或更新 Dashboard 卡片
 
 | 来源 | 注册方式 |
 | --- | --- |
-| SONOFF 官方卡片 | 将 JS 放在 [`extensions/dashboard/sonoff/`](../../extensions/dashboard/sonoff)。在 [`extensions/dashboard/catalog.yaml`](../../extensions/dashboard/catalog.yaml) 的 `sonoff` 下添加元数据、SemVer `version` 与 `integrations`。 |
-| 第三方卡片 | 在 `extensions/dashboard/catalog.yaml` 的 `upstream` 下添加 `repository`、标题、作者、许可与 `integrations`。上游须发布带 JS 资源的稳定 GitHub Release。默认资源名为 `<id>.js`，不同则设置 `asset`。 |
+| SONOFF 官方卡片 | 将 JS 放在 [`extensions/dashboard/sonoff/`](../../extensions/dashboard/sonoff)。在文件开头的一个 `/** … */` 块中填写 `@name`、`@version` 与 `@description`。在每台适用设备上写成 `dashboard: { <id>: [平台] }`。 |
 
-将卡片 ID 加入设备的 `dashboard` 列表，并用卡片的 `integrations` 声明支持的集成。第三方卡片要核对许可、Release 资源和实体要求。无法访问 GitHub 时，离线生成保留卡片条目，下载地址留空。第三方卡片仍使用各自的 GitHub Release 地址。
+Dashboard 只收录 SONOFF 官方模块。本地卡片的平台列表不能为空，且必须属于该设备平台。同一张本地卡片出现在两台设备上时，平台列表必须一致。Hub 会拒绝 Dashboard 下载地址指向 GitHub Release 资产的目录。
 
-正式发布把 SONOFF 官方模块放到固定的 `dashboard/sonoff/<file>.js` 地址。模块变化时提高目录里的 `version`。同版本修改会保留生产站原文件。每个 SONOFF 官方模块都要在 [`extensions/dashboard/tests/`](../../extensions/dashboard/tests) 保留一个专用的 `<stem>.test.mjs`。公共检查放在 `extensions/dashboard/tests/common/`。Dashboard 测试会查找每个目录卡片和专用测试对应的模块；模块或专用测试缺少、多余时失败。
+正式发布把 SONOFF 官方模块放到固定的 `dashboard/sonoff/<file>.js` 地址。模块变化时提高 `@version`。同版本修改会保留生产站原文件。每个 SONOFF 官方模块都要在 [`extensions/dashboard/tests/`](../../extensions/dashboard/tests) 保留一个专用的 `<stem>.test.mjs`。公共检查放在 `extensions/dashboard/tests/common/`。Dashboard 测试会查找每个本地模块和专用测试对应的模块；模块或专用测试缺少、多余时失败。
 
 ## 提交前校验
 

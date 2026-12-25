@@ -69,7 +69,7 @@ async def async_setup(hass, config):
 
     # Install test transports before the only test config entry is created.
     registry._fetch_json = fetch_catalog_data
-    runtime.read_inventory = lambda _hass: (devices, 0)
+    runtime.read_inventory = lambda _hass, **_kwargs: (devices, 0)
     dashboard_cards.resolve_candidate = resolve_live
     websocket_api.async_register_command(hass, control)
     return True
@@ -77,6 +77,7 @@ async def async_setup(hass, config):
 
 def _read_fixture(root: Path):
     """Read only the SONOFF module from a supplied package or the working tree."""
+    from custom_components.sonoff_device_hub.catalog.card_header import parse_card_header
     from custom_components.sonoff_device_hub.catalog.local_package import parse_package
 
     archive = root / "source.zip"
@@ -88,15 +89,24 @@ def _read_fixture(root: Path):
                  if card["download_url"].startswith("dashboard/sonoff/")}
     else:
         package = None
-        devices = yaml.safe_load((root / "devices.yaml").read_bytes()).values()
-        cards = yaml.safe_load((root / "catalog.yaml").read_bytes())["sonoff"]
+        devices = [yaml.safe_load(path.read_bytes()) | {"id": path.stem}
+                   for path in sorted((root / "devices").glob("*.yaml"))]
+        cards = {}
+        for device in devices:
+            for key, value in (device.get("dashboard") or {}).items():
+                if not isinstance(value, list):
+                    continue
+                header = parse_card_header(root / "sonoff" / f"{key}.js")
+                cards[key] = {**header, "integrations": value, "asset": f"{key}.js"}
 
     # Choose one real binding independently of the simulated model.
     for device in devices:
         platforms = {rule["integration"] for rule in device.get("match_rules", [])}
         if not platforms:
             platforms = set(device.get("integrations", ["zha"]))
-        for key in device.get("dashboard", []):
+        dashboard = device.get("dashboard") or []
+        keys = dashboard if isinstance(dashboard, list) else list(dashboard)
+        for key in keys:
             if key not in cards:
                 continue
             source = cards[key]

@@ -36,6 +36,7 @@ RUNTIME_FILES = (
     "catalog/__init__.py",
     "catalog/catalog.schema.json",
     "catalog/catalog_contract.py",
+    "catalog/card_header.py",
     "catalog/device_images.py",
     "catalog/extensions_source.py",
     "catalog/local_package.py",

@@ -28,6 +28,7 @@ export interface HubStatus {
 export interface DashboardCard {
   id: string;
   title: string;
+  description?: string;
   element: string;
   author: string;
   repository: string;
@@ -119,6 +120,7 @@ export interface CatalogDeviceDetail {
   dashboard: Array<{
     id: string;
     title: string;
+    description?: string;
     integrations: Array<"zha" | "mqtt">;
     repository: string | null | undefined;
     source: "extensions" | "github_release";
@@ -178,6 +180,7 @@ export function isDashboardCards(value: unknown): value is { items: DashboardCar
   return record(value) && (value.entity === null || (typeof value.entity === "string" &&
     /^climate\.[a-z0-9_]+$/.test(value.entity))) && Array.isArray(value.items) && value.items.every((item) =>
     record(item) && ["id", "title", "element", "author", "repository"].every((key) => typeof item[key] === "string") &&
+    (item.description === undefined || typeof item.description === "string") &&
     (item.source === "extensions" || item.source === "github_release") &&
     ["available", "installed", "external", "yaml_pending", "conflict"].includes(String(item.state)) &&
 
@@ -299,6 +302,7 @@ export function isCatalogDeviceDetail(value: unknown): value is CatalogDeviceDet
       typeof item.id === "string" && typeof item.quirk_path === "string") &&
     Array.isArray(value.dashboard) && value.dashboard.every((item) => record(item) &&
       typeof item.id === "string" && typeof item.title === "string" &&
+      (item.description === undefined || typeof item.description === "string") &&
       Array.isArray(item.integrations) &&
       item.integrations.every((integration) => integration === "zha" || integration === "mqtt") &&
       (item.source === "extensions" || item.source === "github_release"));

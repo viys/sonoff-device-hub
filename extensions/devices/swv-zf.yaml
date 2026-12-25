@@ -1,0 +1,14 @@
+model: [SWV-ZFE, SWV-ZFU, SWV-ZNE, SWV-ZNU]
+image: images/swv-zf.png
+integrations: [zha, mqtt]
+
+quirks:
+  id: swv1c-quirk
+  repository: zigpy/zha-device-handlers
+  pr: 5114
+  commit: 6ff697e094501c60eb02d44baf31432da227f55e
+  file: zhaquirks/sonoff/swv1c.py
+  version: 1.0.0
+
+dashboard:
+  swv-schedule: [zha]

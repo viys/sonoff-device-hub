@@ -20,7 +20,7 @@ from jsonschema import ValidationError
 
 from catalog_sources import (
     unique_json_object, validate_catalog, REPOSITORY, download, pages_relative, quirk_artifact,
-    check_quirk_overlaps, resolve_card, resolve_quirk,
+    check_quirk_overlaps, parse_card_header, resolve_card, resolve_quirk,
 )
 from merge_pages import preserve_prefix
 from catalog_contract import IMAGE_PATH, MAX_IMAGE, validate_png
@@ -30,6 +30,8 @@ SCHEMA_VERSION = 1
 REPO_ROOT = Path(__file__).resolve().parents[2] / "extensions"
 BLUEPRINTS_ROOT = REPO_ROOT / "blueprints"
 _BLUEPRINT_ID = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
+_DEVICE_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_QUIRK_FIELDS = {"id", "repository", "commit", "file", "pr", "branch", "version"}
 _DESCRIPTION_VERSION = re.compile(
     r"(?m)^[ \t]*version:[ \t]*['\"]?([0-9]+\.[0-9]+\.[0-9]+)['\"]?[ \t]*$",
 )
@@ -167,54 +169,148 @@ def load_yaml(path: Path) -> dict:
     return document
 
 
-def load_devices(path: Path) -> list[dict]:
-    """Expand each device in the shared manifest into the Hub's matching model."""
+def _platforms(path: Path, label: str, platforms: object, allowed: set[str]) -> list[str]:
+    """Normalize a nonempty platform list that stays inside the device platforms."""
+    if (not isinstance(platforms, list) or not platforms
+            or any(item not in ("zha", "mqtt") or item not in allowed for item in platforms)
+            or len(set(platforms)) != len(platforms)):
+        raise ValueError(f"{path}: {label} invalid platforms {platforms}")
+    return [item for item in ("zha", "mqtt") if item in platforms]
+
+
+def load_sources(root: Path) -> tuple[list[dict], dict, dict]:
+    """Scan per-device YAML, embedded Quirks and official SONOFF card headers."""
+    devices_dir = root / "devices"
+    if not devices_dir.is_dir():
+        raise ValueError(f"missing device sources: {devices_dir}")
     devices = []
-    for device_id, entry in sorted(load_yaml(path).items()):
-        if not isinstance(entry, dict):
-            raise ValueError(f"{path}: device {device_id} must be a mapping")
-        source = dict(entry)
-        if source.keys() - {"model", "image", "integrations", "match_rules", "blueprints", "quirks", "dashboard"}:
-            raise ValueError(f"{path}: unknown fields for {device_id}")
-        if "image" in source:
-            relative = f"devices/{source['image']}"
-            if not IMAGE_PATH.fullmatch(relative):
-                raise ValueError(f"{path}: invalid image for {device_id}")
-            source["image"] = relative
-        # Keep display models separate from the individual scalar match predicates.
-        models = source.get("model")
-        if isinstance(models, str):
-            models = [models]
-        if (not isinstance(models, list) or not models
-                or any(not isinstance(m, str) or not m.strip() or m != m.strip() for m in models)
-                or len(set(models)) != len(models)):
-            raise ValueError(f"{path}: invalid or duplicate model for {device_id}")
-        source["model"] = models
-        integrations = source.pop("integrations", ["zha"])
-        if not isinstance(integrations, list) or any(kind not in ("zha", "mqtt") for kind in integrations):
-            raise ValueError(f"{path}: invalid integrations")
-        if "match_rules" not in source:
-            # Preserve IDs and predicates used by the existing catalog.
-            source["match_rules"] = [
-                {
-                    "id": f"{kind}-{device_id}" + (f"-{index + 1}" if index else ""), "integration": kind,
-                    "predicates": {"manufacturer": "SONOFF", ("model" if kind == "zha" else "model_id"): model},
-                }
-                for index, model in enumerate(models)
-                for kind in integrations
-            ]
-        bindings = source.setdefault("blueprints", {})
-        if not isinstance(bindings, dict):
-            raise ValueError(f"{path}: {device_id} blueprints must be a mapping")
-        allowed = {rule["integration"] for rule in source["match_rules"]}
-        for key, platforms in bindings.items():
-            if (not isinstance(platforms, list) or not platforms
-                    or any(p not in ("zha", "mqtt") or p not in allowed for p in platforms)
-                    or len(set(platforms)) != len(platforms)):
-                raise ValueError(f"{path}: {device_id}/{key} invalid platforms {platforms}")
-            bindings[key] = [p for p in ("zha", "mqtt") if p in platforms]
-        devices.append({"id": device_id, "manufacturer": "SONOFF", "quirks": [], **source})
-    return devices
+    pins: dict[str, dict] = {}
+    cards: dict[str, dict] = {}
+    local_refs: set[str] = set()
+    for path in sorted(devices_dir.glob("*.yaml")):
+        device_id = path.stem
+        if not _DEVICE_ID.fullmatch(device_id):
+            raise ValueError(f"{path}: invalid device id")
+        entry = load_yaml(path)
+        devices.append(_expand_device(path, device_id, entry, pins, cards, local_refs))
+    if not devices:
+        raise ValueError(f"{devices_dir}: expected at least one device file")
+    modules = root / "dashboard" / "sonoff"
+    present = {item.stem for item in modules.glob("*.js")} if modules.is_dir() else set()
+    extra = sorted(present - local_refs)
+    missing = sorted(local_refs - present)
+    if extra:
+        raise ValueError(f"unreferenced local cards: {extra}")
+    if missing:
+        raise ValueError(f"missing local cards: {missing}")
+    return devices, pins, cards
+
+
+def load_devices(root: Path) -> list[dict]:
+    """Return the expanded device records from one extensions source tree."""
+    return load_sources(root)[0]
+
+
+def _expand_device(
+    path: Path, device_id: str, entry: dict, pins: dict, cards: dict, local_refs: set[str],
+) -> dict:
+    """Expand one device file and collect its Quirk pin and card declarations."""
+    source = dict(entry)
+    if source.keys() - {"model", "image", "integrations", "match_rules", "blueprints", "quirks", "dashboard"}:
+        raise ValueError(f"{path}: unknown fields for {device_id}")
+    if "image" in source:
+        relative = f"devices/{source['image']}"
+        if not IMAGE_PATH.fullmatch(relative):
+            raise ValueError(f"{path}: invalid image for {device_id}")
+        source["image"] = relative
+    # Keep display models separate from the individual scalar match predicates.
+    models = source.get("model")
+    if isinstance(models, str):
+        models = [models]
+    if (not isinstance(models, list) or not models
+            or any(not isinstance(m, str) or not m.strip() or m != m.strip() for m in models)
+            or len(set(models)) != len(models)):
+        raise ValueError(f"{path}: invalid or duplicate model for {device_id}")
+    source["model"] = models
+    integrations = source.pop("integrations", ["zha"])
+    if not isinstance(integrations, list) or any(kind not in ("zha", "mqtt") for kind in integrations):
+        raise ValueError(f"{path}: invalid integrations")
+    if "match_rules" not in source:
+        # Preserve IDs and predicates used by the existing catalog.
+        source["match_rules"] = [
+            {
+                "id": f"{kind}-{device_id}" + (f"-{index + 1}" if index else ""), "integration": kind,
+                "predicates": {"manufacturer": "SONOFF", ("model" if kind == "zha" else "model_id"): model},
+            }
+            for index, model in enumerate(models)
+            for kind in integrations
+        ]
+    bindings = source.setdefault("blueprints", {})
+    if not isinstance(bindings, dict):
+        raise ValueError(f"{path}: {device_id} blueprints must be a mapping")
+    allowed = {rule["integration"] for rule in source["match_rules"]}
+    for key, platforms in bindings.items():
+        bindings[key] = _platforms(path, f"{device_id}/{key}", platforms, allowed)
+    source["quirks"] = _device_quirk(path, device_id, source.get("quirks"), pins)
+    if "dashboard" in source:
+        source["dashboard"] = _device_dashboard(path, device_id, source.get("dashboard"), allowed, cards, local_refs)
+    return {"id": device_id, "manufacturer": "SONOFF", **source}
+
+
+def _device_quirk(path: Path, device_id: str, declared: object, pins: dict) -> list[str]:
+    """Read the optional embedded Quirk source and return the catalog ID list."""
+    if declared is None:
+        return []
+    if not isinstance(declared, dict):
+        raise ValueError(f"{path}: {device_id} quirks must be a mapping")
+    if declared.keys() - _QUIRK_FIELDS:
+        raise ValueError(f"{path}: unknown quirk fields for {device_id}")
+    quirk_id = declared.get("id", f"{device_id}-quirk")
+    if not isinstance(quirk_id, str) or not _DEVICE_ID.fullmatch(quirk_id):
+        raise ValueError(f"{path}: invalid quirk id for {device_id}")
+    source = {key: value for key, value in declared.items() if key != "id"}
+    previous = pins.get(quirk_id)
+    if previous is not None and previous != source:
+        raise ValueError(f"{path}: conflicting quirk source for {quirk_id}")
+    pins[quirk_id] = source
+    return [quirk_id]
+
+
+def _device_dashboard(
+    path: Path, device_id: str, declared: object, allowed: set[str], cards: dict, local_refs: set[str],
+) -> list[str]:
+    """Collect official SONOFF card platform lists from one device."""
+    if declared is None:
+        return []
+    if not isinstance(declared, dict):
+        raise ValueError(f"{path}: {device_id} dashboard must be a mapping")
+    ids = []
+    for card_id, value in declared.items():
+        if not isinstance(card_id, str) or not _DEVICE_ID.fullmatch(card_id):
+            raise ValueError(f"{path}: invalid card id {card_id}")
+        if not isinstance(value, list):
+            raise ValueError(f"{path}: {device_id}/{card_id} must declare platforms")
+        platforms = _platforms(path, f"{device_id}/{card_id}", value, allowed)
+        _merge_local_card(path, card_id, platforms, cards, local_refs)
+        ids.append(card_id)
+    return ids
+
+
+def _merge_local_card(path: Path, card_id: str, platforms: list[str], cards: dict, local_refs: set[str]) -> None:
+    """Read one local card header and reject a platform conflict across devices."""
+    module = path.parents[1] / "dashboard" / "sonoff" / f"{card_id}.js"
+    header = parse_card_header(module) if module.is_file() else None
+    if header is None:
+        raise ValueError(f"{path}: missing local card {card_id}")
+    source = {**header, "integrations": platforms, "asset": f"{card_id}.js"}
+    previous = cards.get(card_id)
+    if previous is not None:
+        if previous["integrations"] != platforms:
+            raise ValueError(f"{path}: conflicting platforms for {card_id}")
+        if {key: previous[key] for key in ("title", "version", "description")} != header:
+            raise ValueError(f"{path}: conflicting local card {card_id}")
+    cards[card_id] = source
+    local_refs.add(card_id)
 
 
 def device_images(devices: list[dict]) -> dict[str, bytes]:
@@ -236,7 +332,9 @@ def build_catalog(
 ) -> dict:
     """Assemble device records, Blueprint versions and resolved extension records."""
     if devices is None:
-        devices = load_devices(REPO_ROOT / "devices" / "catalog.yaml")
+        devices, loaded_quirks, loaded_cards = load_sources(REPO_ROOT)
+        quirks = quirks or loaded_quirks
+        cards = cards or loaded_cards
     blueprints = {}
     referenced = set()
     ids = {blueprint_id for device in devices for blueprint_id in device["blueprints"]}
@@ -288,7 +386,7 @@ def migrate_blueprint_bindings(previous: dict, live: dict) -> dict:
     if not any(isinstance(item["blueprints"], list) for item in devices):
         return previous
     # Never infer legacy platforms from match rules or from unpublished logic.
-    sources = {item["id"]: item for item in load_devices(REPO_ROOT / "devices/catalog.yaml")}
+    sources = {item["id"]: item for item in load_devices(REPO_ROOT)}
     migrated = []
     for device in devices:
         ids = device["blueprints"]
@@ -432,9 +530,7 @@ def build_from_sources(
     host_on_pages: bool = False, live: dict | None = None,
 ) -> tuple[dict, dict]:
     """Assemble a catalog, optionally selecting production changes against a verified tree."""
-    devices = load_devices(REPO_ROOT / "devices" / "catalog.yaml")
-    listed = load_cards(REPO_ROOT / "dashboard" / "catalog.yaml")
-    pins = load_yaml(REPO_ROOT / "quirks" / "catalog.yaml")
+    devices, pins, listed = load_sources(REPO_ROOT)
     base = build_catalog(pins, listed, devices)
     if live is not None:
         # A missing source tree must never be interpreted as mass retirement.
@@ -446,7 +542,6 @@ def build_from_sources(
                 raise ValueError(f"unmatched {kind} source references")
     cards = {
         key: resolve_card(key, source, previous.get("dashboard", {}).get(key, {}), REPO_ROOT)
-        if publish or "repository" not in source else source
         for key, source in listed.items()
     }
     quirks, blobs, dashboard = {}, {}, {}
@@ -536,23 +631,19 @@ def build_from_sources(
             entry["download_url"] = f"{pages}/{relative}"
 
     for key, card in cards.items():
-        if "repository" in card:
-            release = card.get("release")
-            url = release["url"] if release else None
-            version = (card.get("version") or release["tag"]) if release else None
+        relative = f"dashboard/sonoff/{card['asset']}"
+        local = REPO_ROOT / relative
+        if publish:
+            verify_remote_file(f"{raw_root}/{relative}", local)
+        if host_on_pages:
+            blobs[relative] = local.read_bytes().replace(b"\r\n", b"\n")
+            url = f"{pages}/{relative}"
         else:
-            relative = f"dashboard/sonoff/{card['asset']}"
-            local = REPO_ROOT / relative
-            if publish:
-                verify_remote_file(f"{raw_root}/{relative}", local)
-            if host_on_pages:
-                blobs[relative] = local.read_bytes().replace(b"\r\n", b"\n")
-                url = f"{pages}/{relative}"
-            else:
-                url = f"{link_raw}/{relative}"
-            version = card["version"]
+            url = f"{link_raw}/{relative}"
         dashboard[key] = {"title": card["title"], "integrations": card["integrations"],
-                          "version": version, "download_url": url}
+                          "version": card["version"], "download_url": url}
+        if card.get("description"):
+            dashboard[key]["description"] = card["description"]
     for device in devices:
         for blueprint_id in device["blueprints"]:
             if blueprint_id not in base["blueprints"]:
@@ -566,22 +657,6 @@ def build_from_sources(
     document = {**base, "schema_version": SCHEMA_VERSION, "dashboard": dashboard, "quirks": quirks}
     validate_catalog(document)
     return document, blobs
-
-
-def load_cards(manifest: Path) -> dict:
-    """Merge card authoring groups while preserving the kind and unique IDs."""
-    groups = load_yaml(manifest)
-    if set(groups) != {"upstream", "sonoff"}:
-        raise ValueError(f"{manifest}: expected upstream and sonoff groups")
-    cards = {}
-    for kind, group in groups.items():
-        if not isinstance(group, dict):
-            raise ValueError(f"{manifest}: expected a mapping for {kind}")
-        for key, source in group.items():
-            if key in cards or not isinstance(source, dict) or ("repository" in source) != (kind == "upstream"):
-                raise ValueError(f"{manifest}: duplicate card or incorrect source kind: {key}")
-            cards[key] = source
-    return cards
 
 
 def utc_second() -> str:

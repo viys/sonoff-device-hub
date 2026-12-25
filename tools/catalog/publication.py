@@ -18,21 +18,12 @@ def publication_plan(previous: dict, declared: dict) -> dict:
             old = published.get(key, {}).get("version")
             source = sources.get(key, {})
             new = source.get("version")
-            upstream = kind == "dashboard" and "repository" in source
             if key not in sources:
                 action = "remove"
             elif not SEMVER.fullmatch(new or ""):
-                # Only an unresolved upstream release may fall back to a live entry.
-                if key not in published or not upstream:
-                    raise ValueError(f"unverified version: {kind}/{key}")
-                action = "hold-unresolved"
+                raise ValueError(f"unverified version: {kind}/{key}")
             elif key not in published:
                 action = "add"
-            elif upstream and old is None:
-                # A historical placeholder has no downloadable version to downgrade.
-                action = "upgrade"
-            elif upstream and not SEMVER.fullmatch(old or ""):
-                action = "hold-unresolved"
             elif not SEMVER.fullmatch(old or ""):
                 raise ValueError(f"invalid production version: {kind}/{key}")
             else:
@@ -40,17 +31,9 @@ def publication_plan(previous: dict, declared: dict) -> dict:
                 before = tuple(map(int, old.split(".")))
                 after = tuple(map(int, new.split(".")))
                 action = "upgrade" if after > before else "hold-downgrade" if after < before else "keep"
-            if upstream and action not in ("add", "upgrade"):
-                # Check the original release tag, including its optional v prefix.
-                url = published[key].get("download_url") or ""
-                tag = url.partition("/releases/download/")[2].partition("/")[0]
-                if tag and tag in source.get("blocked_tags", []):
-                    action = "disable"
             plan[kind][key] = action
             stream = sys.stderr if action.startswith("hold-") else sys.stdout
             print(f"{kind}/{key} {old or '-'} -> {new or '-'} {action}", file=stream)
-            if kind == "dashboard" and action in ("add", "upgrade") and sources[key].get("release"):
-                print(f"  {published.get(key, {}).get('download_url', '-')} -> {sources[key]['release']['url']}")
     return plan
 
 

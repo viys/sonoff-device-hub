@@ -31,10 +31,12 @@ def write_catalog(directory: Path, url: str, body: bytes | None = None) -> None:
 
 def write_sources(directory: Path) -> None:
     """Write the master authoring pin used to restore a missing production quirk."""
-    quirks = directory / "quirks"
-    quirks.mkdir(parents=True)
-    (quirks / "catalog.yaml").write_text(
-        "demo-quirk:\n"
+    devices = directory / "devices"
+    devices.mkdir(parents=True)
+    (devices / "demo.yaml").write_text(
+        "model: DEMO\n"
+        "quirks:\n"
+        "  id: demo-quirk\n"
         "  version: 1.0.0\n"
         "  repository: owner/upstream\n"
         f"  commit: {COMMIT}\n"
@@ -165,7 +167,9 @@ class AssemblePagesTests(CatalogTestCase):
             write_catalog(preview, "https://pages.example/preview/quirks/demo-quirk/quirk.py", b"from-dev")
             sources = root / "master"
             write_sources(sources)
-            (sources / "quirks" / "catalog.yaml").write_text("other-quirk:\n  version: 1.0.0\n", encoding="utf-8")
+            (sources / "devices" / "demo.yaml").write_text(
+                "model: DEMO\nquirks:\n  id: other-quirk\n  version: 1.0.0\n", encoding="utf-8",
+            )
             with patch("assemble_pages.download", side_effect=OSError("missing")), self.assertRaisesRegex(ValueError, "cannot restore demo-quirk"):
                 assemble(
                     prod_dir=prod, prod_url="https://pages.example/catalog.json", prod_changed=True,
