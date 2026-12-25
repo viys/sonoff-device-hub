@@ -102,6 +102,22 @@ class PackageTests(IsolatedAsyncioTestCase):
             with self.assertRaises(CatalogError):
                 parse_package(b"not-a-zip")
 
+    def test_unknown_catalog_fields_are_ignored(self):
+        """A later package field must not stop Hub from reading a valid ZIP."""
+        blob = fixture()
+        with ZipFile(BytesIO(blob)) as archive:
+            document = json.loads(archive.read("catalog.json"))
+            payload = archive.read(PATH)
+        document["future_root"] = True
+        document["devices"][0]["note"] = "ignored"
+        output = BytesIO()
+        with ZipFile(output, "w") as archive:
+            archive.writestr(ZipInfo("catalog.json"), json.dumps(document))
+            archive.writestr(ZipInfo(PATH), payload)
+        package = parse_package(output.getvalue())
+        self.assertNotIn("future_root", package.data)
+        self.assertNotIn("note", package.data["devices"][0])
+
     async def test_offline_image_is_private_and_must_be_referenced(self):
         """Only the active package may supply the exact declared binary member."""
         path = "devices/images/demo.png"

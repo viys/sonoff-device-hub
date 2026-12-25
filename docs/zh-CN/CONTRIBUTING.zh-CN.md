@@ -39,7 +39,7 @@
 
 | 来源 | 注册方式 |
 | --- | --- |
-| SONOFF 官方卡片 | 将 JS 放在 [`extensions/dashboard/sonoff/`](../../extensions/dashboard/sonoff)。在文件开头的一个 `/** … */` 块中填写 `@name`、`@version` 与 `@description`。在每台适用设备上写成 `dashboard: { <id>: [平台] }`。 |
+| SONOFF 官方卡片 | 将 JS 放在 [`extensions/dashboard/sonoff/`](../../extensions/dashboard/sonoff)。在文件开头的一个 `/** … */` 块中填写 `@name` 和 `@version`。`@description` 可选。在每台适用设备上写成 `dashboard: { <id>: [平台] }`。 |
 
 Dashboard 只收录 SONOFF 官方模块。本地卡片的平台列表不能为空，且必须属于该设备平台。同一张本地卡片出现在两台设备上时，平台列表必须一致。Hub 会拒绝 Dashboard 下载地址指向 GitHub Release 资产的目录。
 

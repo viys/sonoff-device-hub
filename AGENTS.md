@@ -13,6 +13,7 @@ Some documents exist in English and in Chinese. The language link at the top of 
 - The integration, management panel, device matching, catalog client, and shared catalog contract live under `custom_components/sonoff_device_hub`. Panel source is `frontend/`. Hub tests are `tests/`.
 - Device matching data, automation Blueprints, ZHA Quirk sources, and Dashboard cards live under `extensions/`. Offline tooling lives under `tools/`.
 - The catalog `schema_version` is 1. Hub reads one catalog URL. Until version 1.0.0, do not keep compatibility with earlier catalog protocols, file layouts, cache shapes, or unpublished snapshots, including drafts of this protocol. Version 1.0.0 and later counts as released.
+- Hub ignores catalog fields it does not recognize and still checks the fields it uses. Catalog generation and CI reject unknown fields.
 - The published catalog URL is `https://viys.github.io/HAmarketplace/catalog.json`. The retired Preview URL is `https://viys.github.io/HAmarketplace/preview/catalog.json`.
 - Hosting defaults live in `custom_components/sonoff_device_hub/runtime/const.py`. Change `DEFAULT_HUB_REPOSITORY` and `DEFAULT_EXTENSIONS_REPOSITORY` together. The integration domain stays `sonoff_device_hub`. The display name is Sonoff Device Hub. Manufacturer matching stays `SONOFF`.
 - Keep the README focused on installation, usage, and commands that work with the current checkout.
@@ -42,7 +43,7 @@ My Devices, Supported and their detail pages use the optional device field `imag
 
 ## Dashboard cards
 
-- Define official SONOFF modules as `extensions/dashboard/sonoff/<id>.js`. The file header must contain one `/** … */` block with `@name`, `@version` and `@description`. The generator reads those fields and does not execute the JavaScript.
+- Define official SONOFF modules as `extensions/dashboard/sonoff/<id>.js`. The file header must contain one `/** … */` block with `@name` and `@version`. `@description` is optional. The generator reads those fields and does not execute the JavaScript.
 - Devices declare local cards as `dashboard: { <id>: [platforms] }`. The platform list must be nonempty and stay inside the device platforms. The same local card on two devices must declare the same platforms.
 - Dashboard cards are official SONOFF modules only. Do not declare third-party cards. Hub rejects a catalog whose Dashboard download URL is a GitHub Release asset.
 - Production serves an official SONOFF module from a fixed Pages path. Preview uses the raw `master` URL and does not copy the file. The addresses and the same-version check are defined under Catalog. Raise `@version` when the module bytes change.
@@ -93,6 +94,8 @@ Verify new resources on a GitHub branch before merging. After master CI succeeds
 ## Panel
 
 Hub compares installed Blueprint, Quirk, and Dashboard versions when it loads or refreshes the catalog, after it installs, updates, or removes one, each time its route is shown, and again when the device list is shown. Showing the route includes returning to it without a browser reload. That comparison reads the installed files against the catalog already in memory and does not fetch the catalog. A device page reads those files itself.
+
+The panel follows the current Home Assistant user language. English labels live in `frontend/src/strings.ts`, with Simplified Chinese in the same file. Config flow translations live in `custom_components/sonoff_device_hub/translations/`. Blueprint names, card titles, model names and device names stay in their original language.
 
 The panel uses Node.js 24. After TypeScript changes, rebuild before browser tests or packaging.
 

@@ -307,7 +307,9 @@ def _merge_local_card(path: Path, card_id: str, platforms: list[str], cards: dic
     if previous is not None:
         if previous["integrations"] != platforms:
             raise ValueError(f"{path}: conflicting platforms for {card_id}")
-        if {key: previous[key] for key in ("title", "version", "description")} != header:
+        if {key: previous.get(key) for key in ("title", "version", "description")} != {
+            key: header.get(key) for key in ("title", "version", "description")
+        }:
             raise ValueError(f"{path}: conflicting local card {card_id}")
     cards[card_id] = source
     local_refs.add(card_id)

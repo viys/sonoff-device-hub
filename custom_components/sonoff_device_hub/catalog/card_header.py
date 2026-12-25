@@ -4,13 +4,13 @@ from pathlib import Path
 import re
 
 SEMVER = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-_CARD_TAGS = ("name", "version", "description")
+_CARD_TAGS = ("name", "version")
 _CARD_TAG = re.compile(r"^@(name|version|description)(?:[ \t]+(.*))?$")
 _OTHER_TAG = re.compile(r"^@[A-Za-z]")
 
 
 def parse_card_header(path: Path) -> dict[str, str]:
-    """Read @name, @version and @description from the first metadata block."""
+    """Read @name and @version, plus optional @description, from the first metadata block."""
     raw = path.read_bytes()
     if raw.startswith(b"\xef\xbb\xbf"):
         raw = raw[3:]
@@ -110,4 +110,7 @@ def _parse_card_block(path: Path, block: str) -> dict[str, str]:
         raise ValueError(f"{path}: missing @{missing[0]}")
     if not SEMVER.fullmatch(values["version"]):
         raise ValueError(f"{path}: invalid @version")
-    return {"title": values["name"], "version": values["version"], "description": values["description"]}
+    header = {"title": values["name"], "version": values["version"]}
+    if "description" in values:
+        header["description"] = values["description"]
+    return header

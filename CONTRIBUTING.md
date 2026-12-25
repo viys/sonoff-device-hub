@@ -39,7 +39,7 @@ Production publishes each Blueprint to one fixed Pages address and does not put 
 
 | Source | How to register it |
 | --- | --- |
-| Official SONOFF card | Put the JavaScript file in [`extensions/dashboard/sonoff/`](extensions/dashboard/sonoff). Put `@name`, `@version` and `@description` in one leading `/** … */` block. Declare the card on each device as `dashboard: { <id>: [platforms] }`. |
+| Official SONOFF card | Put the JavaScript file in [`extensions/dashboard/sonoff/`](extensions/dashboard/sonoff). Put `@name` and `@version` in one leading `/** … */` block. `@description` is optional. Declare the card on each device as `dashboard: { <id>: [platforms] }`. |
 
 Dashboard cards are official SONOFF modules only. Local card platforms must be nonempty and stay inside the device platforms. The same local card on two devices must use the same platform list. Hub rejects a catalog whose Dashboard download URL is a GitHub Release asset.
 

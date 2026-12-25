@@ -86,7 +86,7 @@ def parse_package(blob: bytes) -> Package:
                 files[path] = raw
         wire = files.pop("catalog.json")
         doc = _decode(wire)
-        data = validate_package_catalog(doc)
+        data = validate_package_catalog(doc, ignore_unknown=True)
         expected = {entry.get("download_url") or entry.get("import_url")
                     for kind in ("blueprints", "quirks", "dashboard") for entry in doc[kind].values()}
         expected.update(device["image"] for device in doc["devices"] if "image" in device)

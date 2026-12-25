@@ -195,7 +195,7 @@ def validate_catalog_bundle(raw: bytes) -> dict:
         document = _decode(raw)
         if isinstance(document, dict):
             document.pop("revision", None)
-        return validate_catalog(document)
+        return validate_catalog(document, ignore_unknown=True)
     except CatalogError:
         raise
     except (ValueError, ValidationError) as error:

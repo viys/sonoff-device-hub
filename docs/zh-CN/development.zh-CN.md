@@ -19,6 +19,8 @@ npm --prefix frontend run build
 
 前端入口是 [`frontend/src/panel.ts`](../../frontend/src/panel.ts)。Vite 把 `panel.js` 和 `THIRD_PARTY_LICENSES.md` 写到 `custom_components/sonoff_device_hub/frontend/`。修改 TypeScript 后重新构建，再运行浏览器测试或打包。 [Vite 配置](../../frontend/vite.config.ts)
 
+面板跟随当前 Home Assistant 用户语言。英文标签在 [`frontend/src/strings.ts`](../../frontend/src/strings.ts)，简体中文也在同一文件。配置流翻译在 [`translations/`](../../custom_components/sonoff_device_hub/translations)。蓝图名称、卡片标题、型号和设备名保持原文。
+
 ### 构建本地 ZIP
 
 ```sh
@@ -50,15 +52,15 @@ python -m tools.package.package_extensions --offline
 - `--offline` 禁止联网。缓存缺失或不可用时停止打包并提示资源 ID。首次使用前先联网执行一次默认打包。两个参数不能同时使用。
 - 蓝图、SONOFF Dashboard 和 `--quirk` 指定的覆盖文件始终读取本地文件。覆盖文件不会写入上游缓存。预览和正式发布都不使用此缓存。
 
-ZIP 内和输出目录中的 `catalog.json` 内容一致，都使用 UTF-8 编码和两空格缩进。输出目录中的文件始终对应最近一次成功打包。本地每次生成都写入 UTC 构建时间 `built_at`，例如 `2026-12-18T07:30:42Z` 对应 `sonoff-extensions-local-20261218T073042Z.zip`。同秒冲突依次追加 `-1`、`-2`。正式与预览各自在目录内容变化时更新时间。先升级 Hub 读取端，再发布新字段。旧版严格校验会拒绝该字段，新版可读缺少时间的旧目录。
+ZIP 内和输出目录中的 `catalog.json` 内容一致，都使用 UTF-8 编码和两空格缩进。输出目录中的文件始终对应最近一次成功打包。本地每次生成都写入 UTC 构建时间 `built_at`，例如 `2026-12-18T07:30:42Z` 对应 `sonoff-extensions-local-20261218T073042Z.zip`。同秒冲突依次追加 `-1`、`-2`。正式与预览各自在目录内容变化时更新时间。Hub 忽略它不认识的目录字段，也能读取没有 `built_at` 的旧目录。目录生成和 CI 拒绝未知字段。
 
-管理员在 **More actions → Catalog source → Local ZIP** 上传这个 ZIP。上传只生成预览，不会安装扩展。确认后，只有蓝图 YAML 会公开到 `config/www/sonoff_device_hub/blueprints/<id>.yaml`，Home Assistant 以 `/local/sonoff_device_hub/blueprints/<id>.yaml` 提供该文件，访问不需要登录。Quirk 和 Dashboard 文件留在 Hub 私有目录。导入地址是实例的内部地址加上该路径，例如 `http://127.0.0.1:8123/local/sonoff_device_hub/blueprints/door_window_link_tp_wgzba.yaml`。第一次创建 `www` 后，如果静态文件还读不到，先重启 Home Assistant，再重新上传 ZIP。切换到 Official、Custom URL 或 Paste JSON 会删除这些公开副本。已经安装的蓝图、Quirk 和卡片会保留。请先关闭已打开的蓝图导入弹窗，再从 Hub 重新打开；旧弹窗仍可能显示上一次的预览。Paste JSON 会拒绝资源地址是包内相对路径的目录。
+管理员在 **更多操作 → 目录来源 → 本地 ZIP** 上传这个 ZIP。上传只生成预览，不会安装扩展。确认后，只有蓝图 YAML 会公开到 `config/www/sonoff_device_hub/blueprints/<id>.yaml`，Home Assistant 以 `/local/sonoff_device_hub/blueprints/<id>.yaml` 提供该文件，访问不需要登录。Quirk 和 Dashboard 文件留在 Hub 私有目录。导入地址是实例的内部地址加上该路径，例如 `http://127.0.0.1:8123/local/sonoff_device_hub/blueprints/door_window_link_tp_wgzba.yaml`。第一次创建 `www` 后，如果静态文件还读不到，先重启 Home Assistant，再重新上传 ZIP。切换到官方、自定义 URL 或粘贴 JSON 会删除这些公开副本。已经安装的蓝图、Quirk 和卡片会保留。请先关闭已打开的蓝图导入弹窗，再从 Hub 重新打开；旧弹窗仍可能显示上一次的预览。粘贴 JSON 会拒绝资源地址是包内相对路径的目录。
 
-### Supported 产品图片
+### 支持的设备产品图片
 
-远程和粘贴的目录使用可选字符串 `devices[].image` 指向公网 HTTPS PNG。正式环境在目录旁发布 `devices/images/<name>.png`。预览使用 `master` 分支 `extensions/devices/images/` 下的原始文件，本地生成采用指定的 ref。Local ZIP 使用精确的包内路径 `devices/images/<name>.png`，离线私有读取。每张被引用的图片只打包一次，保持压缩包 32 MiB、解压后 128 MiB 的限制。参见[图片维护规则](CONTRIBUTING.zh-CN.md#可选产品图片)。
+远程和粘贴的目录使用可选字符串 `devices[].image` 指向公网 HTTPS PNG。正式环境在目录旁发布 `devices/images/<name>.png`。预览使用 `master` 分支 `extensions/devices/images/` 下的原始文件，本地生成采用指定的 ref。本地 ZIP 使用精确的包内路径 `devices/images/<name>.png`，离线私有读取。每张被引用的图片只打包一次，保持压缩包 32 MiB、解压后 128 MiB 的限制。参见[图片维护规则](CONTRIBUTING.zh-CN.md#可选产品图片)。
 
-我的设备列表、Supported 网格、设备详情页和型号详情页共用管理员接口 `/api/sonoff_device_hub/images/{image_id}` 请求图片。Hub 按目录来源和 URL 将校验后的 PNG 存入 `.storage/sonoff_device_hub.images/`。同时最多下载三张，10 秒超时，失败后等待五分钟再按需重试。达到 50 MiB 时优先清理不再引用的图片。面板在内存中保留已解码的图片，离开 Hub 后仍然有效，直到浏览器页面重新加载；目录不再引用某张图片时会释放它。换图必须使用新 URL，扩展版本和设备关联保持不变。旧版 Hub 会拒绝未知字段，线上目录启用图片前需先部署支持图片的 Hub。
+我的设备列表、支持的设备网格、设备详情页和型号详情页共用管理员接口 `/api/sonoff_device_hub/images/{image_id}` 请求图片。Hub 按目录来源和 URL 将校验后的 PNG 存入 `.storage/sonoff_device_hub.images/`。同时最多下载三张，10 秒超时，失败后等待五分钟再按需重试。达到 50 MiB 时优先清理不再引用的图片。面板在内存中保留已解码的图片，离开 Hub 后仍然有效，直到浏览器页面重新加载；目录不再引用某张图片时会释放它。换图必须使用新 URL，扩展版本和设备关联保持不变。
 
 ## 运行测试
 
@@ -68,7 +70,7 @@ ZIP 内和输出目录中的 `catalog.json` 内容一致，都使用 UTF-8 编�
 | 面板浏览器测试 | 构建后运行 `npm --prefix frontend test`。通过 Playwright Chromium 和模拟 HA 响应验证设备列表、目录来源和面板操作。 |
 | Python 单元测试 | 在有 HA 和 ZHA 依赖的环境中运行 `python -B -m unittest discover -s tests`。覆盖目录刷新与缓存、设备匹配、Blueprint、Quirk、Dashboard 卡片和诊断。 |
 | Quirk 隔离 HA 验收 | 运行 `pwsh -File tests/ha/run-quirk-restart.ps1`。脚本使用本机回环端口 `18130`，验证权限、操作确认以及安装、更新和卸载后每次重启时 ZHA 原生集群的变化。设备为模拟设备，无需无线硬件。 |
-| Dashboard 隔离 HA 验收 | 运行 `pwsh -File tests/ha/run-dashboard-cards.ps1 -Mode storage`，再用 `-Mode yaml` 运行。两者分别使用本机回环端口 `18155` 和 `18156`，从工作区或可信的 `-ExtensionsZip <path>` 中选择一个已关联兼容设备的 SONOFF 自有模块，使用两台模拟设备验证 Hub 资源管理。两种模式都会传入损坏的模块内容，确认原资源仍可用后重新尝试更新。storage 模式另检查 Hub 的 Supported 页面刷新，YAML 模式重新加载引用的资源文件。测试不操作卡片内部控件。 |
+| Dashboard 隔离 HA 验收 | 运行 `pwsh -File tests/ha/run-dashboard-cards.ps1 -Mode storage`，再用 `-Mode yaml` 运行。两者分别使用本机回环端口 `18155` 和 `18156`，从工作区或可信的 `-ExtensionsZip <path>` 中选择一个已关联兼容设备的 SONOFF 自有模块，使用两台模拟设备验证 Hub 资源管理。两种模式都会传入损坏的模块内容，确认原资源仍可用后重新尝试更新。storage 模式另检查 Hub 的支持的设备页面刷新，YAML 模式重新加载引用的资源文件。测试不操作卡片内部控件。 |
 
 请准备 PowerShell 7、Node.js 24、前端依赖、Playwright Chromium、Docker 和脚本固定的 Home Assistant 2026.11.1 本地镜像。两个脚本默认构建 Hub ZIP，传入 `-HubZip <路径>` 可复用已有包。Dashboard 脚本默认读取工作区中的 SONOFF 自有模块，传入 `-ExtensionsZip <路径>` 可改用可信 ZIP 中的同一模块。每个脚本使用独立的临时容器和专用卷。
 
@@ -85,7 +87,7 @@ python -m pip install -r config/testing/requirements.txt
 python tools/catalog/generate_catalog.py --repository OWNER/REPO --ref master --output build/catalog.json
 ```
 
-这条命令读取当前工作树，不发布 Pages 文件。蓝图和 SONOFF 官方 Dashboard 使用命令里的仓库引用，Quirk 使用上游固定提交。在 Hub 中打开 **More actions → Catalog source → Paste JSON**，粘贴 `build/catalog.json`，再选择 **Validate and save**，可以预览设备匹配。要从该来源安装，目录中的扩展地址必须能从 Home Assistant 访问。
+这条命令读取当前工作树，不发布 Pages 文件。蓝图和 SONOFF 官方 Dashboard 使用命令里的仓库引用，Quirk 使用上游固定提交。在 Hub 中打开 **更多操作 → 目录来源 → 粘贴 JSON**，粘贴 `build/catalog.json`，再选择 **验证并保存**，可以预览设备匹配。要从该来源安装，目录中的扩展地址必须能从 Home Assistant 访问。
 
 正式站点和预览站点的地址不同，版本号留在目录条目中，不写进路径。生产站把选中的文件复制到 `catalog.json` 旁边：`blueprints/automation/sonoff/<id>.yaml`、`dashboard/sonoff/<file>.js`、`quirks/<id>/quirk.py`。Home Assistant 更新蓝图时会再次获取导入时保存的地址，所以正式地址保持不变。Hub 根据该目录条目定位已安装副本：GitHub 地址是 `blueprints/automation/<所有者>/<id>.yaml`，其他地址，包括 GitHub Pages，是 `blueprints/automation/<主机名>/<id>.yaml`。预览站已暂停自动更新。正式发布和回滚均不读取或保留预览目录。下次实际部署后，`preview/catalog.json` 将不再可用。预览蓝图使用本仓库的 `blob/master` 链接，预览的 SONOFF 官方 Dashboard 使用 `master` 上的 raw 文件，预览 Quirk 保持上游固定提交。这些预览链接不包含本仓库的 commit SHA。
 

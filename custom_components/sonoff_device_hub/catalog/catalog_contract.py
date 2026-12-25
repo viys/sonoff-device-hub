@@ -48,11 +48,11 @@ def unique_json_object(pairs: list[tuple[str, object]]) -> dict:
     return result
 
 
-def validate_catalog(document: dict) -> dict:
+def validate_catalog(document: dict, *, ignore_unknown: bool = False) -> dict:
     """Validate the only catalog protocol. schema_version is 1."""
     if not isinstance(document, dict) or document.get("schema_version") != 1:
         raise ValueError("unsupported catalog schema")
-    return _validate_catalog(document)
+    return _validate_catalog(document, ignore_unknown=ignore_unknown)
 
 
 def _github_release_url(url: str) -> bool:
@@ -101,13 +101,57 @@ def _valid_blueprint_import(url: str, key: str) -> bool:
     ) is not None
 
 
-def validate_package_catalog(document: dict) -> dict:
+def validate_package_catalog(document: dict, *, ignore_unknown: bool = False) -> dict:
     """Accept only canonical archive members, never URLs supplied by a package."""
     # Keep this entry point separate from remote and pasted catalogs.
-    return _validate_catalog(document, package=True)
+    return _validate_catalog(document, package=True, ignore_unknown=ignore_unknown)
 
 
-def _validate_catalog(document: dict, *, package: bool = False) -> dict:
+def _resolve_schema(schema: dict, defs: dict) -> dict:
+    """Follow local $ref links until the concrete schema node is reached."""
+    while isinstance(schema, dict) and "$ref" in schema:
+        schema = defs[schema["$ref"].rsplit("/", 1)[-1]]
+    return schema
+
+
+def _without_unknown(schema: dict, value, defs: dict):
+    """Drop undeclared object keys while keeping declared maps and arrays."""
+    schema = _resolve_schema(schema, defs)
+    # Predicates combine object properties with anyOf required-field branches.
+    if "anyOf" in schema and "type" not in schema and "properties" not in schema:
+        for option in schema["anyOf"]:
+            resolved = _resolve_schema(option, defs)
+            expected = resolved.get("type")
+            if expected == "null" and value is None:
+                return None
+            if expected == "string" and isinstance(value, str):
+                return value
+            if expected == "object" and isinstance(value, dict):
+                return _without_unknown(resolved, value, defs)
+            if expected == "array" and isinstance(value, list):
+                return _without_unknown(resolved, value, defs)
+        return value
+    kind = schema.get("type")
+    if kind == "object" and isinstance(value, dict):
+        properties = schema.get("properties") or {}
+        additional = schema.get("additionalProperties", True)
+        cleaned = {}
+        for key, item in value.items():
+            if key in properties:
+                cleaned[key] = _without_unknown(properties[key], item, defs)
+            elif additional is False:
+                continue
+            elif isinstance(additional, dict):
+                cleaned[key] = _without_unknown(additional, item, defs)
+            else:
+                cleaned[key] = item
+        return cleaned
+    if kind == "array" and isinstance(value, list) and "items" in schema:
+        return [_without_unknown(schema["items"], item, defs) for item in value]
+    return value
+
+
+def _validate_catalog(document: dict, *, package: bool = False, ignore_unknown: bool = False) -> dict:
     """Check a schema 1 document and adapt card keys for Hub consumers."""
     schema = json.loads(Path(__file__).with_name("catalog.schema.json").read_bytes())
     if package:
@@ -117,6 +161,9 @@ def _validate_catalog(document: dict, *, package: bool = False) -> dict:
         for kind, field in (("blueprintVersion", "import_url"), ("quirkVersion", "download_url"),
                             ("card", "download_url")):
             defs[kind]["properties"][field] = {"type": "string"}
+    if ignore_unknown:
+        # Hub readers keep known fields and ignore later additive catalog keys.
+        document = _without_unknown(schema, document, schema["$defs"])
     Draft202012Validator(schema).validate(document)
     if "built_at" in document:
         datetime.strptime(document["built_at"], "%Y-%m-%dT%H:%M:%SZ")

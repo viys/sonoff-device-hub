@@ -126,6 +126,18 @@ class PackageContractTest(CatalogTestCase):
                 self.assertEqual(list(error.exception.path), ["built_at"])
         with self.assertRaises(ValidationError):
             validate_catalog({**self.doc, "unknown": 1})
+        package = deepcopy(self.doc)
+        for key, entry in package["blueprints"].items():
+            entry["import_url"] = f"blueprints/automation/sonoff/{key}.yaml"
+        for key, entry in package["quirks"].items():
+            entry["download_url"] = f"quirks/{key}/quirk.py"
+        for key, entry in package["dashboard"].items():
+            entry.update(version="1.0.0", download_url=f"dashboard/sonoff/{key}.js")
+        for device in package["devices"]:
+            if "image" in device:
+                device["image"] = device["image"].split("/extensions/")[1]
+        with self.assertRaises(ValidationError):
+            validate_package_catalog({**package, "unknown": 1})
 
     def test_publication_clock(self):
         """Exercise the actual changed flag and backup path with a controlled clock."""

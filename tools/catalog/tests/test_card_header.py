@@ -46,6 +46,8 @@ class CardHeaderTests(CatalogTestCase):
         self.assertEqual(self.parse(licensed)["title"], "Fixture Card")
         single = "/**\n * @name Solo\n * @version 2.0.0\n * @description One line.\n */\n"
         self.assertEqual(self.parse(single)["description"], "One line.")
+        without_description = "/**\n * @name Solo\n * @version 2.0.0\n */\n"
+        self.assertEqual(self.parse(without_description), {"title": "Solo", "version": "2.0.0"})
 
     def test_rejects_invalid_headers(self):
         """Missing, repeated, empty and illegal fields fail with the file path."""

@@ -20,7 +20,10 @@ class DashboardCatalogTests(unittest.TestCase):
         """Load the published snapshot with the shared Hub schema."""
         self.data = self._resolve()
         self.assertNotIn("revision", self.data)
-        self.assertTrue(any(card["id"] == "test-valve-card" for card in self.data["dashboard"]))
+        valve = next(card for card in self.data["dashboard"] if card["id"] == "test-valve-card")
+        self.assertNotIn("description", valve)
+        panel = next(card for card in self.data["dashboard"] if card["id"] == "test-panel-schedule-card")
+        self.assertEqual(panel["description"], "View and edit a weekly schedule for TEST-PANEL.")
 
     def test_github_release_card_is_rejected(self):
         """Hub accepts official Dashboard modules and rejects GitHub Release cards."""

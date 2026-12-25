@@ -13,6 +13,7 @@
 - 集成、管理面板、设备匹配、目录客户端和共享目录契约在 `custom_components/sonoff_device_hub`。面板源码在 `frontend/`。Hub 测试在 `tests/`。
 - 设备匹配数据、自动化蓝图、ZHA Quirk 来源和 Dashboard 卡片在 `extensions/`。离线工具在 `tools/`。
 - 目录 `schema_version` 为 1。Hub 读取一个目录 URL。1.0.0 之前，不要兼容更早的目录协议、文件布局、缓存形态或未发布快照，包括本协议的草稿。1.0.0 及之后视为已发布。
+- Hub 忽略它不认识的目录字段，但仍校验它使用的字段。目录生成和 CI 拒绝未知字段。
 - 已发布目录地址是 `https://viys.github.io/HAmarketplace/catalog.json`。已停用的预览地址是 `https://viys.github.io/HAmarketplace/preview/catalog.json`。
 - 托管默认值在 `custom_components/sonoff_device_hub/runtime/const.py`。修改 `DEFAULT_HUB_REPOSITORY` 和 `DEFAULT_EXTENSIONS_REPOSITORY` 时一起改。集成 domain 保持 `sonoff_device_hub`。显示名称是 Sonoff Device Hub。制造商匹配保持 `SONOFF`。
 - README 只写当前检出可以执行的安装、使用和命令。
@@ -42,7 +43,7 @@ tools/package/package_local.py
 
 ## Dashboard 卡片
 
-- SONOFF 官方模块放在 `extensions/dashboard/sonoff/<id>.js`。文件头必须有且仅有一个含 `@name`、`@version` 和 `@description` 的 `/** … */` 块。生成器读取这些字段，不执行 JavaScript。
+- SONOFF 官方模块放在 `extensions/dashboard/sonoff/<id>.js`。文件头必须有且仅有一个含 `@name` 和 `@version` 的 `/** … */` 块。`@description` 可选。生成器读取这些字段，不执行 JavaScript。
 - 设备用 `dashboard: { <id>: [平台] }` 声明本地卡片。平台列表不能为空，且必须属于该设备平台。同一张本地卡片出现在两台设备上时，平台声明必须一致。
 - Dashboard 只收录 SONOFF 官方模块，不声明第三方卡片。Hub 会拒绝 Dashboard 下载地址指向 GitHub Release 资产的目录。
 - 正式发布从固定的 Pages 路径提供 SONOFF 官方模块。预览使用 `master` 上的 raw 地址，并且不复制文件。地址和相同版本检查见目录生成。模块字节变化时提高 `@version`。
@@ -93,6 +94,8 @@ python -B -m unittest discover -s tools/catalog/tests
 ## 面板
 
 Hub 在载入或刷新目录时比较已安装蓝图、Quirk 和 Dashboard 的版本，安装、更新或移除之后再比较一次，每次显示 Hub 路由时再比较一次，回到设备列表时再比较一次。不刷新浏览器、只是地址回到 Hub，也算再次显示。这次比较读取已安装文件和内存中的目录，不重新下载目录。设备页面自己读取这些文件。
+
+面板跟随当前 Home Assistant 用户语言。英文标签在 `frontend/src/strings.ts`，简体中文也在同一文件。配置流翻译在 `custom_components/sonoff_device_hub/translations/`。蓝图名称、卡片标题、型号和设备名保持原文。
 
 面板使用 Node.js 24。修改 TypeScript 后，先重新构建，再跑浏览器测试或打包。
 
