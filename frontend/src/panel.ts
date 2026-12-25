@@ -8,7 +8,7 @@ import {
   type DashboardCard, type Device, type HomeAssistant, type HubStatus, type NewExtension,
   type QuirkAction, type QuirkStatus, type SupportedDevice,
 } from "./api";
-import { labelsFor, type Label } from "./strings";
+import { formatLabel, labelsFor, type Label } from "./strings";
 
 type Page = "list" | "detail" | "cards" | "catalog" | "source";
 type SourceMode = "official" | "custom" | "local" | "package";
@@ -1028,9 +1028,9 @@ class DeviceHubPanel extends LitElement {
     }
   }
 
-  /** Resolve all panel labels at one HA locale boundary. */
+  /** Resolve all panel labels from the current HA user language. */
   private get text() {
-    return labelsFor(this.hass?.locale?.language || this.hass?.language);
+    return labelsFor(this.hass?.language || this.hass?.locale?.language);
   }
 
   /** Attach to exactly one active HA connection. */
@@ -1351,7 +1351,7 @@ class DeviceHubPanel extends LitElement {
             <input type="file" accept=".zip" ?disabled=${this.sourceBusy} @change=${this.previewZip}></label>
           ${preview ? html`<div>
             <b>${t.packageBuilt} · ${utc(preview.built_at)} · ${preview.digest.slice(0, 12)}</b>
-            <p>Blueprints ${preview.blueprints} · Quirks ${preview.quirks} · Dashboard ${preview.dashboard}</p>
+            <p>${formatLabel(t.packagePreviewCounts, preview)}</p>
             <p>${t.packageWarning}</p>
           </div>` : null}` : null}
         ${this.sourceMode === "custom" ? html`<label>${t.sourceUrl}
@@ -1702,9 +1702,11 @@ class DeviceHubPanel extends LitElement {
       && card.installable !== false && !this.catalog?.local_preview;
     if (!remove && !canInstall) return;
     if (!remove && !deviceId && !catalogDeviceId) return;
-    const action = remove ? this.text.quirkRemove : card.state === "installed"
-      ? this.text.quirkUpdate : this.text.quirkInstall;
-    if (!window.confirm(`${action} ${card.title} ${remove ? "" : card.candidate_tag ?? ""}?`)) return;
+    const tag = card.candidate_tag ?? "";
+    const confirmText = remove ? formatLabel(this.text.cardRemoveConfirm, { title: card.title })
+      : formatLabel(card.state === "installed" ? this.text.cardUpdateConfirm : this.text.cardInstallConfirm,
+        { title: card.title, tag });
+    if (!window.confirm(confirmText)) return;
     const selection = this.selection;
     this.cardBusy = true;
     this.announcement = undefined;
@@ -1813,13 +1815,15 @@ class DeviceHubPanel extends LitElement {
     if (this.page !== "catalog" && !this.device) return;
     const stagedVersion = action === "install" || action === "update" ? this.quirk.available_version : null;
     const versionLabel = stagedVersion ? ` ${stagedVersion}` : "";
-    if (action === "install" && !window.confirm(
-      `${this.text.quirkInstallFor} ${this.quirk.device_model}${versionLabel}?`,
-    )) return;
-    if (action === "update" && !window.confirm(
-      `${this.text.quirkUpdateFor} ${this.quirk.device_model}${versionLabel}?`,
-    )) return;
-    if (action === "remove" && !window.confirm(`${this.text.quirkRemoveFor} ${this.quirk.device_model}?`)) return;
+    if (action === "install" && !window.confirm(formatLabel(this.text.quirkInstallConfirm, {
+      model: this.quirk.device_model, version: versionLabel,
+    }))) return;
+    if (action === "update" && !window.confirm(formatLabel(this.text.quirkUpdateConfirm, {
+      model: this.quirk.device_model, version: versionLabel,
+    }))) return;
+    if (action === "remove" && !window.confirm(formatLabel(this.text.quirkRemoveConfirm, {
+      model: this.quirk.device_model,
+    }))) return;
     const selection = this.selection;
     const scope = this.page === "catalog"
       ? { extension_id: this.quirk.extension_id }
@@ -1832,7 +1836,9 @@ class DeviceHubPanel extends LitElement {
       if (plan.action !== action || (stagedVersion && plan.version !== stagedVersion)) throw new Error("format");
       // Display the exact backup from preflight before allowing any file change.
       if (action !== "remove" && plan.backup) {
-        if (!window.confirm(`${this.text.quirkBackup} ${plan.backup.source} → ${plan.backup.destination}?`)) return;
+        if (!window.confirm(formatLabel(this.text.quirkBackupConfirm, {
+          source: plan.backup.source, destination: plan.backup.destination,
+        }))) return;
       }
       const response = await call(this.hass, "approve_quirk", isQuirkApproval, {
         plan_id: plan.plan_id, ...scope,
@@ -1922,7 +1928,7 @@ class DeviceHubPanel extends LitElement {
   /** Confirm deletion and refresh the target's local Blueprint status. */
   private async deleteBlueprint(item: Blueprint) {
     const hass = this.hass;
-    if (!hass || this.refreshing || this.blueprintBusy || !window.confirm(`${this.text.blueprintRemove} ${item.name}?`)) return;
+    if (!hass || this.refreshing || this.blueprintBusy || !window.confirm(formatLabel(this.text.blueprintRemoveConfirm, { name: item.name }))) return;
     const selection = this.selection;
     this.blueprintBusy = true;
     this.announcement = undefined;
@@ -1952,10 +1958,10 @@ class DeviceHubPanel extends LitElement {
     }
   }
 
-  /** Format catalog dates in English. */
+  /** Format catalog dates in the current HA user language. */
   private date(value: string | null) {
     if (!value) return this.text.notAvailable;
-    return new Date(value).toLocaleString("en");
+    return new Date(value).toLocaleString(this.hass?.language || this.hass?.locale?.language || "en");
   }
 
   /**
@@ -1970,7 +1976,7 @@ class DeviceHubPanel extends LitElement {
       !item.test_only && this.blueprintStatuses[item.id]?.imported);
     return html`
       <section aria-label=${t.blueprints}>
-        <h3>${t.blueprints} <small>Blueprint</small></h3>
+        <h3>${t.blueprints} <small>${t.blueprintKind}</small></h3>
         ${canUseBlueprint ? html`<p class="blueprint-guide">${t.blueprintGuide}</p>` : null}
         <ul class="entries">${this.deviceMatches.map((item) => {
           const status = this.blueprintStatuses[item.id];
@@ -2045,7 +2051,7 @@ class DeviceHubPanel extends LitElement {
       item.legacy_installed ? t.quirkLegacy : "";
     return html`
       <section aria-label=${t.quirks}>
-        <h3>${t.quirks} <small>ZHA Quirk</small></h3>
+        <h3>${t.quirks} <small>${t.quirkKind}</small></h3>
         <div class="card">
           <svg class="detail-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 7a1 1 0 0 1 1-1h4v-.5a2.5 2.5 0 0 1 5 0V6h4

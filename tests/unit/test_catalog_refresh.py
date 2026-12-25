@@ -182,6 +182,14 @@ class CatalogBundleTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(flow, "async_create_entry", side_effect=lambda **fields: fields), patch.object(
             flow, "async_show_form", side_effect=lambda **fields: fields,
         ):
+            form = await flow.async_step_init()
+            source = next(
+                validator
+                for key, validator in form["data_schema"].schema.items()
+                if getattr(key, "schema", key) == "catalog_source"
+            )
+            self.assertEqual(source.config["translation_key"], "catalog_source")
+            self.assertEqual(source.config["options"], ["official", "custom", "local"])
             rejected = await flow.async_step_init({"catalog_source": "local", "catalog_json": "{}"})
             self.assertEqual(rejected["errors"], {"base": "invalid_schema"})
             self.assertEqual(entry.options, initial)

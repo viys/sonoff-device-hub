@@ -2,7 +2,7 @@
 
 English · [简体中文](docs/zh-CN/README.zh-CN.md)
 
-Sonoff Device Hub is a Home Assistant integration for finding compatible automation Blueprints, ZHA Quirks, and Dashboard cards for SONOFF devices connected through ZHA or Zigbee2MQTT. Use **My Devices** to view your matched devices and **Supported** to browse models from the active catalog.
+Sonoff Device Hub is a Home Assistant integration for finding compatible automation Blueprints, ZHA Quirks, and Dashboard cards for SONOFF devices connected through ZHA or Zigbee2MQTT. The Hub follows the current user's Home Assistant language. Use **My Devices** to view your matched devices and **Supported** to browse models from the active catalog.
 
 **My Devices** filters Blueprints by the selected device’s integration. **Supported** lists all Blueprints for a model with ZHA or Z2M (Zigbee2MQTT) labels. Check the Blueprint description for other devices the automation needs.
 

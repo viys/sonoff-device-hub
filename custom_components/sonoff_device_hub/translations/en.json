@@ -40,5 +40,14 @@
         }
       }
     }
+  },
+  "selector": {
+    "catalog_source": {
+      "options": {
+        "official": "Official",
+        "custom": "Custom URL",
+        "local": "Paste JSON"
+      }
+    }
   }
 }

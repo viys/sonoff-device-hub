@@ -230,6 +230,22 @@ class ExtensionNotificationTests(unittest.IsolatedAsyncioTestCase):
         self.runtime.discovery.annotate(view, "admin")
         self.assertIn("dashboard_card", {row["type"] for row in view.devices[0]["new_extensions"]})
 
+    async def test_traditional_chinese_keeps_english_notification(self):
+        """Only Simplified Chinese instance languages switch the digest text."""
+        self.hass.config.language = "zh-Hant"
+        await self.activate(self.initial)
+        path = self.folder / "blueprints" / "automation" / self.runtime.source.blueprint_owner / "test_contact_link.yaml"
+        path.parent.mkdir(parents=True)
+        path.write_text("blueprint:\n  name: Panel\n  description: |\n    version: 0.8.0\n", encoding="utf-8")
+        await self.activate(self.full)
+        self.assertIn("Updates (1)", self.events[-1][1])
+        self.assertIn("New (1)", self.events[-1][1])
+        self.hass.config.language = "zh"
+        self.hub.message = None
+        self.hub.visible = {}
+        self.hub._publish({("update", "blueprint", "door", "1.0.1"): ("TEST-PANEL", "Door", "1.0.1")})
+        self.assertIn("Updates (1)", self.events[-1][1])
+
     async def test_unavailable_cards_and_external_ownership(self):
         """Exclude unavailable, externally managed and pending Dashboard resources."""
         await self.activate(self.initial)

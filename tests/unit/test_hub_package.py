@@ -20,3 +20,12 @@ class HubPackageTests(unittest.TestCase):
     def test_package_paths_are_unique(self):
         """Catch duplicate entries before the packager converts paths to a dict."""
         self.assertCountEqual(RUNTIME_FILES, set(RUNTIME_FILES))
+
+    def test_package_includes_all_translation_files(self):
+        """Ship every translations JSON file that Home Assistant can load."""
+        translations = {
+            path.relative_to(COMPONENT).as_posix()
+            for path in (COMPONENT / "translations").glob("*.json") if path.is_file()
+        }
+        listed = {name for name in RUNTIME_FILES if name.startswith("translations/")}
+        self.assertSetEqual(translations, listed)

@@ -74,6 +74,7 @@ RUNTIME_FILES = (
     "quirks/quirk_preflight.py",
     "quirks/quirk_source.py",
     "translations/en.json",
+    "translations/zh-Hans.json",
 )
 
 

@@ -321,7 +321,7 @@ test("status panel uses HA auth, allows keyboard retry, and discards stale respo
       window.hubTest = state;
       panel.hass = {
         connection,
-        language: "zh-CN",
+        language: "en",
         callWS: (message) => {
           if (message.type === "sonoff_device_hub/compare_extension_updates") return { compared: true };
           if (message.type === "sonoff_device_hub/get_status") {
@@ -1347,7 +1347,7 @@ test("Supported groups extensions in English and adapts to the space left by the
         previous_url: null, resource_url: null, owned: false, withdrawn: false,
       };
       document.querySelector("sonoff-device-hub").hass = {
-        locale: { language: "zh-Hans" }, connection: Object.assign(new EventTarget(), { connected: true }),
+        language: "en", locale: { language: "en" }, connection: Object.assign(new EventTarget(), { connected: true }),
         callWS: async (msg) => {
           switch (msg.type) {
             case "sonoff_device_hub/get_status": return {
@@ -1861,7 +1861,7 @@ test("Local ZIP keeps UTC timestamps, offers only newer versions and encodes the
       }));
       await page.goto("http://127.0.0.1:18123/sonoff-device-hub");
       await page.addScriptTag({ path: panelPath, type: "module" });
-      await page.evaluate((uiLanguage) => {
+      await page.evaluate(() => {
         const state = {
           mode: "official", uploadOk: true, saved: null, cancelled: null,
           digest: null, imported: null, built: null,
@@ -1873,7 +1873,7 @@ test("Local ZIP keeps UTC timestamps, offers only newer versions and encodes the
           imported_at: state.imported, package_digest: state.digest, package_built_at: state.built,
         });
         document.querySelector("sonoff-device-hub").hass = {
-          language: uiLanguage,
+          language: "en",
           connection: Object.assign(new EventTarget(), { connected: true }),
           fetchWithAuth: async () => ({
             ok: state.uploadOk,
@@ -1925,7 +1925,7 @@ test("Local ZIP keeps UTC timestamps, offers only newer versions and encodes the
             return { items: [], next_cursor: null, inventory_revision: "fixture", catalog_revision: 3 };
           },
         };
-      }, language);
+      });
       const open = async () => {
         await page.getByRole("button", { name: "More actions" }).click();
         await page.getByRole("menuitem", { name: "Catalog source" }).click();
@@ -2108,6 +2108,47 @@ test("dashboard cards show plain-text descriptions and omit an empty line", asyn
     assert.equal(await blank.locator(".card-description").count(), 0);
     const long = region.locator(".card-description").filter({ hasText: "Long Long" });
     assert.ok(await long.evaluate((node) => node.scrollWidth <= node.clientWidth + 1));
+  } finally {
+    await browser.close();
+  }
+});
+
+test("panel labels follow the HA user language", async () => {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<sonoff-device-hub></sonoff-device-hub>");
+    await page.addScriptTag({ path: panelPath, type: "module" });
+    const show = (language) => page.evaluate((uiLanguage) => {
+      const connection = Object.assign(new EventTarget(), { connected: true });
+      document.querySelector("sonoff-device-hub").hass = {
+        language: uiLanguage,
+        connection,
+        callWS: async (message) => {
+          if (message.type === "sonoff_device_hub/compare_extension_updates") return { compared: true };
+          if (message.type === "sonoff_device_hub/get_status") return {
+            api_version: 1, app_version: "0.6.2", readiness: "ready",
+            capabilities: ["status", "catalog", "discovery", "diagnostics"],
+          };
+          if (message.type === "sonoff_device_hub/get_catalog_status") return {
+            freshness: "fresh", outcome: "updated", last_checked_at: null, generated_at: null, safe_error: null,
+          };
+          return { items: [], next_cursor: null, inventory_revision: "fixture", catalog_revision: 1 };
+        },
+      };
+    }, language);
+
+    await show("zh-Hans");
+    await page.getByRole("heading", { name: "我的设备", exact: true }).waitFor();
+    await page.getByRole("button", { name: "支持的设备", exact: true }).waitFor();
+    await show("zh-CN");
+    await page.getByRole("heading", { name: "我的设备", exact: true }).waitFor();
+    await show("zh-Hant");
+    await page.getByRole("heading", { name: "My Devices", exact: true }).waitFor();
+    await show("zh");
+    await page.getByRole("heading", { name: "My Devices", exact: true }).waitFor();
+    await show("en");
+    await page.getByRole("heading", { name: "My Devices", exact: true }).waitFor();
   } finally {
     await browser.close();
   }

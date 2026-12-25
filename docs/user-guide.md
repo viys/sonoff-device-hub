@@ -2,7 +2,7 @@
 
 English · [简体中文](zh-CN/user-guide.zh-CN.md)
 
-Install the integration from the [README](../README.md), then open **Sonoff Device Hub** from the sidebar with a Home Assistant administrator account. Catalog sources and how they are maintained are described under [extensions](../README.md#extensions).
+Install the integration from the [README](../README.md), then open **Sonoff Device Hub** from the sidebar with a Home Assistant administrator account. The Hub follows the current user's Home Assistant language. The labels below are the English interface. Catalog sources and how they are maintained are described under [extensions](../README.md#extensions).
 
 ## Find devices and extensions
 
@@ -21,7 +21,7 @@ A Zigbee2MQTT device whose model has only ZHA Quirks still counts as **In home**
 
 ## Extension notifications
 
-Hub checks the official catalog at startup and every 24 hours. Home Assistant shows one notification for devices in **My Devices**, counting each extension once across compatible devices. **Updates** covers installed Blueprints, Dashboard cards and ZHA Quirks. **New** covers newly available Blueprints and Dashboard cards only. The first check skips historical additions.
+Hub checks the official catalog at startup and every 24 hours. Home Assistant shows one notification for devices in **My Devices**, counting each extension once across compatible devices. **Updates** covers installed Blueprints, Dashboard cards and ZHA Quirks. **New** covers newly available Blueprints and Dashboard cards only. The first check skips historical additions. The notification follows the Home Assistant instance language.
 
 Dismiss the notification to silence those additions and versions. Each administrator keeps their own **New** badges in the panel.
 

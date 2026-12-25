@@ -1,4 +1,4 @@
-/** English C1 UI labels. */
+/** English UI labels. Other languages must keep the same keys. */
 
 const en = {
   devices: "My Devices", supportedDevices: "Supported Devices", blueprints: "Recommended Automations", title: "Sonoff Device Hub",
@@ -22,11 +22,11 @@ const en = {
   updatesSummary: "updates available",
   updateSummary: "update available",
   quirks: "Device Enhancements", quirkInstall: "Install", quirkUpdate: "Update", quirkRemove: "Uninstall",
-  quirkInstallFor: "Install the ZHA Quirk for",
   quirkRequiresZha: "This device requires ZHA for enhancements.",
-  quirkUpdateFor: "Update the ZHA Quirk for",
-  quirkRemoveFor: "Uninstall the ZHA Quirk for",
-  quirkBackup: "Back up",
+  quirkInstallConfirm: "Install the ZHA Quirk for {model}{version}?",
+  quirkUpdateConfirm: "Update the ZHA Quirk for {model}{version}?",
+  quirkRemoveConfirm: "Uninstall the ZHA Quirk for {model}?",
+  quirkBackupConfirm: "Back up {source} → {destination}?",
   quirkRecovery: "An interrupted Quirk change could not finish. Retry Install or Uninstall.",
   quirkBusy: "A different administrator or Quirk has a pending change.",
   quirkFailed: "The Quirk operation could not be completed.",
@@ -37,6 +37,7 @@ const en = {
   quirkInstalled: "Installed",
   quirkLegacy: "This older installation can be uninstalled.",
   quirkApplyRestart: "Restart Home Assistant to apply the changes.",
+  quirkKind: "ZHA Quirk",
   loading: "Loading Device Hub…", reconnecting: "Reconnecting to Home Assistant…",
   error: "Unable to load Device Hub data.", retry: "Retry",
   moreActions: "More actions", sidebarToggle: "Sidebar toggle",
@@ -57,6 +58,7 @@ const en = {
   packageExpired: "This preview expired or the source changed. Upload the ZIP again.",
   packageMissing: "The saved package is unavailable. Upload it again or select another source.",
   packageBuilt: "Built", packageImported: "Imported", packageUnknown: "Unknown",
+  packagePreviewCounts: "Blueprints {blueprints} · Quirks {quirks} · Dashboard {dashboard}",
   sourceFakeIp: "Allow Fake-IP DNS",
   sourceFakeIpBlocked: "Fake-IP detected. If you trust your proxy, select “Allow Fake-IP DNS” and try again.",
   sourceLocal: "Paste JSON", sourceUrl: "Catalog URL", sourceJson: "Catalog JSON",
@@ -90,9 +92,11 @@ const en = {
   blueprintGuide: "To create an automation, open a linked blueprint and select it in Home Assistant.",
   blueprintSearch: "Search for",
   blueprintRemove: "Delete",
+  blueprintRemoveConfirm: "Delete {name}?",
   blueprintNotImported: "Not imported",
   blueprintUnavailable: "Status unavailable",
   blueprintChecking: "Checking status…",
+  blueprintKind: "Blueprint",
   versionTransition: "version transition",
   updateInSettings: "Already imported. Update or remove it in Settings → Automations & Scenes → Blueprints.",
   removeInSettings: "Remove this blueprint in Home Assistant Blueprint settings.",
@@ -112,13 +116,154 @@ const en = {
   cardCommunity: "Community contribution",
   cardSetup: "Reload the browser, then add this card on a Dashboard.",
   cardSetupDocs: "How to add cards",
+  cardInstallConfirm: "Install {title} {tag}?",
+  cardUpdateConfirm: "Update {title} {tag}?",
+  cardRemoveConfirm: "Uninstall {title}?",
 } as const;
 
 export type Label = keyof typeof en;
-const translations = new Map<string, Record<Label, string>>([["en", en]]);
+
+const zhHans: Record<Label, string> = {
+  devices: "我的设备", supportedDevices: "支持的设备", blueprints: "推荐自动化", title: "Sonoff Device Hub",
+  detailCards: "仪表盘卡片",
+  viewInHomeAssistant: "在 Home Assistant 中查看",
+  deviceUnavailable: "此设备已不在 Home Assistant 中。",
+  modelUnavailable: "此型号已不在当前目录中。",
+  noDeviceExtensions: "此设备没有可用扩展。",
+  noModelExtensions: "此型号没有可用扩展。",
+  detailIncomplete: "部分扩展详情未能加载。",
+  backToDevices: "返回我的设备", backToSupported: "返回支持的设备",
+  supportedSummary: "个型号",
+  supportedSingle: "个型号",
+  deviceFilters: "设备筛选", all: "全部", updates: "更新",
+  newFilter: "新增", newCount: "项新增", newBadge: "新", noNew: "没有新增扩展。",
+  allIntegrations: "全部接入方式", clearFilters: "清除筛选",
+  noUpdates: "没有可用更新。",
+  noFilterMatches: "没有符合筛选条件的设备。",
+  inHome: "家中已有",
+  noSupported: "当前目录没有可用型号。",
+  updatesSummary: "项更新",
+  updateSummary: "项更新",
+  quirks: "设备增强", quirkInstall: "安装", quirkUpdate: "更新", quirkRemove: "卸载",
+  quirkRequiresZha: "此设备需要通过 ZHA 接入才能使用增强功能。",
+  quirkInstallConfirm: "要为 {model}{version} 安装 ZHA Quirk 吗？",
+  quirkUpdateConfirm: "要为 {model}{version} 更新 ZHA Quirk 吗？",
+  quirkRemoveConfirm: "要为 {model} 卸载 ZHA Quirk 吗？",
+  quirkBackupConfirm: "要备份 {source} → {destination} 吗？",
+  quirkRecovery: "上次 Quirk 变更未能完成。请重试安装或卸载。",
+  quirkBusy: "另一位管理员或另一个 Quirk 正在变更。",
+  quirkFailed: "无法完成 Quirk 操作。",
+  quirkConflict: "现有 ZHA Quirk 与此型号冲突，无法安全备份。",
+  quirkRestartRequired: "已将自定义 Quirk 路径写入 configuration.yaml。请重启 Home Assistant，然后再次安装。",
+  quirkConfigUnavailable: "无法为 ZHA 自定义 Quirk 更新 configuration.yaml。请在 zha 下手动添加 custom_quirks_path。",
+  quirkNotInstalled: "未安装",
+  quirkInstalled: "已安装",
+  quirkLegacy: "可以卸载这项旧安装。",
+  quirkApplyRestart: "请重启 Home Assistant 以应用更改。",
+  quirkKind: "ZHA Quirk",
+  loading: "正在加载 Device Hub…", reconnecting: "正在重新连接 Home Assistant…",
+  error: "无法加载 Device Hub 数据。", retry: "重试",
+  moreActions: "更多操作", sidebarToggle: "侧边栏开关",
+  download: "下载诊断信息", downloadError: "无法下载诊断信息。",
+  refresh: "刷新目录", refreshing: "正在刷新目录…",
+  refreshError: "目录刷新失败。仍显示上次验证过的目录。",
+  refreshErrorMissing: "目录刷新失败。目前还没有验证过的目录。",
+  rateLimit: "请稍后再刷新。",
+  catalogSource: "目录来源", sourceOfficial: "官方", sourceCustom: "自定义 URL",
+  previewMode: "预览模式",
+  previewDisabled: "此目录来源已禁用安装和更新。",
+  sourcePackage: "本地 ZIP", packageUpload: "扩展 ZIP", packageReplace: "替换软件包",
+  packageConfirm: "启用软件包",
+  packageWarning: "请只使用可信软件包。蓝图 YAML 会通过 /local/ 公开且无需登录。安装后的 Python 和 JavaScript 可以运行代码。切换来源前请先关闭旧的导入弹窗。",
+  packageInvalid: "无法读取此 ZIP。请检查大小、目录和扩展文件。",
+  packageUseZip: "此目录使用软件包内的文件路径。请改用本地 ZIP 上传，不要粘贴 JSON。",
+  packageStatic: "请检查 Home Assistant 的内部 URL、证书和 /local/ 访问。创建 www 后请重启。",
+  packageExpired: "此预览已过期或来源已更改。请重新上传 ZIP。",
+  packageMissing: "已保存的软件包不可用。请重新上传或选择其他来源。",
+  packageBuilt: "构建时间", packageImported: "导入时间", packageUnknown: "未知",
+  packagePreviewCounts: "蓝图 {blueprints} · Quirk {quirks} · 仪表盘 {dashboard}",
+  sourceFakeIp: "允许 Fake-IP DNS",
+  sourceFakeIpBlocked: "检测到 Fake-IP。如果你信任当前代理，请选择“允许 Fake-IP DNS”后重试。",
+  sourceLocal: "粘贴 JSON", sourceUrl: "目录 URL", sourceJson: "目录 JSON",
+  sourceInstall: "允许从此来源安装", sourceSave: "验证并保存",
+  sourceSaving: "正在保存…",
+  sourceUseOfficial: "使用官方目录", sourceUseCustom: "使用自定义 URL", sourceUseLocal: "使用粘贴 JSON",
+  sourceUsePackage: "使用本地 ZIP",
+  sourceSaveError: "无法保存目录来源。请检查地址或 JSON。",
+  localCatalog: "此目录是本地粘贴的。请在目录来源中粘贴新版本以更新。",
+  localPackage: "要更新此目录，请在目录来源中上传新的 ZIP。",
+  updateLocalCatalog: "更新本地目录",
+  fresh: "目录已是最新", stale: "缓存目录 · 已过期", missing: "没有验证过的目录",
+  freshnessError: "无法刷新目录。",
+  lastChecked: "上次检查", generated: "目录生成时间", notAvailable: "不可用",
+  deviceSearch: "搜索设备…",
+  modelSearch: "搜索型号或厂商…",
+  extension: "项扩展",
+  noDevices: "未找到可用的 SONOFF 设备。",
+  noSearch: "没有符合此搜索的结果。",
+  unknown: "未知",
+  available: "可用",
+  model: "型号", integration: "接入方式",
+  extensionCount: "项扩展",
+  updateAvailable: "有可用更新",
+  synthetic: "合成测试元数据",
+  installed: "已导入",
+  cancel: "取消",
+  import: "导入",
+  blueprintInstall: "导入",
+  blueprintReimport: "更新",
+  blueprintGuide: "要创建自动化，请打开已关联的蓝图，并在 Home Assistant 中选择它。",
+  blueprintSearch: "搜索",
+  blueprintRemove: "删除",
+  blueprintRemoveConfirm: "要删除 {name} 吗？",
+  blueprintNotImported: "未导入",
+  blueprintUnavailable: "状态不可用",
+  blueprintChecking: "正在检查状态…",
+  blueprintKind: "蓝图",
+  versionTransition: "版本变化",
+  updateInSettings: "已经导入。请在设置 → 自动化与场景 → 蓝图中更新或移除。",
+  removeInSettings: "请在 Home Assistant 蓝图设置中移除此蓝图。",
+  blueprintFailed: "无法完成蓝图操作。",
+  blueprintImportFailed: "无法打开蓝图导入页面。",
+  blueprintInUse: "此蓝图正被一个或多个自动化使用。请先移除这些自动化。",
+  blueprintStale: "更改此蓝图前必须先在线验证目录。",
+  dashboardCards: "仪表盘卡片",
+  installedCards: "管理已安装卡片",
+  noCards: "Hub 尚未安装任何卡片。",
+  cardFailed: "无法完成卡片操作。",
+  cardExternal: "此卡片已由 Hub 以外的方式管理。",
+  cardConflict: "仪表盘资源或文件归属已变化。请检查仪表盘资源。",
+  cardWithdrawn: "此已安装卡片的校验值已被扩展目录阻止。",
+  cardYamlAdd: "请将此模块加入 lovelace.resources，然后重新加载仪表盘资源。",
+  cardYamlRemove: "请从 YAML 中移除此资源，然后重新加载仪表盘资源。",
+  cardCommunity: "社区贡献",
+  cardSetup: "请刷新浏览器，然后在仪表盘中添加此卡片。",
+  cardSetupDocs: "如何添加卡片",
+  cardInstallConfirm: "要安装 {title} {tag} 吗？",
+  cardUpdateConfirm: "要更新 {title} {tag} 吗？",
+  cardRemoveConfirm: "要卸载 {title} 吗？",
+};
+
+const translations = new Map<string, Record<Label, string>>([["en", en], ["zh-hans", zhHans]]);
+
+/** Map HA and browser Chinese tags onto the shipped Simplified Chinese labels. */
+function resolveLanguage(language?: string): string {
+  const locale = language?.toLowerCase().replaceAll("_", "-");
+  if (!locale) return "en";
+  if (translations.has(locale)) return locale;
+  // HA uses zh-Hans for Simplified Chinese. Bare "zh" follows HA and maps to Traditional.
+  if (locale === "zh-cn" || locale === "zh-sg" || locale === "zh-my" || locale.startsWith("zh-hans")) {
+    return "zh-hans";
+  }
+  return translations.has(locale.split("-")[0]) ? locale.split("-")[0] : "en";
+}
 
 /** Choose a supported HA locale, falling back to the shipped English labels. */
 export function labelsFor(language?: string): Record<Label, string> {
-  const locale = language?.toLowerCase().replaceAll("_", "-");
-  return (locale && (translations.get(locale) ?? translations.get(locale.split("-")[0]))) || en;
+  return translations.get(resolveLanguage(language)) || en;
+}
+
+/** Fill a whole-sentence label without changing placeholder names. */
+export function formatLabel(label: string, values: Record<string, string | number> = {}): string {
+  return label.replace(/\{([a-z]+)\}/g, (_, key: string) => String(values[key] ?? ""));
 }

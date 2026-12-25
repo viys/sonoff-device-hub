@@ -23,6 +23,14 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 NOTIFICATION_ID = f"{DOMAIN}_extensions"
 NEW_TYPES = {"blueprint", "dashboard_card"}
+
+
+def _simplified_chinese(language: str) -> bool:
+    """Use Simplified Chinese notification text for HA Simplified Chinese tags."""
+    value = language.lower().replace("_", "-")
+    return value in {"zh-cn", "zh-sg", "zh-my"} or value.startswith("zh-hans")
+
+
 DEVICE_DEBOUNCE = 10
 MAX_DEVICE_DELAY = 60
 SAVE_RETRY_DELAY = 60
@@ -230,7 +238,7 @@ class ExtensionNotifications:
             pn.async_dismiss(self.hass, NOTIFICATION_ID)
             self.message = None
         else:
-            zh = self.hass.config.language.startswith("zh")
+            zh = _simplified_chinese(self.hass.config.language)
             lines = []
             for group, label in (("update", "可更新" if zh else "Updates"), ("new", "新增" if zh else "New")):
                 # Multiple platforms and models can share one installed extension.

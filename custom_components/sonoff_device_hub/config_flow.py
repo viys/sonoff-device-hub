@@ -8,7 +8,13 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+)
 
 from .runtime.const import (
     CONF_CATALOG_FILE,
@@ -78,7 +84,13 @@ class DeviceHubOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema({
-                vol.Required("catalog_source", default="official" if selected == "package" else selected): vol.In(["official", "custom", "local"]),
+                vol.Required("catalog_source", default="official" if selected == "package" else selected): SelectSelector(
+                    SelectSelectorConfig(
+                        options=["official", "custom", "local"],
+                        mode=SelectSelectorMode.DROPDOWN,
+                        translation_key="catalog_source",
+                    )
+                ),
                 vol.Optional(CONF_CATALOG_URL, default=url): TextSelector(),
                 vol.Optional("catalog_json"): TextSelector(TextSelectorConfig(multiline=True)),
                 vol.Optional(CONF_CATALOG_FAKE_IP, default=self._entry.options.get(CONF_CATALOG_FAKE_IP, False)): bool,
